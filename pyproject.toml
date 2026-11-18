@@ -16,6 +16,7 @@ dev = ["pytest==8.4.1", "jsonschema==4.24.0", "pytest-asyncio==1.0.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py", "s[0-9]_*.py", "c[0-9]_*.py", "v[0-9]_*.py", "t[0-9]_*.py"]
 asyncio_mode = "auto"
 
 [build-system]

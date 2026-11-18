@@ -60,6 +60,7 @@ tables (transitions, meta) are defined in the same file; see `08-app-and-web.md`
 | `x_booking` | 预约 | text | booking id |
 | `x_symptom` | 症状 | text | free text ≤ 80 chars |
 | `x_note` | 备注 | text | ≤ 200 chars |
+| `x_age` | 年龄 | number | 岁 (seeded from the cohort's `age`) |
 
 ## Read API (Python, S1 owns; also exposed to operators as `GET /api/v1/patients/{id}/ledger`)
 

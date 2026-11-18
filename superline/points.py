@@ -47,6 +47,7 @@ EXTENSION = [
     Point("x_booking", "预约", "text", group="visits"),
     Point("x_symptom", "症状", "text", group="continence"),
     Point("x_note", "备注", "text", group="all"),
+    Point("x_age", "年龄", "number", unit="岁", group="all", lo=0, hi=120),
 ]
 
 

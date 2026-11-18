@@ -25,6 +25,9 @@ bitmask column), `numeric values` (float32, NaN = empty), `ever` bitsets for por
 Per doctor: `dept` (泌尿外科, 肿瘤内科, 放疗科, 内分泌科, 全科, 康复科, 检验科, 影像科), `title`
 (住院医师, 主治医师, 副主任医师, 主任医师), `n_patients`.
 
+Exported for S3/C3: `population.detail_patient_ids() -> list[str]` (the detail-sample ids, used for peers),
+`population.count_relevant(criteria) -> int` (same criteria as prescreen; used by C2 for `frontier.publish.relevant`).
+
 ## Engine
 
 - Event generation per patient by a Poisson process at the patient's rate (mean one event per two
