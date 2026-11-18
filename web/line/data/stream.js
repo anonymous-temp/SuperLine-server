@@ -7,7 +7,7 @@ export class LiveConnection {
     this.store = store;
     this.url = options.url || '/api/v1/stream';
     this.snapshotUrl = options.snapshotUrl || '/api/v1/snapshot';
-    this.fetchFn = options.fetchFn || fetch;
+    this.fetchFn = options.fetchFn || ((...args) => fetch(...args));
     this.EventSourceImpl = options.EventSourceImpl || globalThis.EventSource;
     this.retryDelay = options.retryDelay ?? 1500;
     this.setTimeoutFn = options.setTimeoutFn || setTimeout;
