@@ -81,7 +81,7 @@ def sources(monkeypatch):
 
 @pytest.fixture
 def application(sources, monkeypatch):
-    monkeypatch.setattr(type(config.CONFIG), "secret", lambda _self, _name: "local-operator")
+    monkeypatch.setattr(config.CONFIG, "secret", lambda _name: "local-operator")
     return app.create_app()
 
 
