@@ -286,7 +286,7 @@ def test_map_report_falls_back_to_catalogue_text_when_report_has_no_text():
     rep["rows"][0]["criteria"][0]["criterionId"] = "ecog"
     out = m.map_report(rep, TRIAL, cat.get(TRIAL))
     assert out["criteria"][0]["text"] == "ECOG score:0-1"
-    assert out["criteria"][1]["text"] == "criterion:2"
+    assert out["criteria"][1]["text"] == "第 2 条入选标准"
 
 
 # ---- fake adapter

@@ -318,7 +318,8 @@ def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:
         text = _first(c, "text", "criterionText", "criterion", "statement", "label", "title", default=None)
         if isinstance(text, dict):
             text = _first(text, "text", "original", "en", default=None)
-        text = text or texts.get(str(c.get("criterionId"))) or str(c.get("criterionId") or f"criterion:{i}")
+        # the live report carries no criterion text (only criterionId + reason), so name it by position and kind
+        text = text or texts.get(str(c.get("criterionId"))) or f"第 {i} 条{'入选' if kind == 'inclusion' else '排除'}标准"
         needs = _first(c, "missingFact", "missing_fact", "needs")
         effect = "unknown" if verdict == "uncertain" else ("pass" if (verdict == "met") == (kind == "inclusion") else "blocks")
         out.append({"id": str(c.get("criterionId") or f"criterion:{i}"), "text": str(text), "kind": kind, "verdict": verdict, "effect": effect,
