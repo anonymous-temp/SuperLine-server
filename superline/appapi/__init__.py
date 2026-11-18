@@ -240,7 +240,7 @@ async def today(request):
 
 
 def routes():
-    from . import admin, pages
+    from . import admin
 
     return [
         Route("/app/v1/bootstrap", bootstrap), Route("/app/v1/page-link", page_link),
@@ -248,5 +248,5 @@ def routes():
         Route("/app/v1/cards/{card_id}", card), Route("/app/v1/proposals/{proposal_id}", proposal),
         Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),
         Route("/app/v1/turns", turns, methods=["POST"]), Route("/app/v1/uploads", upload, methods=["POST"]),
-        Route("/app/v1/today", today), *admin.routes(), *pages.routes(),
+        Route("/app/v1/today", today), *admin.routes(),
     ]

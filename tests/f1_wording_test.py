@@ -32,3 +32,18 @@ def test_hospital_and_patient_pages_have_no_demo_wording(client):  # noqa: F811
     for asset in ("api.js", "chart.js", "trajectory.js", "foryou.js", "memory.js"):
         assert_clean(asset, client.get(f"/static/m/{asset}").text)
     assert_clean("inbox", json.dumps(client.get("/app/v1/inbox?wait=0", headers=DEVICE).json(), ensure_ascii=False))
+
+
+def test_full_app_serves_the_patient_page_data_handlers(client):  # noqa: F811
+    """The /m/api routes of superline.pages must not be shadowed by another route set."""
+    token = auth.mint_page_token(PATIENT, ttl_s=3600)
+    foryou = client.get("/m/api/foryou", params={"t": token}).json()
+    assert {"news", "trials", "notice"} <= set(foryou)
+    trajectory = client.get("/m/api/trajectory", params={"t": token}).json()
+    assert {"history", "peers", "tasks"} <= set(trajectory)
+    scenarios = {}
+    for name in ("current", "training"):
+        text = client.get("/m/api/forecast", params={"t": token, "scenario": name, "weeks": 40, "n": 20}).text
+        scenarios[name] = [json.loads(x) for x in text.splitlines()]
+    assert scenarios["current"][0]["scenario"] is None
+    assert scenarios["training"][0]["scenario"] == {"pfmt_sets_per_day": 3}
