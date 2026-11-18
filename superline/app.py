@@ -51,8 +51,18 @@ class ProtectedAssets(StaticFiles):
         return await super().get_response(path, scope)
 
 
+async def line_entry(request):
+    """Line 星图 entry: /line/ (3D with flat fallback) and /line/2d; keeps the query (?k=) so the page can set its cookie."""
+    from starlette.responses import RedirectResponse
+    q = request.url.query
+    target = "/static/line/index.html" + (("?" + q) if q else "")
+    if request.url.path.rstrip("/").endswith("/2d"):
+        target = "/static/line/index.html?mode=2d" + (("&" + q) if q else "")
+    return RedirectResponse(target, status_code=302)
+
+
 def collect_routes() -> list:
-    routes = [Route("/healthz", healthz)]
+    routes = [Route("/healthz", healthz), Route("/line/", line_entry), Route("/line", line_entry), Route("/line/2d", line_entry)]
     for name in PACKAGES:
         mod = importlib.import_module(f"superline.{name}")
         fn = getattr(mod, "routes", None)

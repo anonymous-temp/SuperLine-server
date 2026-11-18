@@ -52,7 +52,7 @@ def test_roster_and_population_count(client):
 
 def test_access_on_every_mounted_route(client):
     """Exercise every registered method before sending it any patient information."""
-    public = {"/healthz", "/hospital/", "/hospital/departments", "/hospital/notices", "/hospital/book/lab",
+    public = {"/healthz", "/line/", "/line", "/line/2d", "/hospital/", "/hospital/departments", "/hospital/notices", "/hospital/book/lab",
               "/static/hospital/hospital.css"}
     for route in client.app.routes:
         if isinstance(route, Mount):
@@ -62,7 +62,8 @@ def test_access_on_every_mounted_route(client):
             methods = route.methods - {"HEAD"}
         for method in methods:
             response = client.request(method, path, follow_redirects=False)
-            assert response.status_code == (200 if path in public else 401), (method, path, response.status_code)
+            expected = 302 if path.startswith("/line") else (200 if path in public else 401)
+            assert response.status_code == expected, (method, path, response.status_code)
 
 
 def test_rebuilding_lifespan_replaces_clock_subscription():
