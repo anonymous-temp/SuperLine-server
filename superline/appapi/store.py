@@ -1,0 +1,74 @@
+"""Durable cards and inbox messages shared with adjacent work packages."""
+import json
+
+from .. import clock, db, ids
+
+MESSAGE_FIELDS = "id, kind, speak, prompt_hint, card, priority, created_at"
+
+
+def create_card(patient, type, title, data, *, conn=None, at=None):
+    conn = conn or db.connect()
+    card_id = ids.new_card()
+    conn.execute("INSERT INTO cards VALUES(?,?,?,?,?,?)",
+                 (card_id, patient, type, title, json.dumps(data, ensure_ascii=False), at or clock.iso()))
+    return card_id
+
+
+def get_card(patient, card_id):
+    row = db.connect().execute("SELECT id, type, title, data_json, created_at FROM cards WHERE id=? AND patient=?",
+                               (card_id, patient)).fetchone()
+    if row is None:
+        return None
+    return {"card_id": row["id"], "type": row["type"], "title": row["title"], "created_at": row["created_at"],
+            "data": json.loads(row["data_json"])}
+
+
+def _inbox_id(conn):
+    return conn.execute(
+        """INSERT INTO meta(key,value) VALUES ('s1_inbox_hwm', (SELECT coalesce(max(id),0)+1 FROM inbox))
+           ON CONFLICT(key) DO UPDATE SET value=max(CAST(meta.value AS INTEGER)+1, CAST(excluded.value AS INTEGER))
+           RETURNING CAST(value AS INTEGER)""",
+    ).fetchone()[0]
+
+
+def enqueue(patient, kind, speak, prompt_hint, *, card=None, priority="normal", due_at=None, conn=None):
+    if conn is None:
+        with db.tx() as tx:
+            return enqueue(patient, kind, speak, prompt_hint, card=card, priority=priority, due_at=due_at, conn=tx)
+    message_id = _inbox_id(conn)
+    now = clock.iso()
+    due_at = due_at or now
+    conn.execute(
+        """INSERT INTO inbox(id,patient,kind,speak,prompt_hint,card,priority,due_at,created_at)
+           VALUES (?,?,?,?,?,?,?,?,?)""",
+        (message_id, patient, kind, speak[:120], prompt_hint[:600], card, priority, due_at,
+         due_at if due_at <= now else None),
+    )
+    return message_id
+
+
+def activate_due(conn, now):
+    for row in conn.execute("SELECT * FROM reminders WHERE fired_at IS NULL AND at<=? ORDER BY at,id", (now,)).fetchall():
+        enqueue(row["patient"], "reminder", row["text"], "请提醒他这件已设置的事。", due_at=row["at"], conn=conn)
+        conn.execute("UPDATE reminders SET fired_at=? WHERE id=?", (now, row["id"]))
+    pending = conn.execute(
+        "SELECT id,patient FROM inbox WHERE created_at IS NULL AND due_at<=? ORDER BY due_at,id", (now,),
+    ).fetchall()
+    for row in pending:
+        newer = conn.execute("SELECT 1 FROM inbox WHERE patient=? AND id>? AND created_at IS NOT NULL LIMIT 1",
+                             (row["patient"], row["id"])).fetchone()
+        message_id = _inbox_id(conn) if newer else row["id"]
+        conn.execute("UPDATE inbox SET id=?,created_at=due_at WHERE id=?", (message_id, row["id"]))
+
+
+def inbox(patient, since):
+    with db.tx() as conn:
+        rows = conn.execute(
+            f"""SELECT {MESSAGE_FIELDS} FROM inbox AS message
+                WHERE patient=? AND id>? AND created_at IS NOT NULL ORDER BY id LIMIT 100""",
+            (patient, since),
+        ).fetchall()
+        if rows:
+            conn.executemany("UPDATE inbox SET delivered_at=coalesce(delivered_at, ?) WHERE id=?",
+                             ((clock.iso(), row["id"]) for row in rows))
+    return [dict(row) for row in rows]

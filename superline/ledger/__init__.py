@@ -1,22 +1,434 @@
-"""Ledger (S1 owns). Interface: docs/contracts/03-ledger.md. P0 stub."""
-STUB = True
+"""Patient facts, read queries, and atomic ledger mutations."""
+import json
+import logging
+import math
+from datetime import date, datetime
+
+from .. import bus, clock, db, ids, points, population
+
+SOURCES = {"seed", "sim", "checkin", "scale", "lab", "doc", "booking", "medication", "correction"}
+GROUPS = {
+    "continence": {"continence", "pad", "iciq", "epic", "pfmt"},
+    "labs": {"lab", "labs"},
+    "drugs": {"drug", "drugs"},
+    "scales": {"iciq", "epic", "ssrs", "pfmt", "pad"},
+    "visits": {"visit", "visits"},
+}
+FORECAST_GROUPS = {"continence", "pad", "iciq", "epic", "pfmt", "ssrs"}
+LEVEL_POINTS = {"x_pads", "x_leak_g", "point_637", "point_639"}
+log = logging.getLogger(__name__)
 
 
-def add_fact(patient, point, value, observed_at, source_kind, source_ref=None, request_id=None, source_text=None):
-    raise NotImplementedError("S1")
+class RuleError(Exception):
+    def __init__(self, code, message, *, retry=False, **details):
+        super().__init__(message)
+        self.error = {"code": code, "message": message, "retry": retry, **details}
 
 
-def facts(patient, point=None, since=None, until=None, status="active"):
-    raise NotImplementedError("S1")
+def observed(value=None, *, allow_future=False):
+    if value is None:
+        return clock.today().isoformat()
+    try:
+        if len(value) == 10:
+            normalized = date.fromisoformat(value).isoformat()
+            future = date.fromisoformat(normalized) > clock.today()
+        else:
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None:
+                raise ValueError
+            normalized = parsed.astimezone(clock.TZ).isoformat()
+            future = parsed > clock.now()
+    except (TypeError, ValueError) as exc:
+        raise RuleError("invalid_argument", "日期或时间格式有误") from exc
+    if not allow_future and future:
+        raise RuleError("future_observation", "只能记录已经发生的事")
+    return normalized
+
+
+def validate(point, value):
+    info = points.ALL.get(point) if isinstance(point, str) else None
+    if info is None:
+        raise RuleError("invalid_point", "找不到这个点位", point=point)
+    lo, hi = (0, 10) if point == "point_631" else (info.lo, info.hi)
+    bad = info.check(value)
+    if info.kind == "number" and not bad:
+        bad = (abs(value) >= 1e150 or (isinstance(value, float) and not math.isfinite(value))
+               or (lo is not None and value < lo) or (hi is not None and value > hi))
+    if info.kind == "choice" and isinstance(value, list) and not bad:
+        bad = len(value) != len(set(value))
+    if point == "x_symptom" and isinstance(value, str) and len(value) > 80:
+        bad = True
+    if bad:
+        details = {"point": point}
+        if info.options:
+            details["allowed"] = list(info.options)
+        if lo is not None:
+            details["minimum"] = lo
+        if hi is not None:
+            details["maximum"] = hi
+        raise RuleError("invalid_value", f"{info.name}的取值有误", **details)
+
+
+def fact_from_row(row):
+    fact = dict(row)
+    fact["value"] = json.loads(fact.pop("value_json"))
+    point = points.ALL.get(fact["point"])
+    fact["name"] = point.name if point else {"x_age": "年龄"}.get(fact["point"], fact["point"])
+    return fact
+
+
+def _date_filters(clauses, values, since, until, column="observed_at"):
+    if since is not None:
+        start = observed(since, allow_future=True)
+        clauses.append(f"{column} >= ?")
+        values.append(start)
+    if until is not None:
+        end = observed(until, allow_future=True)
+        if len(end) == 10:
+            clauses.append(f"substr({column}, 1, 10) <= ?")
+        else:
+            clauses.append(f"{column} <= ?")
+        values.append(end)
+
+
+def facts(patient, point=None, since=None, until=None, status="active", *, group=None, limit=None):
+    clauses, values = ["patient=?"], [patient]
+    if point is not None:
+        clauses.append("point=?")
+        values.append(point)
+    if status is not None:
+        clauses.append("status=?")
+        values.append(status)
+    if group and group != "all":
+        if group not in GROUPS:
+            raise RuleError("invalid_argument", "找不到这个点位分组")
+        keys = [key for key, info in points.ALL.items() if info.group in GROUPS[group]]
+        clauses.append(f"point IN ({','.join('?' for _ in keys)})")
+        values.extend(keys)
+    _date_filters(clauses, values, since, until)
+    sql = "SELECT * FROM facts WHERE " + " AND ".join(clauses) + " ORDER BY observed_at DESC, id DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        values.append(limit)
+    return [fact_from_row(row) for row in db.connect().execute(sql, values)]
 
 
 def latest(patient, point):
-    raise NotImplementedError("S1")
+    return next(iter(facts(patient, point, limit=1)), None)
 
 
-def timeline(patient, since=None, until=None):
-    raise NotImplementedError("S1")
+def timeline(patient, since=None, until=None, *, limit=None):
+    result = [{"kind": "fact", "at": f["observed_at"], "data": f}
+              for f in facts(patient, since=since, until=until, limit=limit)]
+    for kind, table, column, extra in (
+        ("booking", "bookings", "date", []),
+        ("message", "inbox", "created_at", ["created_at IS NOT NULL"]),
+    ):
+        clauses = ["patient=?", *extra]
+        params = [patient]
+        _date_filters(clauses, params, since, until, column)
+        fields = ("id, patient, service, dept, date, time, status, proposal_id" if kind == "booking"
+                  else "id, kind, speak, prompt_hint, card, priority, created_at")
+        sql = f"SELECT {fields} FROM {table} WHERE " + " AND ".join(clauses)
+        sql += f" ORDER BY {column} DESC," + (" time DESC," if kind == "booking" else "") + " id DESC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        for row in db.connect().execute(sql, params):
+            at = f"{row['date']}T{row['time']}:00+08:00" if kind == "booking" else row["created_at"]
+            result.append({"kind": kind, "at": at, "data": dict(row)})
+    result.sort(key=lambda item: item["at"], reverse=True)
+    return result[:limit]
+
+
+def replay(conn, patient, request_id):
+    if request_id is None:
+        return None
+    if not isinstance(request_id, str) or not ids.REQUEST_RE.fullmatch(request_id):
+        raise RuleError("invalid_argument", "请求编号格式有误")
+    row = conn.execute("SELECT result_json FROM write_results WHERE patient=? AND request_id=?",
+                       (patient, request_id)).fetchone()
+    return {**json.loads(row[0]), "duplicate": True} if row else None
+
+
+def remember(conn, patient, request_id, tool, result):
+    if request_id is not None:
+        conn.execute("INSERT INTO write_results VALUES (?,?,?,?,?)",
+                     (patient, request_id, tool, json.dumps(result, ensure_ascii=False, allow_nan=False), clock.iso()))
+
+
+def write(patient, request_id, tool, operation):
+    """Tie the result to its write and publish only committed effects."""
+    effects = []
+    with db.tx() as conn:
+        result = replay(conn, patient, request_id)
+        if result is not None:
+            return result
+        result = operation(conn, effects)
+        remember(conn, patient, request_id, tool, result)
+    publish(effects)
+    return result
+
+
+def publish(effects):
+    for event in effects:
+        event = bus.publish(event)
+        if event["kind"].startswith("patient."):
+            try:
+                population.apply_external(event)
+            except Exception:
+                log.exception("population projection failed for event %s", event["id"])
+
+
+def patient_event(patient, kind, data, text, **extra):
+    return {"kind": f"patient.{kind}", "source": "app", "actor": {"type": "patient", "id": patient},
+            "data": data, "text": text, "counts": [], **extra}
+
+
+def forecast_event(patient, reason):
+    return {"kind": "system.forecast", "source": "system", "actor": {"type": "system", "id": "forecast"},
+            "target": {"type": "patient", "id": patient}, "data": {"reason": reason}, "text": "恢复推演的数据已更新。"}
+
+
+def _natural(conn, patient, point, day, source_kind, exclude=None):
+    return conn.execute(
+        """WITH RECURSIVE related(id, parent, source, root) AS (
+             SELECT id, supersedes, source_kind, id FROM facts
+              WHERE patient=? AND point=? AND substr(observed_at,1,10)=? AND status='active'
+             UNION ALL
+             SELECT f.id, f.supersedes, f.source_kind, r.root FROM facts f JOIN related r ON f.id=r.parent
+           ) SELECT facts.* FROM related JOIN facts ON facts.id=related.root
+              WHERE related.source=? AND related.root IS NOT ? LIMIT 1""",
+        (patient, point, day, source_kind, exclude),
+    ).fetchone()
+
+
+def _original_source(conn, old):
+    while old["supersedes"] is not None:
+        old = conn.execute("SELECT * FROM facts WHERE id=?", (old["supersedes"],)).fetchone()
+    return old["source_kind"]
+
+
+def _latest_value(conn, patient, point):
+    row = conn.execute(
+        "SELECT value_json FROM facts WHERE patient=? AND point=? AND status='active' ORDER BY observed_at DESC, id DESC LIMIT 1",
+        (patient, point),
+    ).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _latest_indicator(conn, patient, primary, mapped):
+    row = conn.execute(
+        """SELECT value_json FROM facts WHERE patient=? AND point IN (?,?) AND status='active'
+           ORDER BY observed_at DESC,id DESC LIMIT 1""",
+        (patient, primary, mapped),
+    ).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _level(conn, patient):
+    return points.continence_level(_latest_indicator(conn, patient, "x_pads", "point_639"),
+                                   _latest_indicator(conn, patient, "x_leak_g", "point_637"))
+
+
+def _delta(conn, patient, point, value):
+    info = points.ALL[point]
+    if not point.startswith("point_"):
+        return lambda: []
+    if info.kind == "number":
+        before = _latest_value(conn, patient, point)
+
+        def numeric():
+            after = _latest_value(conn, patient, point)
+            if before == after:
+                return []
+            return [{"point": point, "sum": (after or 0) - (before or 0),
+                     "sumsq": (after or 0) ** 2 - (before or 0) ** 2,
+                     "n": int(after is not None) - int(before is not None)}]
+
+        return numeric
+    options = set(value if isinstance(value, list) else [value])
+    for row in conn.execute("SELECT value_json FROM facts WHERE patient=? AND point=?", (patient, point)):
+        prior = json.loads(row[0])
+        options.difference_update(prior if isinstance(prior, list) else [prior])
+    return lambda: [{"point": point, "option": option, "delta": 1} for option in sorted(options)]
+
+
+def _lab_points(entries):
+    extended = dict(entries)
+    if "x_glucose" in entries:
+        extended["point_409"] = entries["x_glucose"]
+    if "x_leak_g" in entries:
+        leak = entries["x_leak_g"]
+        extended["point_637"] = leak
+        options = points.ALL["point_638"].options
+        severity = 0 if leak < 2 else 1 if leak <= 10 else 2 if leak <= 50 else 3
+        extended["point_638"] = options[severity]
+    return extended
+
+
+def store_batch(conn, effects, patient, entries, when, source_kind, *, source_ref=None,
+                source_text=None, request_id=None, old=None, scale=None, panel="随访检验",
+                event_data=None, event_extra=None):
+    """Store one dated observation or an all-or-nothing group of observations."""
+    if not isinstance(patient, str) or not ids.PATIENT_RE.fullmatch(patient):
+        raise RuleError("invalid_argument", "就诊人编号有误")
+    when = observed(when)
+    if source_kind not in SOURCES or (source_kind == "correction") != (old is not None):
+        raise RuleError("invalid_argument", "事实来源或更正对象有误")
+    if not entries:
+        raise RuleError("invalid_argument", "请至少填写一项")
+    if source_text is not None and (not isinstance(source_text, str) or len(source_text) > 200):
+        raise RuleError("invalid_argument", "来源原话最多 200 字")
+    original = _original_source(conn, old) if old is not None else source_kind
+    for point, value in entries.items():
+        validate(point, value)
+    if source_kind == "lab":
+        entries = _lab_points(entries)
+    if original in {"checkin", "scale"}:
+        for point in entries:
+            existing = _natural(conn, patient, point, when[:10], original, old["id"] if old else None)
+            if existing:
+                return {"status": "already_recorded", "existing": fact_from_row(existing)}
+    level_before = _level(conn, patient) if entries.keys() & LEVEL_POINTS else None
+    records, deltas = [], []
+    for point, value in entries.items():
+        get_delta = _delta(conn, patient, point, value)
+        if old is not None:
+            conn.execute("UPDATE facts SET status='superseded' WHERE id=?", (old["id"],))
+        row_id = conn.execute(
+            """INSERT INTO facts(patient,point,value_json,observed_at,recorded_at,source_kind,source_ref,source_text,
+                                 request_id,supersedes) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (patient, point, json.dumps(value, ensure_ascii=False, allow_nan=False), when, clock.iso(),
+             source_kind, source_ref, source_text, request_id if not records else None, old["id"] if old else None),
+        ).lastrowid
+        records.append(fact_from_row(conn.execute("SELECT * FROM facts WHERE id=?", (row_id,)).fetchone()))
+        deltas.append(get_delta())
+    if source_kind not in {"seed", "sim"}:
+        _queue_events(conn, effects, patient, entries, original, deltas, scale, panel, level_before, when, event_data, event_extra)
+    return {"recorded": [fact["id"] for fact in records], "facts": records}
+
+
+def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel, level_before, when, event_data, event_extra):
+    first = len(effects)
+    if source == "lab":
+        items = event_data or [{"point": k, "value": v, "unit": points.ALL[k].unit, "flag": ""}
+                               for k, v in entries.items()]
+        deltas_flat = [delta for group in deltas for delta in group]
+        for start in range(0, len(items), 6):
+            group = items[start:start + 6]
+            keys = {item["point"] for item in group}
+            effects.append(patient_event(patient, "lab", {"panel": panel, "items": group}, "一份检验结果已入账。",
+                                         counts=[delta for delta in deltas_flat if delta["point"] in keys]))
+    elif source == "scale":
+        if scale is None:
+            from ..tools.care import SCALES
+            scale = next((name for name, keys in SCALES.items() if entries.keys() & set(keys)), None)
+        deltas_flat = [delta for group in deltas for delta in group]
+        answers = {}
+        for key, value in entries.items():
+            item = {key: value}
+            if answers and len(json.dumps({**answers, **item}, ensure_ascii=False).encode()) > 880:
+                _scale_event(effects, patient, scale, answers, deltas_flat)
+                answers = {}
+            answers.update(item)
+        _scale_event(effects, patient, scale, answers, deltas_flat)
+    elif source == "booking":
+        visit = event_data or {"type": "booked", "dept": "临江医院", "date": when}
+        effects.append(patient_event(patient, "visit", visit, "临江医院预约已提交。", **(event_extra or {})))
+    elif source == "medication" or "x_injection" in entries:
+        drug = entries.get("x_injection", next(iter(entries.values())))
+        effects.append(patient_event(patient, "medication", {"drug": drug, "route": "injection", "dose": None},
+                                     "用药记录已入账。"))
+    else:
+        for (point, value), counts in zip(entries.items(), deltas):
+            effects.append(patient_event(patient, "checkin", {"point": point, "value": value},
+                                         f"{points.ALL[point].name}已入账。", counts=counts))
+    if entries.keys() & LEVEL_POINTS:
+        level_after = _level(conn, patient)
+        if level_after != level_before:
+            affected = next((event for event in effects[first:] if event["data"].get("point") in LEVEL_POINTS), effects[first])
+            affected["level"] = {"from": level_before, "to": level_after}
+    if any(points.ALL[key].group in FORECAST_GROUPS for key in entries):
+        effects.append(forecast_event(patient, "ledger"))
+
+
+def _scale_event(effects, patient, scale, answers, deltas):
+    effects.append(patient_event(patient, "scale", {"scale": scale, "points": answers},
+                                 "一份问卷已入账。", counts=[delta for delta in deltas if delta["point"] in answers]))
+
+
+def add_fact(patient, point, value, observed_at, source_kind, source_ref=None,
+             request_id=None, source_text=None, *, supersedes=None):
+    def operation(conn, effects):
+        old = _correction_target(conn, patient, supersedes) if supersedes is not None else None
+        if old is not None and point != old["point"]:
+            raise RuleError("invalid_point", "更正必须使用原来的点位")
+        if not isinstance(point, str):
+            raise RuleError("invalid_point", "找不到这个点位")
+        result = store_batch(conn, effects, patient, {point: value}, observed_at, source_kind,
+                             source_ref=source_ref, source_text=source_text, request_id=request_id, old=old)
+        return result["facts"][0] if "facts" in result else result
+
+    return write(patient, request_id, "add_fact", operation)
+
+
+def _correction_target(conn, patient, fact_id):
+    row = conn.execute("SELECT * FROM facts WHERE patient=? AND id=?", (patient, fact_id)).fetchone()
+    if row is None:
+        raise RuleError("not_found", "找不到这条记录")
+    if row["status"] != "active":
+        raise RuleError("invalid_argument", "这条记录已更正，请选择当前记录")
+    return row
+
+
+def correct(conn, effects, patient, args):
+    old = _correction_target(conn, patient, args["fact_id"])
+    if "value" not in args and "observed_at" not in args:
+        raise RuleError("invalid_argument", "请提供更正后的取值或日期")
+    value = args.get("value", json.loads(old["value_json"]))
+    when = args.get("observed_at", old["observed_at"])
+    why = args.get("reason", old["source_text"])
+    result = store_batch(conn, effects, patient, {old["point"]: value}, when, "correction", source_ref=old["source_ref"],
+                         source_text=why, request_id=args["request_id"], old=old)
+    if "facts" not in result:
+        return result
+    if old["source_ref"] and _original_source(conn, old) == "lab":
+        mirrors = _lab_points({old["point"]: value})
+        mirrors.pop(old["point"])
+        for point, adjusted in mirrors.items():
+            previous = conn.execute(
+                """SELECT * FROM facts WHERE patient=? AND point=? AND source_ref=? AND status='active'
+                   AND observed_at=? ORDER BY id DESC LIMIT 1""",
+                (patient, point, old["source_ref"], old["observed_at"]),
+            ).fetchone()
+            if previous is not None:
+                store_batch(conn, effects, patient, {point: adjusted}, when, "correction",
+                            source_ref=old["source_ref"], source_text=why, old=previous)
+    return {"fact": result["facts"][0]}
+
+
+def init():
+    from .seed import seed
+    seed()
+
+
+async def operator_ledger(request):
+    from ..appapi.auth import operator, respond, with_operator_cookie
+
+    token, fresh = operator(request)
+    if not token:
+        return respond({"error": "请先登录运维台"}, 401)
+    patient = request.path_params["id"]
+    q = request.query_params
+    try:
+        result = respond({"facts": facts(patient, q.get("point"), q.get("since"), q.get("until"), q.get("status", "active"))})
+    except RuleError as exc:
+        result = respond({"error": exc.error}, 400)
+    return with_operator_cookie(request, result, fresh)
 
 
 def routes():
-    return []
+    from ..appapi.audit import AuditRoute as Route
+
+    return [Route("/api/v1/patients/{id}/ledger", operator_ledger)]

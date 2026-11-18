@@ -1,0 +1,37 @@
+:root {
+  color-scheme: light;
+  color: #182c2e;
+  background: #f4f7f5;
+  font: 18px/1.55 system-ui, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.frame { max-width: 46rem; margin-inline: auto; padding-inline: 1rem; }
+header { background: #14534e; color: #fff; }
+.masthead { display: flex; align-items: center; justify-content: space-between; min-height: 4rem; }
+.masthead a { color: inherit; font-weight: 700; }
+.masthead a:first-child { font-size: 1.4rem; text-decoration: none; }
+main { padding-block: 1.25rem 2rem; min-height: 65vh; }
+footer { color: #4a6262; padding-block: 1rem 2rem; border-top: 1px solid #cedbd7; }
+h1, h2 { line-height: 1.3; margin: 0 0 .7em; }
+h1 { font-size: 1.75rem; letter-spacing: .02em; }
+h2 { font-size: 1.2rem; }
+a { color: #125852; text-underline-offset: .18em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #9b4a1c; outline-offset: 3px; }
+.panel, .tile { border: 1px solid #cedbd7; border-radius: .9rem; background: #fff; }
+.panel { padding: 1rem; margin-block: 1rem; }
+.panel p:last-child { margin-bottom: 0; }
+.tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.tile { display: flex; align-items: center; min-height: 4.1rem; padding: .85rem; font-weight: 700; }
+.links, .dates { display: flex; flex-wrap: wrap; gap: .55rem; margin-block: 1rem; }
+.links a, .dates a { padding: .5rem .7rem; }
+.dates a { border-radius: .5rem; background: #deece8; }
+.dates a[aria-current] { color: #fff; background: #14534e; }
+label { display: block; margin-block: .6rem; font-weight: 650; }
+input, select { display: block; width: 100%; padding: .55rem; border: 1px solid #708987; border-radius: .45rem; font: inherit; }
+button { min-height: 2.55rem; padding: .5rem .8rem; border: 0; border-radius: .5rem; color: #fff; background: #14534e; font: inherit; font-weight: 700; cursor: pointer; }
+.slot { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: space-between; align-items: center; padding-block: .55rem; border-top: 1px solid #e1e8e6; }
+li { margin-block: .5rem; }
+dt { border-top: 1px solid #e1e8e6; padding-top: .65rem; }
+dd { margin: 0 0 .65rem; }
+[role="alert"] { color: #8c3520; }

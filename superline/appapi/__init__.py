@@ -1,6 +1,249 @@
-"""appapi (S1 owns). P0 stub."""
-STUB = True
+"""Authenticated Super-Line device API and inbox scheduling."""
+import asyncio
+import logging
+import time
+
+from starlette.datastructures import UploadFile
+
+from .. import clock, db, ids, integrations, ledger
+from ..config import CONFIG
+from ..hospital import bookings, reports
+from ..integrations.base import Unavailable
+from . import audit, confirmations, store, uploads
+from .audit import AuditRoute as Route
+from .auth import PAGES, device_required, mint_page_token, respond
+
+log = logging.getLogger(__name__)
+_loop_started = False
+
+
+async def read_json(request):
+    try:
+        data = await request.json()
+    except (UnicodeError, ValueError) as exc:
+        raise ledger.RuleError("invalid_argument", "请提供 JSON 对象") from exc
+    if not isinstance(data, dict):
+        raise ledger.RuleError("invalid_argument", "请提供 JSON 对象")
+    return data
+
+
+def problem(exc, status=None):
+    if status is None:
+        status = {"not_found": 404, "confirm_invalid": 403, "confirm_expired": 403,
+                  "confirm_required": 403, "unavailable": 503}.get(exc.error["code"], 400)
+    return respond({"error": exc.error}, status)
+
+
+def dispatch_due(old=None, new=None):
+    now = clock.iso(new)
+    effects = []
+    with db.tx() as conn:
+        reports.settle(conn, effects, now)
+        store.activate_due(conn, now)
+    ledger.publish(effects)
+
+
+async def scheduler():
+    while True:
+        await asyncio.sleep(1)
+        try:
+            dispatch_due()
+        except Exception:
+            log.exception("inbox scheduler failed")
+
+
+def init():
+    if dispatch_due not in clock._listeners:
+        clock.on_advance(dispatch_due)
+    dispatch_due()
+
+
+@device_required
+async def bootstrap(request):
+    patient, token = request.state.patient, request.state.device_token
+    base = CONFIG.public_base.rstrip("/")
+    return respond({
+        "patient": {"id": patient, "alias": "周叔" if patient == ids.ZHOU else patient},
+        "assistant": {"name": "小茵", "persona_prompt": "你是小茵。用简明中文和患者交流。日期以服务端为准，数字现查。"
+                     "请患者在 Super-Line 内亲自确认预约和试验核对。说明信息与估计，遇到不确定的问题请联系医生。"},
+        "model": {"base_url": base + "/v1", "api_key": token, "main": "deepseek-flash", "options": ["deepseek-flash"]},
+        "mcp": {"url": base + "/mcp", "bearer": token, "allow_lan_http": True, "trust_readonly": True},
+        "pages": {page: _page_url(page, patient, token) for page in PAGES},
+    })
+
+
+def _page_url(page, patient, token):
+    return f"{CONFIG.public_base.rstrip('/')}/m/{page}?t={mint_page_token(patient, token)}"
+
+
+@device_required
+async def page_link(request):
+    page = request.query_params.get("page")
+    if page not in PAGES:
+        return respond({"error": "找不到这个页面"}, 400)
+    return respond({"url": _page_url(page, request.state.patient, request.state.device_token)})
+
+
+@device_required
+async def inbox(request):
+    try:
+        since = int(request.query_params.get("since", "0"))
+        wait = int(request.query_params.get("wait", "25"))
+        if since < 0 or since > (2 ** 63 - 1) or not 0 <= wait <= 25:
+            raise ValueError
+    except ValueError:
+        return respond({"error": "消息编号或等待时间有误"}, 400)
+    deadline = time.monotonic() + wait
+    while True:
+        messages = store.inbox(request.state.patient, since)
+        remaining = deadline - time.monotonic()
+        if messages or remaining <= 0:
+            return respond({"messages": messages})
+        if await request.is_disconnected():
+            return respond({"messages": []})
+        await asyncio.sleep(min(.25, remaining))
+
+
+@device_required
+async def ack(request):
+    row = db.connect().execute(
+        "UPDATE inbox SET acked_at=coalesce(acked_at,?) WHERE patient=? AND id=? AND created_at IS NOT NULL",
+        (clock.iso(), request.state.patient, request.path_params["id"]),
+    )
+    return respond({"ok": True}) if row.rowcount else respond({"error": "找不到这条消息"}, 404)
+
+
+@device_required
+async def card(request):
+    data = store.get_card(request.state.patient, request.path_params["card_id"])
+    return respond(data) if data else respond({"error": "找不到这张卡片"}, 404)
+
+
+@device_required
+async def proposal(request):
+    try:
+        data = bookings.proposal(request.state.patient, request.path_params["proposal_id"])
+    except ledger.RuleError as exc:
+        return problem(exc)
+    data["total_on_site_min_est"] = bookings.capacity.simulate(data["items"])["minutes_median"]
+    return respond({**data, "what_happens": "确认后预约生效，请按时到院。"})
+
+
+@device_required
+async def consent(request):
+    ref = request.path_params["trial_id"]
+    try:
+        confirmations.reference("trial", ref)
+    except ledger.RuleError as exc:
+        return problem(exc)
+    return respond({"trial_id": ref, "title": "临床试验逐条核对",
+                    "what_happens": "确认后会发送去除姓名的病情摘要，逐条核对试验条件。最终能否参加由研究医生判断。",
+                    "duration_min_est": 5})
+
+
+@device_required
+async def confirm(request):
+    try:
+        data = await read_json(request)
+        kind, ref, decision = data.get("kind"), data.get("ref"), data.get("decision")
+        confirmations.reference(kind, ref)
+        if decision not in ("confirm", "decline"):
+            raise ledger.RuleError("invalid_argument", "请选择确认或拒绝")
+        patient = request.state.patient
+        with db.tx() as conn:
+            if kind == "proposal" and bookings.proposal(patient, ref, conn=conn)["status"] != "held":
+                raise ledger.RuleError("not_found", "这份预约单已失效")
+            if decision == "confirm":
+                return respond({"confirm_token": confirmations.mint(conn, patient, kind, ref)})
+            conn.execute("UPDATE confirm_tokens SET used_at=? WHERE patient=? AND kind=? AND ref=? AND used_at IS NULL",
+                         (clock.iso(), patient, kind, ref))
+            if kind == "proposal":
+                conn.execute("UPDATE proposals SET status='declined' WHERE id=?", (ref,))
+    except ledger.RuleError as exc:
+        return problem(exc)
+    return respond({"decision": "decline"})
+
+
+def _validate_turn(data):
+    req, turn = data.get("request_id"), data.get("turn")
+    if not isinstance(req, str) or not ids.REQUEST_RE.fullmatch(req):
+        raise ledger.RuleError("invalid_argument", "请求编号格式有误")
+    if not isinstance(turn, list) or not 1 <= len(turn) <= 40:
+        raise ledger.RuleError("invalid_argument", "请提供一轮会话")
+    if not all(isinstance(part, dict) and part.get("role") in ("user", "assistant")
+               and isinstance(part.get("text"), str) and len(part["text"]) <= 12000
+               and isinstance(part.get("ts"), (str, int, float)) and not isinstance(part["ts"], bool) for part in turn):
+        raise ledger.RuleError("invalid_argument", "会话内容格式有误")
+    return req, [{key: part[key] for key in ("role", "text", "ts")} for part in turn if part["role"] == "user"]
+
+
+@device_required
+async def turns(request):
+    try:
+        req, turn = _validate_turn(await read_json(request))
+    except ledger.RuleError as exc:
+        return problem(exc)
+    patient = request.state.patient
+    from ..tools import request_lock
+
+    async with request_lock(request, patient, req):
+        conn = db.connect()
+        result = ledger.replay(conn, patient, req)
+        if result is not None:
+            return respond(result, 202)
+        try:
+            result = await integrations.get_memory().submit_turn(patient, turn) if turn else {"accepted": True}
+        except ModuleNotFoundError as exc:
+            if exc.name != "superline.integrations.memory":
+                raise
+            audit.record("memory_turn_pending", patient=patient, request_id=req)
+            result = {"accepted": True, "memory_pending": True}
+        except (Unavailable, NotImplementedError):
+            return respond({"error": "现在取不到记忆服务"}, 503)
+        with db.tx() as tx:
+            if ledger.replay(tx, patient, req) is None:
+                ledger.remember(tx, patient, req, "turns", result)
+    return respond(result, 202)
+
+
+@device_required
+async def upload(request):
+    try:
+        body_size = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        return respond({"error": "文件大小有误"}, 400)
+    if body_size > uploads.MAX_UPLOAD + 65536:
+        return respond({"error": "单个文件最多 10 MB"}, 413)
+    try:
+        async with request.form(max_files=1, max_fields=2) as form:
+            file = form.get("file")
+            if not isinstance(file, UploadFile):
+                return respond({"error": "请用 file 字段上传报告"}, 400)
+            content = await file.read(uploads.MAX_UPLOAD + 1)
+            doc_id = uploads.save(request.state.patient, file.content_type, content)
+    except ledger.RuleError as exc:
+        return problem(exc)
+    return respond({"doc_id": doc_id}, 201)
+
+
+@device_required
+async def today(request):
+    return respond()
 
 
 def routes():
-    return []
+    from ..app import register_startup
+    from . import admin, pages
+
+    global _loop_started
+    if not _loop_started:
+        register_startup(scheduler)
+        _loop_started = True
+    return [
+        Route("/app/v1/bootstrap", bootstrap), Route("/app/v1/page-link", page_link),
+        Route("/app/v1/inbox", inbox), Route("/app/v1/inbox/{id:int}/ack", ack, methods=["POST"]),
+        Route("/app/v1/cards/{card_id}", card), Route("/app/v1/proposals/{proposal_id}", proposal),
+        Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),
+        Route("/app/v1/turns", turns, methods=["POST"]), Route("/app/v1/uploads", upload, methods=["POST"]),
+        Route("/app/v1/today", today), *admin.routes(), *pages.routes(),
+    ]

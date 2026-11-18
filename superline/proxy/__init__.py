@@ -1,6 +1,212 @@
-"""proxy (S1 owns). P0 stub."""
-STUB = True
+"""Device-authenticated OpenAI wire protocol forwarding to DeepSeek."""
+import json
+import time
+
+import httpx
+from starlette.responses import Response, StreamingResponse
+
+from .. import clock, db
+from ..appapi.audit import AuditRoute as Route
+from ..appapi import audit
+from ..appapi.auth import PRIVATE, device_required, operator_required, respond
+from ..config import CONFIG
+
+UPSTREAM = "https://api.deepseek.com/v1/chat/completions"
+MAX_BODY = 2 * 1024 * 1024
+MODEL = "deepseek-flash"
+transport = None
+
+
+def init():
+    conn = db.connect()
+    if "sim_time" not in {row["name"] for row in conn.execute("PRAGMA table_info(model_calls)")}:
+        conn.execute("ALTER TABLE model_calls ADD COLUMN sim_time TEXT")
+
+
+def _tokens(data):
+    if not isinstance(data, dict):
+        return None, None, None
+    details = data.get("prompt_tokens_details")
+    cached = details.get("cached_tokens") if isinstance(details, dict) else None
+    return tuple(value if type(value) is int and 0 <= value <= 2 ** 63 - 1 else None
+                 for value in (data.get("prompt_tokens"), data.get("completion_tokens"),
+                               cached if cached is not None else data.get("prompt_cache_hit_tokens")))
+
+
+def _record(model, start, status, usage):
+    ms = round((time.monotonic() - start) * 1000, 2)
+    prompt, completion, cached = _tokens(usage)
+    now = clock.iso()
+    fields = {"model": model, "prompt_tokens": prompt, "completion_tokens": completion,
+              "cached_tokens": cached, "ms": ms, "status": status, "sim_time": now}
+    db.connect().execute(
+        "INSERT INTO model_calls(model,prompt_tokens,completion_tokens,cached_tokens,ms,status,wall_ms,sim_time) VALUES(?,?,?,?,?,?,?,?)",
+        (model, prompt, completion, cached, ms, status, int(time.time() * 1000), now),
+    )
+    audit.record("model_call", **fields)
+
+
+class SSEUsage:
+    MAX_LINE = 512 * 1024
+
+    def __init__(self):
+        self.pending = b""
+        self.fields = []
+        self.size = 0
+        self.dropping = False
+        self.usage = None
+
+    def feed(self, block):
+        lines = (self.pending + block).split(b"\n")
+        self.pending = lines.pop()
+        for line in lines:
+            line = line.rstrip(b"\r")
+            if not line:
+                self.finish_event()
+            elif line.startswith(b"data:") and not self.dropping:
+                self.size += len(line)
+                if self.size <= self.MAX_LINE:
+                    self.fields.append(line[5:].lstrip(b" "))
+                else:
+                    self.fields.clear()
+                    self.dropping = True
+        if len(self.pending) > self.MAX_LINE:
+            self.pending = b""
+            self.dropping = True
+
+    def finish_event(self):
+        if self.fields and not self.dropping:
+            try:
+                obj = json.loads(b"\n".join(self.fields))
+            except (ValueError, UnicodeError):
+                obj = {}
+            if isinstance(obj, dict) and isinstance(obj.get("usage"), dict):
+                self.usage = obj["usage"]
+        self.fields.clear()
+        self.size = 0
+        self.dropping = False
+
+    def finish(self):
+        self.feed(b"\n\n")
+        return self.usage
+
+
+def _proxy_headers(response):
+    headers = {**PRIVATE, "X-Superline-Time": clock.iso(), "X-Superline-Today": clock.today().isoformat()}
+    for header in ("Content-Type", "Retry-After", "X-Request-Id"):
+        if header in response.headers:
+            headers[header] = response.headers[header]
+    return headers
+
+
+def _error(message, status):
+    return respond({"error": {"message": message, "type": "invalid_request_error" if status < 500 else "api_error"}}, status)
+
+
+@device_required
+async def models(request):
+    return respond({"object": "list", "data": [{"id": MODEL, "object": "model", "created": 0, "owned_by": "deepseek"}]})
+
+
+@device_required
+async def chat(request):
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_BODY:
+            return _error("请求内容最多 2 MB", 413)
+        body.extend(chunk)
+    try:
+        data = json.loads(body)
+        if not isinstance(data, dict):
+            raise ValueError
+        if data.get("model", MODEL) not in (MODEL, "deepseek-chat"):
+            return _error("请选择受支持的模型", 400)
+        data["model"] = MODEL
+        stream = data.get("stream", False)
+        if type(stream) is not bool:
+            raise ValueError
+        if stream:
+            options = data.get("stream_options") or {}
+            if not isinstance(options, dict):
+                raise ValueError
+            data["stream_options"] = {**options, "include_usage": True}
+        payload = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+    except (ValueError, UnicodeError):
+        return _error("请求格式有误", 400)
+
+    try:
+        key = CONFIG.secret("deepseek.key")
+    except OSError:
+        key = None
+    if not key:
+        return _error("现在取不到模型服务", 503)
+    started = time.monotonic()
+    client = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(90, connect=10))
+    try:
+        outbound = client.build_request("POST", UPSTREAM, content=payload,
+                                        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                                 "Accept": "text/event-stream" if stream else "application/json"})
+        upstream = await client.send(outbound, stream=True)
+    except httpx.HTTPError:
+        await client.aclose()
+        _record(MODEL, started, 502, None)
+        return _error("现在取不到模型服务", 502)
+    except BaseException:
+        await client.aclose()
+        raise
+    headers = _proxy_headers(upstream)
+    if stream and upstream.is_success:
+        return StreamingResponse(_relay(client, upstream, started), upstream.status_code, headers=headers)
+    usage_data, status = None, upstream.status_code
+    try:
+        result = await upstream.aread()
+        if upstream.is_success:
+            try:
+                parsed = json.loads(result)
+                if isinstance(parsed, dict):
+                    usage_data = parsed.get("usage")
+            except (ValueError, UnicodeError):
+                pass
+        return Response(result, status, headers=headers)
+    except httpx.HTTPError:
+        status = 502
+        return _error("现在取不到模型服务", 502)
+    finally:
+        try:
+            await client.aclose()
+        finally:
+            _record(MODEL, started, status, usage_data)
+
+
+async def _relay(client, upstream, started):
+    parser = SSEUsage()
+    status = upstream.status_code
+    try:
+        async for chunk in upstream.aiter_bytes():
+            parser.feed(chunk)
+            yield chunk
+    except httpx.HTTPError:
+        status = 502
+    finally:
+        try:
+            await client.aclose()
+        finally:
+            _record(MODEL, started, status, parser.finish())
+
+
+def usage():
+    sql = """SELECT coalesce(substr(sim_time,1,10), date(wall_ms/1000,'unixepoch','+8 hours')) AS date,
+                    model, count(*) AS calls, coalesce(sum(prompt_tokens),0) AS prompt_tokens,
+                    coalesce(sum(completion_tokens),0) AS completion_tokens, coalesce(sum(cached_tokens),0) AS cached_tokens
+             FROM model_calls GROUP BY date,model ORDER BY date DESC,model"""
+    return [dict(row) for row in db.connect().execute(sql)]
+
+
+@operator_required
+async def usage_route(request):
+    return respond({"usage": usage()})
 
 
 def routes():
-    return []
+    return [Route("/v1/models", models), Route("/v1/chat/completions", chat, methods=["POST"]),
+            Route("/api/v1/usage", usage_route)]
