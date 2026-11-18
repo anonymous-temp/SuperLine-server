@@ -1,0 +1,15 @@
+[
+  {"name":"checkin","args":{"pads":2,"pfmt_sets":1,"request_id":"walk-checkin"},"expected":{"ok":true,"data":{"due_scales":["ICIQ"]}}},
+  {"name":"scale_due","expected":{"ok":true,"data":{"scales":[{"scale":"ICIQ"}]}}},
+  {"name":"scale_submit","args":{"scale":"ICIQ","answers":{"point_629":"约每天一次（3分）","point_630":"少量漏尿（2分）","point_631":3},"request_id":"walk-scale"},"expected":{"ok":true,"data":{"scale":"ICIQ"}}},
+  {"name":"booking_propose","args":{"request_id":"walk-propose","items":[{"service":"lab","date":"2026-11-19","time":"07:30"},{"service":"inject","date":"2026-11-19","time":"09:00"}]},"expected":{"ok":true},"save":{"proposal":"data.proposal_id"}},
+  {"name":"booking_submit","args":{"proposal_id":"$proposal","request_id":"walk-submit"},"expected":{"ok":false,"error":{"code":"confirm_required"}}},
+  {"post":"/app/v1/confirm","args":{"kind":"proposal","ref":"$proposal","decision":"confirm"},"save":{"token":"confirm_token"}},
+  {"name":"booking_submit","args":{"proposal_id":"$proposal","confirm_token":"$token","request_id":"walk-submit"},"expected":{"ok":true},"save":{"bookings":"data.booking_ids"}},
+  {"name":"booking_submit","args":{"proposal_id":"$proposal","confirm_token":"$token","request_id":"walk-submit"},"expected":{"ok":true,"duplicate":true,"data":{"booking_ids":"$bookings"}}},
+  {"post":"/api/v1/clock","operator":true,"args":{"advance_days":2},"expected":{"today":"2026-11-20"}},
+  {"name":"ledger_query","args":{"point":"x_tpsa","since":"2026-11-19"},"expected":{"ok":true,"data":{"facts":[{"point":"x_tpsa","source_kind":"lab"}]}}},
+  {"get":"/app/v1/inbox?wait=0","expected":{"messages":[{"kind":"lab_result"}]}},
+  {"name":"forecast","args":{"pfmt_sets_per_day":3},"expected":{"ok":true,"data":{"estimate":true,"scenario":{"pfmt_sets_per_day":3}}},"save":{"forecast_card":"card"}},
+  {"get":"/app/v1/cards/$forecast_card","expected":{"type":"chart.recovery","data":{"note":"估计"}}}
+]

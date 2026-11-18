@@ -1,0 +1,308 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from urllib.parse import urlsplit
+
+import httpx
+import pytest
+
+from superline import bus, db, integrations, ledger, points, wm
+from superline.appapi import store
+from superline.proxy import UPSTREAM
+from tests.s1_support import DEVICE, OPERATOR, OTHER, PATIENT, call, client, confirm, s1_home
+from tests.test_contracts import validator
+
+
+class ChunkedSSE(httpx.AsyncByteStream):
+    chunks = (
+        b'data: {"choices":[{"delta":{"tool_calls":[{"function":{"name":"today"}}]}}]}\r\n\r\n',
+        b'data: {"usage":{"prompt_tokens":12,',
+        b'"completion_tokens":8,"prompt_cache_hit_tokens":3}}\n\n',
+        b'data: [DONE]\n\n',
+    )
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            yield chunk
+
+
+def test_proxy_json_sse_errors_usage_and_auth(client, s1_home, monkeypatch):
+    from superline import proxy
+
+    (s1_home / "test-credentials" / "deepseek.key").write_text("local-upstream-key")
+    seen = []
+    reply = {
+        "choices": [{"message": {"tool_calls": [{"id": "call_1", "function": {"name": "today", "arguments": "{}"}}]}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 4, "prompt_tokens_details": {"cached_tokens": 2}},
+    }
+
+    def upstream(request):
+        args = json.loads(request.content)
+        seen.append(args)
+        assert str(request.url) == UPSTREAM and request.headers["Authorization"] == "Bearer local-upstream-key"
+        if args.get("stream"):
+            assert args["stream_options"]["include_usage"] is True
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, stream=ChunkedSSE())
+        if args.get("max_tokens") == 0:
+            return httpx.Response(429, json={"error": {"message": "limited"}}, headers={"Retry-After": "3"})
+        return httpx.Response(200, json=reply)
+
+    monkeypatch.setattr(proxy, "transport", httpx.MockTransport(upstream))
+    payload = {"model": "deepseek-chat", "messages": [{"role": "user", "content": "今天几号"}],
+               "tools": [{"type": "function", "function": {"name": "today", "parameters": {}}}], "tool_choice": "auto"}
+    assert client.get("/v1/models").status_code == 401
+    assert client.get("/v1/models", headers=DEVICE).json()["data"][0]["id"] == "deepseek-flash"
+    assert client.post("/v1/chat/completions", headers={"Authorization": "Bearer wrong"}, json=payload).status_code == 401
+    response = client.post("/v1/chat/completions", headers=DEVICE, json=payload)
+    assert response.json() == reply and response.headers["X-Superline-Today"] == "2026-11-18"
+    with client.stream("POST", "/v1/chat/completions", headers=DEVICE, json={**payload, "stream": True}) as response:
+        assert response.headers["Content-Type"] == "text/event-stream"
+        assert b"".join(response.iter_bytes()) == b"".join(ChunkedSSE.chunks)
+    assert all(req["model"] == "deepseek-flash" and req["tools"] == payload["tools"] and req["tool_choice"] == "auto"
+               for req in seen)
+    response = client.post("/v1/chat/completions", headers=DEVICE, json={**payload, "max_tokens": 0})
+    assert response.status_code == 429 and response.json() == {"error": {"message": "limited"}}
+    assert response.headers["Retry-After"] == "3"
+    assert client.post("/v1/chat/completions", headers=DEVICE, content=b"x" * (2 * 1024 * 1024 + 1)).status_code == 413
+    assert client.get("/api/v1/usage").status_code == 401
+    usage = client.get("/api/v1/usage", headers=OPERATOR).json()["usage"]
+    assert usage == [{"date": "2026-11-18", "model": "deepseek-flash", "calls": 3, "prompt_tokens": 22,
+                      "completion_tokens": 12, "cached_tokens": 5}]
+    assert db.connect().execute("SELECT count(*) FROM model_calls").fetchone()[0] == 3
+
+
+def test_evimed_paths_filters_and_missing_evidence(client, s1_home, monkeypatch):
+    from superline.tools import knowledge
+
+    assert call(client, "kb_literature", {"query": "术后"})["error"]["code"] == "unavailable"
+    settings = s1_home / "test-credentials" / "evimed.key"
+    settings.write_text(json.dumps({"base_url": "https://evidence.test/api", "key": "evidence-test"}))
+    seen = []
+
+    def upstream(request):
+        path, args = request.url.path, json.loads(request.content)
+        seen.append((path, args))
+        assert request.headers["Authorization"] == "Bearer evidence-test"
+        if path.endswith("/instruction"):
+            evidence = {"nmpa": [{
+                "genericNames": ["测试药物"], "indication": "索引中的适应症", "medicalInsurance": "乙类",
+                "paymentRestrictions": "限支付条件", "url": "https://example.test/label", "updatedAt": "2026-05-01",
+            }] if args["query"] == "测试药物" else [{}],
+                "fda": [{"medicalInsurance": "无关记录"}]}
+        elif path.endswith("/guide-block"):
+            evidence = {"list": [{"text": "测试指南片段"}]}
+        else:
+            evidence = {"list": [{"title": "测试文献", "year": 2024}], "total": 1}
+        return httpx.Response(200, json={"code": 200, "data": evidence})
+
+    monkeypatch.setattr(knowledge, "transport", httpx.MockTransport(upstream))
+    result = call(client, "kb_literature", {"query": "术后", "limit": 2})
+    assert result["data"]["results"]["total"] == 1 and "as_of" in result
+    assert call(client, "kb_guideline", {"query": "尿控"})["data"]["results"]["list"][0]["text"] == "测试指南片段"
+    result = call(client, "kb_label", {"drug": "测试药物", "section": "indication"})
+    assert result["data"]["results"][0]["indication"] == "索引中的适应症"
+    item = call(client, "kb_insurance", {"drug": "测试药物", "region": "杭州"})["data"]["results"][0]
+    assert item["fields"] == {"medicalInsurance": "乙类", "paymentRestrictions": "限支付条件"}
+    assert item["updated_at"] == "2026-05-01" and item["source_url"].startswith("https://")
+    missing = call(client, "kb_insurance", {"drug": "无索引药物"})
+    assert missing["data"]["results"] == [] and "没有提供" in missing["say"]
+    assert [path.rsplit("/", 1)[1] for path, _ in seen] == ["literature", "guide-block", "instruction", "instruction", "instruction"]
+    assert seen[0][1]["count"] == 2 and all(args["source"] == ["nmpa"] for _, args in seen[2:])
+
+
+def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
+    from superline.appapi import uploads
+
+    boot = client.get("/app/v1/bootstrap", headers=DEVICE).json()
+    assert boot["patient"] == {"id": PATIENT, "alias": "周叔"}
+    assert boot["mcp"]["bearer"] == "patient-one" and boot["model"]["main"] == "deepseek-flash"
+    assert set(boot["pages"]) == {"trajectory", "memory", "foryou"}
+    assert client.get("/app/v1/today").status_code == 401
+    assert client.get("/m/api/ledger").status_code == 401
+    link = client.get("/app/v1/page-link?page=trajectory", headers=DEVICE).json()["url"]
+    assert urlsplit(link).path == "/m/trajectory"
+    query = urlsplit(link).query
+    assert client.get("/m/api/trajectory?" + query + "x").status_code == 401
+    response = client.get("/m/api/trajectory?" + query)
+    assert response.json()["patient"] == PATIENT and "sl_page=" in response.headers["Set-Cookie"]
+    assert client.get("/m/api/ledger").is_success
+    turns = {"turn": [{"role": "user", "text": "想安排复诊", "ts": "2026-11-18T08:00:00+08:00"},
+                      {"role": "assistant", "text": "我来查", "ts": "2026-11-18T08:00:01+08:00"}],
+             "request_id": "turns-pending"}
+    assert client.post("/app/v1/turns", headers=DEVICE, json=turns).status_code == 202
+
+    got = []
+
+    class Memory:
+        async def submit_turn(self, patient, turn):
+            got.append((patient, turn))
+            return {"accepted": True, "job_id": "job-one"}
+
+    monkeypatch.setattr(integrations, "get_memory", Memory)
+    data = {**turns, "request_id": "turns-forward"}
+    assert client.post("/app/v1/turns", headers=DEVICE, json=data).json()["job_id"] == "job-one"
+    assert client.post("/app/v1/turns", headers=DEVICE, json=data).json()["duplicate"] is True
+    assert got == [(PATIENT, turns["turn"][:1])]
+
+    # Minimal PDF with an actual text content stream and collection date.
+    content = b"BT\n(Collection date: 2026-11-17) Tj\n(Total PSA: 0.04 ng/mL) Tj\n(FPG: 6.30 mmol/L) Tj\nET\n"
+    pdf = b"%%PDF-1.4\n1 0 obj\n<< /Length %d >>\nstream\n" % len(content) + content + b"endstream\nendobj\n%%EOF"
+    result = client.post("/app/v1/uploads", headers=DEVICE, files={"file": ("report.pdf", pdf, "application/pdf")})
+    assert result.status_code == 201, result.text
+    doc = result.json()["doc_id"]
+    args = {"doc_id": doc, "request_id": "document-preview"}
+    assert call(client, "doc_recognize", args, OTHER)["error"]["code"] == "not_found"
+    assert call(client, "doc_recognize", args)["data"]["candidates"][0]["point"] == "x_tpsa"
+    assert call(client, "doc_recognize", {**args, "commit": True, "request_id": "document-commit"})["data"]["committed"]
+    assert ledger.latest(PATIENT, "x_tpsa")["value"] == .04
+    assert ledger.latest(PATIENT, "point_409")["value"] == 6.3
+    assert client.post("/app/v1/uploads", headers=DEVICE,
+                       files={"file": ("fake.pdf", b"text", "application/pdf")}).status_code == 400
+    assert uploads.MAX_UPLOAD > len(pdf)
+
+
+def test_booking_from_hospital_then_reports_cards_and_visits(client):
+    assert "线上就诊服务" in client.get("/hospital/").text
+    assert "陈立群" in client.get("/hospital/departments").text
+    assert "停诊" in client.get("/hospital/notices").text
+    assert client.get("/static/hospital/hospital.css").is_success
+    assert client.get("/hospital/reports").status_code == 401
+    client.post("/hospital/login", data={"card": "8843 0217", "name": "周建国"})
+    assert "保留时段" in client.get("/hospital/book/lab").text
+    assert client.post("/hospital/hold", data={"service": "lab", "date": "2026-11-19", "time": "07:30"}).is_success
+    ref = db.connect().execute("SELECT id FROM proposals").fetchone()[0]
+    token = confirm(client, ref).json()["confirm_token"]
+    assert client.post("/hospital/confirm", data={"proposal_id": ref, "confirm_token": token}, follow_redirects=False).status_code == 303
+    booking = client.get(f"/app/v1/proposals/{ref}", headers=DEVICE).json()["booking_ids"][0]
+    assert booking in client.get("/hospital/mine").text
+    client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2})
+    assert booking in client.get("/hospital/reports").text and "空腹血糖" in client.get(f"/hospital/report/{booking}").text
+    assert "已完成" in client.get("/hospital/visits").text
+    result = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()
+    message = next(msg for msg in result["messages"] if msg["kind"] == "lab_result")
+    validator("message").validate(message)
+    card = client.get(f"/app/v1/cards/{message['card']}", headers=DEVICE).json()
+    validator("card").validate(card)
+    assert card["type"] == "lab.diff"
+    measurements = {item["point"]: item for item in card["data"]["items"]}
+    assert measurements["x_tpsa"]["value"] == .03 and measurements["x_testosterone"]["value"] < 1
+    assert measurements["x_glucose"]["value"] > measurements["x_glucose"]["last"]
+    assert client.get(f"/app/v1/cards/{message['card']}", headers=OTHER).status_code == 404
+    assert client.post(f"/app/v1/inbox/{message['id']}/ack", headers=OTHER).status_code == 404
+    assert client.post(f"/app/v1/inbox/{message['id']}/ack", headers=DEVICE).json()["ok"]
+    assert client.get(f"/app/v1/inbox?since={message['id']}&wait=0", headers=DEVICE).json()["messages"] == []
+    assert any(event["kind"] == "patient.lab" for event in bus.recent(20))
+    for event in bus.recent(20):
+        validator("event").validate(event)
+
+
+def test_long_poll_and_decline(client, monkeypatch):
+    ready = Event()
+    inbox = store.inbox
+
+    def signal(patient, since):
+        batch = inbox(patient, since)
+        ready.set()
+        return batch
+
+    monkeypatch.setattr(store, "inbox", signal)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        polling = worker.submit(client.get, "/app/v1/inbox?wait=3", headers=DEVICE)
+        assert ready.wait(2)
+        call(client, "reminder_set", {"at": "2026-11-19T07:00:00+08:00", "text": "准备检查", "request_id": "poll-reminder"})
+        client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1})
+        assert polling.result(timeout=2).json()["messages"][0]["speak"] == "准备检查"
+
+    trial = "SLT-0456"
+    details = client.get(f"/app/v1/consents/{trial}", headers=DEVICE).json()
+    assert details["trial_id"] == trial
+    token = confirm(client, trial, "trial").json()["confirm_token"]
+    response = client.post("/app/v1/confirm", headers=DEVICE, json={"kind": "trial", "ref": trial, "decision": "decline"})
+    assert response.json()["decision"] == "decline"
+    assert call(client, "trial_match_start", {"trial_id": trial, "confirm_token": token,
+                                              "request_id": "declined-trial"})["error"]["code"] == "confirm_invalid"
+
+
+def test_trial_gate_and_operator_reset(client, monkeypatch):
+    from superline import tools
+
+    monkeypatch.setattr(tools, "HANDLERS", dict(tools.HANDLERS))
+    received = []
+
+    async def start(patient, args):
+        received.append((patient, args))
+        return {"data": {"job_id": "trial-job"}}
+
+    tools.register("trial_match_start", start)
+    trial = "NCT05123456"
+    args = {"trial_id": trial, "request_id": "trial-submit"}
+    assert call(client, "trial_match_start", args)["error"]["code"] == "confirm_required"
+    token = confirm(client, trial, "trial").json()["confirm_token"]
+    args["confirm_token"] = token
+    assert call(client, "trial_match_start", args)["data"]["job_id"] == "trial-job"
+    assert call(client, "trial_match_start", args)["duplicate"]
+    assert call(client, "trial_match_start", {**args, "request_id": "trial-used-token"})["error"]["code"] == "confirm_invalid"
+    assert received == [(PATIENT, {"trial_id": trial, "request_id": "trial-submit"})]
+
+    assert client.get("/admin/").status_code == 401
+    login = client.get("/admin/?k=operator-test-token", follow_redirects=False)
+    assert login.status_code == 303 and login.headers["Location"] == "/admin/"
+    assert "模型用量" in client.get("/admin/").text
+    call(client, "ledger_add", {"point": "x_note", "value": "周叔的记录", "request_id": "reset-note"})
+    call(client, "ledger_add", {"point": "x_note", "value": "他人的记录", "request_id": "reset-note"}, OTHER)
+    response = client.post("/admin/reset", data={"patient": PATIENT})
+    assert response.status_code == 200
+    assert ledger.latest(PATIENT, "x_note") is None and ledger.latest("P000044", "x_note")["value"] == "他人的记录"
+    assert len(ledger.facts(PATIENT)) == 119 + 31 * 3
+    assert client.get(f"/api/v1/patients/{PATIENT}/ledger?point=x_pads").json()["facts"]
+
+
+def test_questionnaires_scheduling_and_world_model_adapters(client, monkeypatch):
+    from superline.tools.care import SCALES
+
+    for scale, wanted in {"EPIC26": "point_650", "SSRS": "point_683", "PFMT": "point_718"}.items():
+        value = points.ALL[wanted].options[0]
+        args = {"scale": scale, "answers": {wanted: value}, "request_id": "scale-" + scale}
+        assert wanted in SCALES[scale] and call(client, "scale_submit", args)["ok"]
+        assert ledger.latest(PATIENT, wanted)["value"] == value
+        assert call(client, "scale_submit", dict(args, request_id=args["request_id"] + "-repeat"))["data"]["status"] == "already_recorded"
+    due = call(client, "scale_due")["data"]["scales"]
+    assert due[0]["scale"] == "ICIQ"
+    assert next(q["options"] for q in due[0]["questions"] if q["point"] == "point_629") == list(points.ALL["point_629"].options)
+
+    route = call(client, "sched_rollout", {"date": "2026-11-19", "services": ["lab", "inject"]})["data"]
+    assert route["samples"] == 1000 and route["estimate"]
+    assert sum(path["recommended"] for path in route["routes"]) == 1
+    assert all(path["minutes_p90"] >= path["minutes_median"] for path in route["routes"])
+    status = call(client, "sched_constraints")
+    assert status["data"]["injection_cycle_days"] == 84 and call(client, "today")["today"] == "2026-11-18"
+
+    monkeypatch.setattr(wm, "state", lambda req: {"level": 2} if req["patient"] == PATIENT else {})
+    monkeypatch.setattr(wm, "baseline", lambda req: {"point": req["point"], "median": 2})
+    monkeypatch.setattr(wm, "peers", lambda req: {"position": {"percentile": 50}})
+    assert call(client, "status_read")["data"]["level_est"] == 2
+    assert call(client, "baseline", {"point": "x_pads"})["data"]["median"] == 2
+    assert call(client, "peers_compare")["data"]["position"]["percentile"] == 50
+
+
+@pytest.mark.parametrize(("symptom", "action"), [
+    ("体温38.5℃", "go_now"), ("今天尿里有血", "go_now"), ("无法排尿", "go_now"),
+    ("突然剧烈腹痛", "go_now"), ("针眼红肿，流脓", "go_now"), ("体温38.4℃", "call_clinic"),
+    ("没有血尿，轻微不适已经缓解", "self_care"),
+])
+def test_triage_returns_a_rule_basis(client, symptom, action):
+    info = call(client, "symptom_triage", {"symptom": symptom})["data"]
+    assert info["action"] == action and info["reasons"]
+
+
+def test_deferred_message_does_not_fall_behind_cursor(client):
+    from superline import clock
+
+    delayed = store.enqueue(PATIENT, "greeting", "后到的消息", "", due_at="2026-11-19T07:00:00+08:00")
+    immediate = store.enqueue(PATIENT, "greeting", "现在的消息", "", due_at=clock.iso())
+    assert delayed < immediate
+    messages = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]
+    assert [message["id"] for message in messages] == [immediate]
+    assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1}).is_success
+    messages = client.get(f"/app/v1/inbox?since={immediate}&wait=0", headers=DEVICE).json()["messages"]
+    assert len(messages) == 1 and messages[0]["id"] > immediate and messages[0]["speak"] == "后到的消息"
