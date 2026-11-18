@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import date, timedelta
 
 from .. import clock, db, ids, ledger
-from ..appapi import confirmations, store
+from ..appapi import activity, confirmations, store
 from . import capacity
 
 HOLD_MINUTES = 30
@@ -109,13 +109,15 @@ def propose(patient, args):
         card = store.create_card(patient, "confirm.booking", "请确认预约", data, conn=conn)
         return {"data": data, "card": card, "say": "时段已保留。请在 Super-Line 里核对后确认。"}
 
-    return ledger.write(patient, args["request_id"], "booking_propose", operation)
+    result = ledger.write(patient, args["request_id"], "booking_propose", operation)
+    activity.refresh(patient)
+    return result
 
 
 def submit(patient, args):
     def operation(conn, effects):
         ref = args["proposal_id"]
-        confirmations.consume(conn, patient, "proposal", ref, args.get("confirm_token"))
+        confirmations.consume(patient, "proposal", ref, args.get("confirm_token"), conn=conn)
         draft = proposal(patient, ref, conn=conn)
         if draft["status"] != "held" or any(not capacity.available(item) for item in draft["items"]):
             raise ledger.RuleError("not_found", "这份预约单已失效，请重新选择时段")
@@ -144,7 +146,9 @@ def submit(patient, args):
         return {"data": {"proposal_id": ref, "booking_ids": booking_ids, "status": "submitted"},
                 "card": card, "say": "预约已提交，请按时到院。"}
 
-    return ledger.write(patient, args["request_id"], "booking_submit", operation)
+    result = ledger.write(patient, args["request_id"], "booking_submit", operation)
+    activity.refresh(patient)
+    return result
 
 
 def list_bookings(patient, *, status=None):

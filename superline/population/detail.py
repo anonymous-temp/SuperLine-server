@@ -43,14 +43,12 @@ def dated_facts(arrays, index):
 def seed_details(arrays, count, seed, conn):
     size = len(arrays["template"])
     count = max(0, min(count, 50_000, size - 100))
-    if not count:
-        return
     identity = f"{VERSION}:{seed}:{size}:{count}"
     marker = "population.detail"
     saved = conn.execute("SELECT value FROM meta WHERE key=?", (marker,)).fetchone()
     if saved and saved[0] == identity:
         return
-    indexes = np.sort(np.random.default_rng(seed).choice(size - 100, count, replace=False) + 100)
+    indexes = np.sort(np.random.default_rng(seed).choice(max(0, size - 100), count, replace=False) + 100)
     stamp = clock.iso()
 
     def rows():

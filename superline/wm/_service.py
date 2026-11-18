@@ -4,7 +4,7 @@ from heapq import nsmallest
 
 import numpy as np
 
-from superline import clock, config, ids, points, population
+from superline import clock, config, points, population
 
 from ._inputs import (
     DRIVER_POINTS,
@@ -90,15 +90,6 @@ def baseline(req):
     }
 
 
-def detail_patient_ids():
-    """Use S2's detail roster when provided, with a bounded prefix for the P0 interface."""
-    roster = getattr(population, "detail_patient_ids", None)
-    if roster is not None:
-        return roster()
-    size = min(config.CONFIG.pop_n, config.CONFIG.detail_n)
-    return (ids.patient(i) for i in range(1, size + 1))
-
-
 def similarity(target, candidate) -> float:
     # Time and age distances saturate at eight weeks and fifteen years.
     distances = []
@@ -150,7 +141,7 @@ def peers(req):
     )
 
     def matches():
-        for candidate in detail_patient_ids():
+        for candidate in population.detail_patient_ids():
             if candidate == patient:
                 continue
             data = population.state_of(candidate)

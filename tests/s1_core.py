@@ -24,7 +24,8 @@ def test_catalogue_transport_and_extension_registration(client, monkeypatch):
     assert rpc(client, "ping").json()["result"] == {}
     expected = json.loads((ROOT / "contracts/tools.json").read_text())["tools"]
     assert rpc(client, "tools/list").json()["result"]["tools"] == expected
-    assert call(client, "mem_open")["error"]["message"] == "这项功能还没接上"
+    assert set(tools.HANDLERS) == {tool["name"] for tool in expected}
+    assert "about" in call(client, "mem_open")["data"]
 
     def handler(patient, args):
         return {"data": {"patient": patient, "count": 7}}
@@ -124,6 +125,13 @@ def test_result_truncation_and_unavailable_world_model(client, monkeypatch):
     result = call(client, "news_for_me")
     assert result["data"]["truncated"] is True and "as_of" in result
     assert len(json.dumps(result, ensure_ascii=False, separators=(",", ":"))) <= 3500
+    assert call(client, "forecast")["data"]["estimate"]
+    assert call(client, "status_read")["data"]["state_est"]["estimate"]
+
+    def down(*args):
+        raise NotImplementedError
+    monkeypatch.setattr(tools.care.wm, "predict", down)
+    monkeypatch.setattr(tools.care.wm, "state", down)
     assert call(client, "forecast")["error"]["code"] == "unavailable"
     assert call(client, "status_read")["error"]["code"] == "unavailable"
 

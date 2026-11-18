@@ -3,7 +3,7 @@ import json
 
 from starlette.responses import StreamingResponse
 
-from .. import clock, db, integrations, ledger, wm
+from .. import clock, db, ledger, wm
 from ..hospital import bookings
 from ..integrations.base import Unavailable
 from . import problem
@@ -36,8 +36,9 @@ async def facts(request):
 
 @page_required
 async def memory(request):
+    from ..tools.memory import memory_view
     try:
-        data = await integrations.get_memory().list(request.state.patient)
+        data = await memory_view(request.state.patient)
     except (ModuleNotFoundError, NotImplementedError, Unavailable):
         return respond({"error": "现在取不到记忆服务"}, 503)
     return respond(data)

@@ -138,7 +138,8 @@ def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
             got.append((patient, turn))
             return {"accepted": True, "job_id": "job-one"}
 
-    monkeypatch.setattr(integrations, "get_memory", Memory)
+    from superline.integrations import base
+    monkeypatch.setattr(base, "get_memory", Memory)
     data = {**turns, "request_id": "turns-forward"}
     assert client.post("/app/v1/turns", headers=DEVICE, json=data).json()["job_id"] == "job-one"
     assert client.post("/app/v1/turns", headers=DEVICE, json=data).json()["duplicate"] is True
@@ -175,7 +176,12 @@ def test_booking_from_hospital_then_reports_cards_and_visits(client):
     assert client.post("/hospital/confirm", data={"proposal_id": ref, "confirm_token": token}, follow_redirects=False).status_code == 303
     booking = client.get(f"/app/v1/proposals/{ref}", headers=DEVICE).json()["booking_ids"][0]
     assert booking in client.get("/hospital/mine").text
-    client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2})
+    reports = []
+    unsubscribe = bus.subscribe(lambda event: reports.append(event) if event["kind"] == "patient.lab" else None)
+    try:
+        assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2}).is_success
+    finally:
+        unsubscribe()
     assert booking in client.get("/hospital/reports").text and "空腹血糖" in client.get(f"/hospital/report/{booking}").text
     assert "已完成" in client.get("/hospital/visits").text
     result = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()
@@ -191,8 +197,8 @@ def test_booking_from_hospital_then_reports_cards_and_visits(client):
     assert client.post(f"/app/v1/inbox/{message['id']}/ack", headers=OTHER).status_code == 404
     assert client.post(f"/app/v1/inbox/{message['id']}/ack", headers=DEVICE).json()["ok"]
     assert client.get(f"/app/v1/inbox?since={message['id']}&wait=0", headers=DEVICE).json()["messages"] == []
-    assert any(event["kind"] == "patient.lab" for event in bus.recent(20))
-    for event in bus.recent(20):
+    assert any(event["actor"]["id"] == PATIENT for event in reports)
+    for event in reports:
         validator("event").validate(event)
 
 
@@ -213,7 +219,7 @@ def test_long_poll_and_decline(client, monkeypatch):
         client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1})
         assert polling.result(timeout=2).json()["messages"][0]["speak"] == "准备检查"
 
-    trial = "SLT-0456"
+    trial = "NCT04972669"
     details = client.get(f"/app/v1/consents/{trial}", headers=DEVICE).json()
     assert details["trial_id"] == trial
     token = confirm(client, trial, "trial").json()["confirm_token"]
@@ -224,25 +230,14 @@ def test_long_poll_and_decline(client, monkeypatch):
 
 
 def test_trial_gate_and_operator_reset(client, monkeypatch):
-    from superline import tools
-
-    monkeypatch.setattr(tools, "HANDLERS", dict(tools.HANDLERS))
-    received = []
-
-    async def start(patient, args):
-        received.append((patient, args))
-        return {"data": {"job_id": "trial-job"}}
-
-    tools.register("trial_match_start", start)
-    trial = "NCT05123456"
+    trial = "NCT04972669"
     args = {"trial_id": trial, "request_id": "trial-submit"}
     assert call(client, "trial_match_start", args)["error"]["code"] == "confirm_required"
-    token = confirm(client, trial, "trial").json()["confirm_token"]
-    args["confirm_token"] = token
-    assert call(client, "trial_match_start", args)["data"]["job_id"] == "trial-job"
-    assert call(client, "trial_match_start", args)["duplicate"]
+    args["confirm_token"] = confirm(client, trial, "trial").json()["confirm_token"]
+    job = call(client, "trial_match_start", args)["data"]["job_id"]
+    replay = call(client, "trial_match_start", args)
+    assert replay["duplicate"] and replay["data"]["job_id"] == job
     assert call(client, "trial_match_start", {**args, "request_id": "trial-used-token"})["error"]["code"] == "confirm_invalid"
-    assert received == [(PATIENT, {"trial_id": trial, "request_id": "trial-submit"})]
 
     assert client.get("/admin/").status_code == 401
     login = client.get("/admin/?k=operator-test-token", follow_redirects=False)
@@ -250,7 +245,11 @@ def test_trial_gate_and_operator_reset(client, monkeypatch):
     assert "模型用量" in client.get("/admin/").text
     call(client, "ledger_add", {"point": "x_note", "value": "周叔的记录", "request_id": "reset-note"})
     call(client, "ledger_add", {"point": "x_note", "value": "他人的记录", "request_id": "reset-note"}, OTHER)
+    original = client.get(f"/api/v1/patients/{PATIENT}").json()["state"]["level"]
+    assert call(client, "checkin", {"pads": 8, "request_id": "reset-checkin"})["ok"]
+    assert client.get(f"/api/v1/patients/{PATIENT}").json()["state"]["level"] == 4
     response = client.post("/admin/reset", data={"patient": PATIENT})
+    assert client.get(f"/api/v1/patients/{PATIENT}").json()["state"]["level"] == original
     assert response.status_code == 200
     assert ledger.latest(PATIENT, "x_note") is None and ledger.latest("P000044", "x_note")["value"] == "他人的记录"
     assert len(ledger.facts(PATIENT)) == 119 + 31 * 3

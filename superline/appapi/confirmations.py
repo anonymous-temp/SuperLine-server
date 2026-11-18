@@ -3,7 +3,7 @@ import hashlib
 import re
 from time import time as wall_now
 
-from .. import clock, ids
+from .. import clock, db, ids
 from ..ledger import RuleError
 
 REFS = {"proposal": re.compile(r"prop_[0-9a-f]{12}"), "trial": re.compile(r"[A-Za-z0-9_.:-]{1,80}")}
@@ -29,7 +29,11 @@ def mint(conn, patient, kind, ref):
     return token
 
 
-def consume(conn, patient, kind, ref, token, *, validate_only=False):
+def consume(patient, kind, ref, token, *, conn=None):
+    """Consume once inside the caller's transaction, or open a short transaction."""
+    if conn is None:
+        with db.tx() as tx:
+            return consume(patient, kind, ref, token, conn=tx)
     if not token:
         raise RuleError("confirm_required", PROMPT)
     if not isinstance(token, str) or not re.fullmatch(r"cfm_[A-Za-z0-9_-]{32}", token):
@@ -40,5 +44,4 @@ def consume(conn, patient, kind, ref, token, *, validate_only=False):
         raise RuleError("confirm_invalid", "确认凭证无效或已使用")
     if row["expires_wall"] <= wall_now():
         raise RuleError("confirm_expired", "确认凭证已过期")
-    if not validate_only:
-        conn.execute("UPDATE confirm_tokens SET used_at=? WHERE token_hash=?", (clock.iso(), token_hash))
+    conn.execute("UPDATE confirm_tokens SET used_at=? WHERE token_hash=?", (clock.iso(), token_hash))

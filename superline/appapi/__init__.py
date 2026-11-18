@@ -5,16 +5,16 @@ import time
 
 from starlette.datastructures import UploadFile
 
-from .. import clock, db, ids, integrations, ledger
+from .. import clock, db, ids, ledger
 from ..config import CONFIG
 from ..hospital import bookings, reports
 from ..integrations.base import Unavailable
-from . import audit, confirmations, store, uploads
+from . import activity, audit, confirmations, store, uploads
 from .audit import AuditRoute as Route
-from .auth import PAGES, device_required, mint_page_token, respond
+from .auth import PAGES, device_required, respond
+from ..auth import mint_page_token
 
 log = logging.getLogger(__name__)
-_loop_started = False
 
 
 async def read_json(request):
@@ -40,7 +40,9 @@ def dispatch_due(old=None, new=None):
     with db.tx() as conn:
         reports.settle(conn, effects, now)
         store.activate_due(conn, now)
-    ledger.publish(effects)
+        ledger.reserve_events(conn, effects)
+    ledger.publish_pending()
+    activity.refresh(ids.ZHOU)
 
 
 async def scheduler():
@@ -53,9 +55,15 @@ async def scheduler():
 
 
 def init():
-    if dispatch_due not in clock._listeners:
-        clock.on_advance(dispatch_due)
+    from ..app import register_shutdown, register_startup
+    register_shutdown(shutdown)
+    register_startup(scheduler)
+    clock.on_advance(dispatch_due, key="appapi.due")
     dispatch_due()
+
+
+def shutdown():
+    clock.off_advance("appapi.due")
 
 
 @device_required
@@ -73,7 +81,7 @@ async def bootstrap(request):
 
 
 def _page_url(page, patient, token):
-    return f"{CONFIG.public_base.rstrip('/')}/m/{page}?t={mint_page_token(patient, token)}"
+    return f"{CONFIG.public_base.rstrip('/')}/m/{page}?t={mint_page_token(patient, device_token=token)}"
 
 
 @device_required
@@ -85,7 +93,7 @@ async def page_link(request):
 
 
 @device_required
-async def inbox(request):
+async def get_inbox(request):
     try:
         since = int(request.query_params.get("since", "0"))
         wait = int(request.query_params.get("wait", "25"))
@@ -136,9 +144,11 @@ async def consent(request):
         confirmations.reference("trial", ref)
     except ledger.RuleError as exc:
         return problem(exc)
-    return respond({"trial_id": ref, "title": "临床试验逐条核对",
-                    "what_happens": "确认后会发送去除姓名的病情摘要，逐条核对试验条件。最终能否参加由研究医生判断。",
-                    "duration_min_est": 5})
+    from ..integrations.trials_catalogue import consent_summary
+    try:
+        return respond(consent_summary(ref))
+    except KeyError:
+        return respond({"error": "找不到这个试验"}, 404)
 
 
 @device_required
@@ -161,6 +171,7 @@ async def confirm(request):
                 conn.execute("UPDATE proposals SET status='declined' WHERE id=?", (ref,))
     except ledger.RuleError as exc:
         return problem(exc)
+    activity.refresh(patient)
     return respond({"decision": "decline"})
 
 
@@ -174,7 +185,7 @@ def _validate_turn(data):
                and isinstance(part.get("text"), str) and len(part["text"]) <= 12000
                and isinstance(part.get("ts"), (str, int, float)) and not isinstance(part["ts"], bool) for part in turn):
         raise ledger.RuleError("invalid_argument", "会话内容格式有误")
-    return req, [{key: part[key] for key in ("role", "text", "ts")} for part in turn if part["role"] == "user"]
+    return req, [{key: part[key] for key in ("role", "text", "ts")} for part in turn]
 
 
 @device_required
@@ -191,15 +202,12 @@ async def turns(request):
         result = ledger.replay(conn, patient, req)
         if result is not None:
             return respond(result, 202)
+        from ..tools.memory import submit_turn_for
         try:
-            result = await integrations.get_memory().submit_turn(patient, turn) if turn else {"accepted": True}
-        except ModuleNotFoundError as exc:
-            if exc.name != "superline.integrations.memory":
-                raise
-            audit.record("memory_turn_pending", patient=patient, request_id=req)
-            result = {"accepted": True, "memory_pending": True}
-        except (Unavailable, NotImplementedError):
-            return respond({"error": "现在取不到记忆服务"}, 503)
+            result = await submit_turn_for(patient, turn)
+        except Unavailable:
+            audit.record("memory_turn_unavailable", patient=patient, request_id=req)
+            return respond({"accepted": True, "memory_unavailable": True}, 202)
         with db.tx() as tx:
             if ledger.replay(tx, patient, req) is None:
                 ledger.remember(tx, patient, req, "turns", result)
@@ -232,16 +240,11 @@ async def today(request):
 
 
 def routes():
-    from ..app import register_startup
     from . import admin, pages
 
-    global _loop_started
-    if not _loop_started:
-        register_startup(scheduler)
-        _loop_started = True
     return [
         Route("/app/v1/bootstrap", bootstrap), Route("/app/v1/page-link", page_link),
-        Route("/app/v1/inbox", inbox), Route("/app/v1/inbox/{id:int}/ack", ack, methods=["POST"]),
+        Route("/app/v1/inbox", get_inbox), Route("/app/v1/inbox/{id:int}/ack", ack, methods=["POST"]),
         Route("/app/v1/cards/{card_id}", card), Route("/app/v1/proposals/{proposal_id}", proposal),
         Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),
         Route("/app/v1/turns", turns, methods=["POST"]), Route("/app/v1/uploads", upload, methods=["POST"]),

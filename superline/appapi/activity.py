@@ -1,0 +1,30 @@
+"""Publish current patient activity to the frontier scheduler."""
+from collections import Counter
+from contextlib import contextmanager
+
+from .. import clock, db
+from ..integrations import frontier
+
+_active = Counter()
+
+
+def refresh(patient):
+    held = db.connect().execute(
+        "SELECT 1 FROM proposals WHERE patient=? AND status='held' AND expires_at>? LIMIT 1",
+        (patient, clock.iso())).fetchone()
+    trial = db.connect().execute(
+        "SELECT 1 FROM trial_runs WHERE patient=? AND status IN ('queued','running') LIMIT 1", (patient,)).fetchone()
+    frontier.set_busy(patient, bool(_active[patient] or held or trial))
+
+
+@contextmanager
+def tool_call(patient):
+    _active[patient] += 1
+    frontier.set_busy(patient, True)
+    try:
+        yield
+    finally:
+        _active[patient] -= 1
+        if not _active[patient]:
+            del _active[patient]
+        refresh(patient)

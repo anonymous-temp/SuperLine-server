@@ -1,14 +1,22 @@
 """Operator-only population endpoints."""
 import asyncio
-import hmac
+import inspect
 import json
+import logging
+import sqlite3
 from time import monotonic
 
 import numpy as np
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from superline import clock, config, ids, points
+from superline import clock, ids, points
+from superline.appapi.auth import operator_required as authorized
+from superline.hospital import bookings
+from superline.integrations import frontier
+from superline.integrations.base import Unavailable
+from superline.integrations.memory import MemoryRejected
+from superline.tools import memory, trials
 from . import layout
 from .stream import INTERVAL
 
@@ -16,23 +24,6 @@ from .stream import INTERVAL
 def response(data, status=200):
     now = clock.iso()
     return JSONResponse({**data, "server_time": now, "today": now[:10]}, status_code=status)
-
-
-def token_matches(token, offered):
-    return bool(token and offered and hmac.compare_digest(token.encode(), offered.encode()))
-
-
-def authorized(handler):
-    async def route(request):
-        token = config.CONFIG.secret("operator.token")
-        query_ok = token_matches(token, request.query_params.get("k"))
-        if not query_ok and not token_matches(token, request.cookies.get("sl_op")):
-            return response({"error": "需要运维访问权限"}, 401)
-        result = await handler(request)
-        if query_ok:
-            result.set_cookie("sl_op", token, httponly=True, samesite="strict", secure=request.url.scheme == "https")
-        return result
-    return route
 
 
 def state():
@@ -182,6 +173,61 @@ def latest_facts(current, patient, index):
     return sorted(found.values(), key=lambda row: row["observed_at"], reverse=True)
 
 
+async def patient_sections(current, patient, index, *, orbit):
+    def drugs(_patient):
+        from superline import ledger
+        names = {}
+        for fact in ledger.facts(patient, "point_2"):
+            values = fact["value"]
+            for name in values if isinstance(values, list) else [values]:
+                names.setdefault(name, fact["observed_at"])
+        result = [{"category": "drugs", "name": name, "observed_at": when} for name, when in names.items()]
+        if not result:
+            result = [{"category": "drugs", "name": name} for name in current.value(index, "point_2")]
+        injection = ledger.latest(patient, "x_injection")
+        if injection:
+            result.append({"category": "drugs", "name": injection["value"], "observed_at": injection["observed_at"]})
+        return result
+
+    sections = {}
+    missing = []
+    sources = {
+        "memory": memory.orbit_view if orbit else memory.memory_view,
+        "pushes": frontier.foryou_view,
+        "trials": trials.orbit_trials if orbit else trials.patient_card_trials,
+        "bookings": bookings.list_bookings,
+        "drugs": drugs,
+    }
+    for field, load in sources.items():
+        try:
+            value = load(patient)
+            if inspect.isawaitable(value):
+                value = await value
+            if orbit and field == "memory":
+                value = value["lines"]
+            if orbit and field in {"bookings", "pushes"}:
+                value = [{**entry, "category": field} for entry in value]
+            sections[field] = value
+        except (Unavailable, MemoryRejected, sqlite3.Error, OSError):
+            logging.getLogger(__name__).warning("patient section unavailable: %s", field)
+            sections[field] = []
+            missing.append(field)
+    return {**sections, "unavailable": bool(missing), "unavailable_fields": missing}
+
+
+@authorized
+async def patient_memory(request):
+    patient = request.path_params["id"]
+    try:
+        state().index(patient)
+    except ValueError:
+        return response({"error": "未找到患者"}, 404)
+    try:
+        return response(await memory.memory_view(patient))
+    except (MemoryRejected, Unavailable):
+        return response({"memory": [], "unavailable": True}, 503)
+
+
 @authorized
 async def patient_card(request):
     current = state()
@@ -201,7 +247,7 @@ async def patient_card(request):
     data = {"patient": patient, "state": person, "level_history": history, "latest_facts": latest_facts(current, patient, index),
             "doctor": current.doctor(index), "regimen": {"group": person["regimen"],
                                                          "drugs": person["points"].get("point_2", [])},
-            "beacons": current.beacons(index), "memory": [], "pushes": [], "trials": []}
+            "beacons": current.beacons(index), **await patient_sections(current, patient, index, orbit=False)}
     if patient == ids.ZHOU:
         data["alias"] = "周叔"
     return response(data)
@@ -222,14 +268,9 @@ async def patient_orbit(request):
         scores = layout.mix((matches + index + 1).astype(np.uint32))
         matches = np.sort(matches[np.argpartition(scores, 11)[:12]])
     peers = [{"patient": ids.patient(int(i) + 1), "category": "peers"} for i in matches]
-    rows = current.conn.execute(
-        "SELECT id, service, dept, date, time, status FROM bookings WHERE patient=? ORDER BY date DESC, time DESC",
-        (patient,),
-    )
-    return response({"patient": patient, "memory": [], "trials": [], "peers": peers,
+    return response({"patient": patient, "peers": peers,
                      "doctors": [{**current.doctor(index), "category": "doctors"}],
-                     "drugs": [{"name": drug, "category": "drugs"} for drug in current.value(index, "point_2")],
-                     "bookings": [{**dict(row), "category": "bookings"} for row in rows]})
+                     **await patient_sections(current, patient, index, orbit=True)})
 
 
 def routes():
@@ -238,5 +279,5 @@ def routes():
         Route("/api/v1/layout", get_layout), Route("/api/v1/stars/overview.bin", overview),
         Route("/api/v1/stars/cluster.bin", cluster), Route("/api/v1/doctors/overview.bin", doctors),
         Route("/api/v1/patients/{id}", patient_card), Route("/api/v1/patients/{id}/orbit", patient_orbit),
-        Route("/api/v1/portrait", portrait), Route("/api/v1/attention", attention),
+        Route("/api/v1/patients/{id}/memory", patient_memory), Route("/api/v1/portrait", portrait), Route("/api/v1/attention", attention),
     ]

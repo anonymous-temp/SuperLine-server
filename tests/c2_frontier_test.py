@@ -25,6 +25,8 @@ class Ctx:
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(CONFIG, "home", tmp_path)
     clock.init("2026-11-18T10:00:00+08:00", rate=1)
+    from superline.ledger.seed import seed
+    seed()
     frontier._interest_cache.clear()
     frontier._busy.clear()
     frontier.set_adapter(frontier.FakeAdapter())
@@ -34,13 +36,12 @@ def env(tmp_path, monkeypatch):
         cards.append(data)
         return f"card_{len(cards):012x}"
 
-    def post(patient, speak, hint, card):
+    def post(patient, speak, hint, card, conn):
         posts.append({"speak": speak, "hint": hint, "card": card})
         return len(posts)
     monkeypatch.setattr(frontier, "_make_card", make_card)
     monkeypatch.setattr(frontier, "_post_message", post)
     frontier.set_llm_transport(deepseek_transport())
-    monkeypatch.setattr(frontier, "_shares", None)
     yield {"cards": cards, "posts": posts}
     frontier.set_adapter(None)
     frontier.set_llm_transport(None)
@@ -253,6 +254,7 @@ def test_search_unavailable_is_an_error(monkeypatch):
 
 
 def test_poll_publishes_events_and_pushes(env):
+    from superline import population
     clock.init("2026-11-18T09:00:00+08:00")
     before = len(bus.recent(500))
     new = run(frontier.poll_once(force=True))
@@ -265,6 +267,7 @@ def test_poll_publishes_events_and_pushes(env):
     assert by_id["fr:a01"]["relevant"] <= CONFIG.pop_n
     assert run(frontier.poll_once()) == []  # pacing gate
     assert run(frontier.poll_once(force=True)) == []  # nothing new
+    run(population._shutdown())
 
 
 # --------------------------------------------------------------------------- platform adapter

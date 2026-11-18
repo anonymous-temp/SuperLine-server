@@ -231,8 +231,7 @@ async def test_application_startup_advance_and_engine_switch(tmp_path, monkeypat
     monkeypatch.setattr(app, "CONFIG", settings)
     monkeypatch.setattr(app, "_startup", [])
     monkeypatch.setattr(app, "_shutdown", [])
-    monkeypatch.setattr(clock, "_listeners", [])
-    monkeypatch.setattr(population, "_registered", False)
+    monkeypatch.setattr(clock, "_listeners", {})
     monkeypatch.setattr(population, "_state", None)
     bus.reset()
     service = app.create_app()
@@ -288,3 +287,22 @@ def test_cache_reuse_and_generator_version(tmp_path, monkeypatch):
     module.load_or_generate(cache, 200, 150, 123)
     with np.load(cache, allow_pickle=False) as stored:
         assert stored["identity"].tolist() == [module.VERSION, 200, 150, 123]
+
+
+def test_engine_52_weeks_matches_world_model(runtime):
+    from datetime import timedelta
+    from superline.wm import weekly_transition_vec
+
+    arrays = runtime.arrays
+    expected = arrays["level"].copy()
+    rng = np.random.default_rng(20261118)
+    for week in range(1, 53):
+        at = clock.now() + timedelta(weeks=week)
+        eligible = (~arrays["live"] & (expected >= 0) & (arrays["surgery_day"] > 0)
+                    & (arrays["surgery_day"] < at.date().toordinal()))
+        expected[eligible] = weekly_transition_vec(
+            expected[eligible], arrays["k_recovery"][eligible], arrays["adherence"][eligible], rng)
+        for _ in runtime.engine.weekly(at):
+            pass
+    np.testing.assert_array_equal(arrays["level"], expected)
+    assert runtime.level_counts()[:5] == np.bincount(expected[expected >= 0], minlength=5).tolist()

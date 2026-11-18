@@ -17,7 +17,7 @@ SCALE = 1000
 CHOICES = {key: point for key, point in points.ALL.items() if point.kind == "choice"}
 OPTIONS = {key: {value: i for i, value in enumerate(point.options)} for key, point in CHOICES.items()}
 CURRENT = frozenset(f"point_{i}" for i in (629, 630, 638, 643, 646, 716))
-NUMERIC = tuple(key for key, point in points.ALL.items() if point.kind == "number") + ("x_age",)
+NUMERIC = tuple(key for key, point in points.ALL.items() if point.kind == "number")
 DEPTS = ("泌尿外科", "肿瘤内科", "放疗科", "内分泌科", "全科", "康复科", "检验科", "影像科")
 TITLES = ("住院医师", "主治医师", "副主任医师", "主任医师")
 STAGES = ("I", "II", "III", "IV")
@@ -145,8 +145,9 @@ def refresh_traits(arrays, index):
     arrays["stage"][index] = stage_codes[stage]
     ecog_codes = np.array([int(value) for value in CHOICES["point_158"].options] + [-1])
     arrays["ecog"][index] = ecog_codes[arrays["point_158"][index]]
-    met = arrays["point_156"][index]
-    arrays["metastatic"][index] = np.where(met < 0, -1, met == OPTIONS["point_156"]["转移"])
+    positive = has_option(arrays, "point_156", "转移", prefix="", index=index)
+    negative = has_option(arrays, "point_156", "无", prefix="", index=index)
+    arrays["metastatic"][index] = np.where(positive, 1, np.where(negative, 0, -1))
     surgery_no = has_option(arrays, "point_162", "否", index=index)
     radical = np.zeros_like(surgery_no, dtype=bool)
     for value in CHOICES["point_182"].options:

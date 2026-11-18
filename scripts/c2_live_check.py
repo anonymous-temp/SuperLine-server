@@ -17,12 +17,13 @@ os.environ["SUPERLINE_SECRETS_DIR"] = str(tmp)
 os.environ["SUPERLINE_HOME"] = tempfile.mkdtemp(prefix="sl-c2-home-")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from superline import clock  # noqa: E402
+from superline import clock, ledger  # noqa: E402
 from superline.integrations import frontier  # noqa: E402
 
 
 async def main():
     clock.init("2026-11-18T09:00:00+08:00")
+    ledger.init()
     a = frontier.PlatformAdapter()
     P = "P000043"
     try:

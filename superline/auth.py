@@ -2,8 +2,8 @@
 
 - Device token  → patient id: `secrets/devices.json` = {"<token>": "P000043"}
 - Operator      → `?k=<token>` once (sets cookie `sl_op`) or the cookie; token in `secrets/operator.token`
-- Page token    → `?t=<token>` once (sets cookie `sl_page`); HMAC-SHA256 over "patient|expiry" with
-                  `secrets/page.key` (created on first use if missing), valid 12 h of wall time.
+- Page token    → device-signed patient/expiry for App links, valid for 12 h of wall time.
+                  Verification also accepts the original page.key format.
 """
 from __future__ import annotations
 
@@ -14,23 +14,30 @@ import json
 import secrets
 import time
 
+from . import ids
 from .config import CONFIG
 
 PAGE_TTL_S = 12 * 3600
 
 
 def _devices() -> dict[str, str]:
-    raw = CONFIG.secret("devices.json")
-    return json.loads(raw) if raw else {}
+    try:
+        values = json.loads(CONFIG.secret("devices.json") or "{}")
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(values, dict):
+        return {}
+    return {key: patient for key, patient in values.items()
+            if key and isinstance(patient, str) and ids.PATIENT_RE.fullmatch(patient)}
 
 
 def device_patient(authorization: str | None) -> str | None:
     """Patient id for an `Authorization: Bearer <token>` header value, else None."""
-    if not authorization or not authorization.startswith("Bearer "):
+    scheme, _, tok = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not tok:
         return None
-    tok = authorization[7:].strip()
     for known, patient in _devices().items():
-        if hmac.compare_digest(known, tok):
+        if hmac.compare_digest(known.encode(), tok.encode()):
             return patient
     return None
 
@@ -45,7 +52,7 @@ def operator_ok(request) -> bool:
     if not want:
         return False
     got = request.query_params.get("k") or request.cookies.get("sl_op") or ""
-    return hmac.compare_digest(got, want)
+    return hmac.compare_digest(got.encode(), want.encode())
 
 
 def _page_key() -> bytes:
@@ -59,8 +66,16 @@ def _page_key() -> bytes:
     return k.encode()
 
 
-def mint_page_token(patient: str, ttl_s: int = PAGE_TTL_S) -> str:
+def _device_signature(key, payload):
+    digest = hmac.digest(key.encode(), payload.encode(), "sha256")
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+def mint_page_token(patient: str, ttl_s: int = PAGE_TTL_S, *, device_token: str | None = None) -> str:
     exp = int(time.time()) + ttl_s
+    if device_token is not None:
+        payload = f"{patient}.{exp}"
+        return f"{payload}.{_device_signature(device_token, payload)}"
     msg = f"{patient}|{exp}".encode()
     sig = hmac.new(_page_key(), msg, hashlib.sha256).digest()[:18]
     return base64.urlsafe_b64encode(msg + b"|" + sig).decode().rstrip("=")
@@ -68,10 +83,23 @@ def mint_page_token(patient: str, ttl_s: int = PAGE_TTL_S) -> str:
 
 def check_page_token(token: str | None) -> str | None:
     """Patient id when the page token is valid and unexpired, else None."""
-    if not token:
+    if not token or len(token) > 150:
+        return None
+    if "." in token:
+        parts = token.split(".")
+        if len(parts) != 3:
+            return None
+        patient, exp, sig = parts
+        if not ids.PATIENT_RE.fullmatch(patient) or not exp.isascii() or not exp.isdecimal() or int(exp) <= time.time():
+            return None
+        for key, owner in _devices().items():
+            if owner == patient and hmac.compare_digest(sig.encode(), _device_signature(key, f"{patient}.{exp}").encode()):
+                return patient
         return None
     try:
         raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        if base64.urlsafe_b64encode(raw).decode().rstrip("=") != token:
+            return None
         patient, exp, sig = raw.split(b"|", 2)
         if int(exp) < time.time():
             return None

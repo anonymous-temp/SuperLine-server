@@ -12,7 +12,7 @@
 | `GET /app/v1/proposals/{proposal_id}` | proposal summary for the confirm card: items, dates, times, places, what will happen |
 | `GET /app/v1/consents/{trial_id}` | consent summary for starting a per-criterion match |
 | `POST /app/v1/confirm` | `{kind: "proposal"\|"trial", ref, decision: "confirm"\|"decline"}` → `{confirm_token}` on confirm; never exposed to the model |
-| `POST /app/v1/turns` | `{turn: [{role, text, ts}], request_id}` — one finished conversation turn for memory extraction (C1) |
+| `POST /app/v1/turns` | `{turn: [{role, text, ts}], request_id}` — one finished conversation turn via C1’s `submit_turn_for`. On adapter unavailability the server audits the request and returns HTTP 202 with `memory_unavailable: true`. The same request ID can be retried |
 | `POST /app/v1/uploads` | multipart image/PDF upload → `{doc_id}` (for `doc_recognize`) |
 | `GET /app/v1/today` | `{server_time, today}` — the app's prompt date (A1 "日期以服务端为准") |
 

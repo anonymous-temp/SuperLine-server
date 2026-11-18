@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+from threading import Lock
 from datetime import date, datetime
 
 from .. import bus, clock, db, ids, points, population
@@ -17,11 +18,13 @@ GROUPS = {
 FORECAST_GROUPS = {"continence", "pad", "iciq", "epic", "pfmt", "ssrs"}
 LEVEL_POINTS = {"x_pads", "x_leak_g", "point_637", "point_639"}
 log = logging.getLogger(__name__)
+_delivery_lock = Lock()
 
 
 class RuleError(Exception):
-    def __init__(self, code, message, *, retry=False, **details):
+    def __init__(self, code, message, retry=False, **details):
         super().__init__(message)
+        self.code, self.message, self.retry = code, message, retry
         self.error = {"code": code, "message": message, "retry": retry, **details}
 
 
@@ -166,18 +169,36 @@ def write(patient, request_id, tool, operation):
             return result
         result = operation(conn, effects)
         remember(conn, patient, request_id, tool, result)
-    publish(effects)
+        reserve_events(conn, effects)
+    publish_pending()
     return result
 
 
-def publish(effects):
-    for event in effects:
-        event = bus.publish(event)
-        if event["kind"].startswith("patient."):
+def reserve_events(conn, effects):
+    if effects:
+        for event in effects:
+            event["id"] = bus.reserve_id()
+            event.setdefault("sim_time", clock.iso())
+            actor = event["actor"] if event["actor"]["type"] == "patient" else event.get("target") or {}
+            conn.execute("INSERT INTO ledger_events VALUES(?,?,?)",
+                         (event["id"], actor.get("id"), json.dumps(event, ensure_ascii=False)))
+        bus.save(conn)
+
+
+def publish_pending():
+    """Drain committed effects in ID order. A failed projection is retried by the scheduler."""
+    conn = db.connect()
+    with _delivery_lock:
+        for row in conn.execute("SELECT id,payload FROM ledger_events ORDER BY id").fetchall():
+            event = json.loads(row["payload"])
             try:
-                population.apply_external(event)
+                projected = event["kind"].startswith("patient.") and population.apply_external(event)
             except Exception:
-                log.exception("population projection failed for event %s", event["id"])
+                log.exception("population projection deferred for event %s", event["id"])
+                break
+            if not projected:
+                bus.publish(event)
+            conn.execute("DELETE FROM ledger_events WHERE id=?", (row["id"],))
 
 
 def patient_event(patient, kind, data, text, **extra):
@@ -335,15 +356,17 @@ def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel,
         _scale_event(effects, patient, scale, answers, deltas_flat)
     elif source == "booking":
         visit = event_data or {"type": "booked", "dept": "临江医院", "date": when}
-        effects.append(patient_event(patient, "visit", visit, "临江医院预约已提交。", **(event_extra or {})))
+        effects.append(patient_event(patient, "visit", {**visit, "points": entries}, "临江医院预约已提交。", **(event_extra or {})))
     elif source == "medication" or "x_injection" in entries:
         drug = entries.get("x_injection", next(iter(entries.values())))
-        effects.append(patient_event(patient, "medication", {"drug": drug, "route": "injection", "dose": None},
+        effects.append(patient_event(patient, "medication", {"drug": drug, "route": "injection", "dose": None, "points": entries},
                                      "用药记录已入账。"))
     else:
         for (point, value), counts in zip(entries.items(), deltas):
             effects.append(patient_event(patient, "checkin", {"point": point, "value": value},
                                          f"{points.ALL[point].name}已入账。", counts=counts))
+    for event in effects[first:]:
+        event["data"]["observed_at"] = when
     if entries.keys() & LEVEL_POINTS:
         level_after = _level(conn, patient)
         if level_after != level_before:

@@ -16,7 +16,7 @@ TZ = timezone(timedelta(hours=8))
 _anchor_sim: datetime = datetime(2026, 11, 18, 8, 0, tzinfo=TZ)
 _anchor_wall: float = time.time()
 _rate: float = 1.0
-_listeners: list = []
+_listeners: dict = {}
 _rate_listeners: list = []
 
 
@@ -60,9 +60,21 @@ def set_rate(r: float) -> None:
         fn(_rate)
 
 
-def on_advance(fn) -> None:
-    """Register `fn(old: datetime, new: datetime)` (sync or async) called after every jump."""
-    _listeners.append(fn)
+def on_advance(fn, *, key=None):
+    """Replace the previous listener with this key and return its unsubscribe function."""
+    key = fn if key is None else key
+    subscription = (fn,)
+    _listeners[key] = subscription
+
+    def unsubscribe():
+        if _listeners.get(key) is subscription:
+            del _listeners[key]
+    return unsubscribe
+
+
+def off_advance(key):
+    """Remove a named lifespan listener."""
+    _listeners.pop(key, None)
 
 
 def on_rate(fn) -> None:
@@ -78,7 +90,7 @@ async def advance(days: float = 0, hours: float = 0) -> tuple[datetime, datetime
     old = now()
     new = old + delta
     _anchor_sim, _anchor_wall = new, time.time()
-    for fn in list(_listeners):
+    for (fn,) in list(_listeners.values()):
         res = fn(old, new)
         if inspect.isawaitable(res):
             await res

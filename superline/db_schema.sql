@@ -55,3 +55,14 @@ CREATE TABLE IF NOT EXISTS frontier_items (item_id TEXT PRIMARY KEY, raw_json TE
 CREATE TABLE IF NOT EXISTS frontier_pushes (patient TEXT NOT NULL, item_id TEXT NOT NULL, pushed_at TEXT NOT NULL, feedback TEXT, PRIMARY KEY (patient, item_id));
 CREATE TABLE IF NOT EXISTS memory_cache (patient TEXT PRIMARY KEY, list_json TEXT NOT NULL, fetched_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS trial_runs (job_id TEXT PRIMARY KEY, patient TEXT NOT NULL, trial_id TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT, started_at TEXT NOT NULL, finished_at TEXT);
+
+CREATE TABLE IF NOT EXISTS frontier_push_meta (
+  patient TEXT NOT NULL, item_id TEXT NOT NULL, card_id TEXT, topic TEXT, score REAL, why TEXT,
+  sentences_json TEXT, PRIMARY KEY (patient, item_id));
+CREATE TABLE IF NOT EXISTS frontier_prefs (
+  id INTEGER PRIMARY KEY, patient TEXT NOT NULL, kind TEXT NOT NULL, topic TEXT, item_id TEXT, created_at TEXT NOT NULL);
+
+-- Committed ledger effects awaiting the live projection and bus publication.
+CREATE TABLE IF NOT EXISTS ledger_events (
+  id INTEGER PRIMARY KEY, patient TEXT, payload TEXT NOT NULL
+);

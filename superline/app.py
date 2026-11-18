@@ -9,11 +9,12 @@ import logging
 from contextlib import asynccontextmanager
 
 from starlette.applications import Starlette
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import bus, clock, db
+from . import auth, bus, clock, db
 from .config import CONFIG, ROOT
 
 log = logging.getLogger("superline")
@@ -24,15 +25,30 @@ _shutdown: list = []
 
 def register_startup(fn) -> None:
     """fn: async callable started as a background task when the app starts."""
-    _startup.append(fn)
+    if fn not in _startup:
+        _startup.append(fn)
 
 
 def register_shutdown(fn) -> None:
-    _shutdown.append(fn)
+    if fn not in _shutdown:
+        _shutdown.append(fn)
 
 
 async def healthz(request):
     return JSONResponse({"ok": True, "server_time": clock.iso(), "today": clock.today().isoformat(), "rate": clock.rate()})
+
+
+class ProtectedAssets(StaticFiles):
+    def __init__(self, directory, patient_pages=False):
+        super().__init__(directory=directory)
+        self.patient_pages = patient_pages
+
+    async def get_response(self, path, scope):
+        request = Request(scope)
+        allowed = auth.page_patient(request) if self.patient_pages else auth.operator_ok(request)
+        if not allowed:
+            return JSONResponse({"error": "需要访问权限"}, 401)
+        return await super().get_response(path, scope)
 
 
 def collect_routes() -> list:
@@ -45,7 +61,9 @@ def collect_routes() -> list:
     web = ROOT / "web"
     for sub in ("hospital", "m", "line", "vendor"):
         if (web / sub).is_dir():
-            routes.append(Mount(f"/static/{sub}", app=StaticFiles(directory=str(web / sub)), name=f"static-{sub}"))
+            assets = (StaticFiles(directory=web / sub) if sub == "hospital"
+                      else ProtectedAssets(web / sub, patient_pages=sub == "m"))
+            routes.append(Mount(f"/static/{sub}", app=assets, name=f"static-{sub}"))
     return routes
 
 
@@ -74,6 +92,7 @@ async def lifespan(app):
     finally:
         for t in tasks:
             t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         for fn in _shutdown:
             r = fn()
             if asyncio.iscoroutine(r):

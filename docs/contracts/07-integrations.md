@@ -67,11 +67,18 @@ return the `list` result plus per-line provenance; the orbit view uses the categ
   `superline/integrations/frontier_terms.json` — then an LLM check for the top candidates only
   ("does this item concern a patient with …? yes/no + why"), cached per item.
 - Plain-language rewrite (LLM, DeepSeek through the server's key, cached per item): exactly three
-  sentences in plain Chinese, no advice, ending with the source link; the card adds "这不是治疗建议".
+  sentences in plain Chinese, no advice, with the source link in the card’s `source.url`; the card adds "这不是治疗建议".
 - Push pacing: ≤ 2 per patient per day, only when no task is running for him, never between 22:00
   and 07:30; feedback `less` halves the daily cap for 14 days, `not_this_kind` blocks that topic.
 - Population: relevance is also computed in aggregate (how many of the 400k a new item concerns, by
   disease/drug/stage counts); a `frontier.publish` event carries `relevant` and `pushed`.
+
+The live relevance profile uses active ledger records. MCP calls in progress, unexpired held
+proposals and queued or running matching jobs mark a patient busy. Delivery checks activity again
+after the model calls. The news card, inbox message and push metadata commit together.
+For aggregate relevance C2 maps article terms to structured disease, regimen, ADT, stage and
+surgery criteria. `population.count_relevant(criteria)` counts definite prescreen matches.
+The event records `relevant_basis: "population"`.
 
 ## C3 · Trial matching
 

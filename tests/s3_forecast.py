@@ -281,11 +281,9 @@ def test_peers_match_rank_and_limit(sources):
 
 
 def test_peers_can_use_bounded_population_roster(sources, monkeypatch):
-    monkeypatch.delattr(population, "detail_patient_ids")
-    monkeypatch.setattr(config.CONFIG, "pop_n", 50)
-    monkeypatch.setattr(config.CONFIG, "detail_n", 45)
+    monkeypatch.setattr(population, "detail_patient_ids", lambda: CANDIDATES[1::13])
     result = wm.peers({"patient": PATIENT})
-    assert {row["patient"] for row in result["peers"]} == set(CANDIDATES[:2])
+    assert {row["patient"] for row in result["peers"]} == set(CANDIDATES[1::13])
 
 
 def test_today_one_pad_advances_goal_and_leads_attribution_without_writing(sources):
