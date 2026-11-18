@@ -9,7 +9,7 @@ from superline.wm import weekly_transition_vec
 
 DAY_SECONDS = 86_400
 EVENT_RATE = .5 / DAY_SECONDS
-CHUNK_SIZE = 2048
+CHUNK_SIZE = 256
 ICIQ_FREQ = ("从不（0分）", "约每周一次或更少（1分）", "每周两到三次（2分）", "约每天一次（3分）", "每天数次（4分）")
 ICIQ_VOLUME = ("不漏尿（0分）", "少量漏尿（2分）", "少量漏尿（2分）", "中量漏尿（4分）", "大量漏尿（6分）")
 EPIC_PADS = ("不使用（0分）", "1块（1分）", "2块（2分）", "3块及以上（3分）", "3块及以上（3分）")

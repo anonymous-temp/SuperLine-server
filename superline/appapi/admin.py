@@ -1,12 +1,12 @@
 """Operator console, time machine, and local patient reset."""
 import asyncio
+import logging
 import math
 import re
 from datetime import timedelta
 from html import escape
 
-
-from .. import bus, clock, db, ids, ledger, population
+from .. import clock, db, ids, ledger, population
 from ..config import CONFIG
 from ..hospital import page
 from ..ledger.seed import restore_zhou
@@ -14,8 +14,44 @@ from . import confirmations, problem, read_json
 from .audit import AuditRoute as Route
 from .auth import operator, operator_required, respond, with_operator_cookie
 
+log = logging.getLogger(__name__)
+_clock_replay: asyncio.Task | None = None
 
-async def _adjust(request, data):
+
+def _busy():
+    return _clock_replay is not None and not _clock_replay.done()
+
+
+async def drain_clock_replay():
+    if _busy():
+        await asyncio.gather(_clock_replay, return_exceptions=True)
+
+
+def _clock_completed(before, target, text):
+    event = {"kind": "system.clock", "source": "system",
+             "actor": {"type": "system", "id": "clock"},
+             "data": {"from": clock.iso(before), "to": clock.iso(target), "rate": clock.rate()},
+             "text": text}
+    with db.tx() as conn:
+        ledger.reserve_events(conn, [event])
+    ledger.publish_pending()
+
+
+async def _replay(days):
+    before, target = await clock.advance(days=days)
+    _clock_completed(before, target, "时间机补跑已完成。")
+
+
+def _report_replay_failure(task):
+    global _clock_replay
+    if _clock_replay is task:
+        _clock_replay = None
+    if not task.cancelled() and (error := task.exception()) is not None:
+        log.error("clock replay failed", exc_info=error)
+
+
+def _adjust(data):
+    global _clock_replay
     days, rate = data.get("advance_days"), data.get("rate")
     if days is None and rate is None:
         raise ledger.RuleError("invalid_argument", "请填写前进天数或速度")
@@ -24,40 +60,39 @@ async def _adjust(request, data):
             raise ledger.RuleError("invalid_argument", "请填写有效的正数")
     if rate is not None and rate > 300:
         raise ledger.RuleError("invalid_argument", "速度最多为 300 倍")
+    before = clock.now()
     if days is not None:
         try:
             jump = timedelta(days=days)
             if not jump:
                 raise ValueError
-            clock.now() + jump
+            before + jump
         except (OverflowError, ValueError) as exc:
             raise ledger.RuleError("invalid_argument", "前进天数超出范围") from exc
-    lock = getattr(request.app.state, "s1_clock_lock", None)
-    if lock is None:
-        lock = request.app.state.s1_clock_lock = asyncio.Lock()
-    async with lock:
-        before = clock.now()
-        if days is not None:
-            before, _ = await clock.advance(days=days)
-        if rate is not None:
-            clock.set_rate(rate)
-        state = clock.state()
-        bus.publish({"kind": "system.clock", "source": "system",
-                     "actor": {"type": "system", "id": "clock"},
-                     "data": {"from": clock.iso(before), "to": state["sim_time"], "rate": state["rate"]},
-                     "text": "服务端时钟已调整。"})
-        with db.tx() as conn:
-            clock.save(conn)
-            bus.save(conn)
-    return state
+    if _busy():
+        raise ledger.RuleError("clock_busy", "时间机正在补跑，请在完成后再调整", retry=True)
+    if rate is not None:
+        clock.set_rate(rate)
+    if days is None:
+        _clock_completed(before, clock.now(), "服务端时钟已调整。")
+        return clock.state(), 200
+    # Move the clock and settle due app data inline. The population listener yields before replay.
+    task = asyncio.Task(_replay(days), loop=asyncio.get_running_loop(), name="clock-replay", eager_start=True)
+    if task.done():
+        task.result()
+        return clock.state(), 200
+    _clock_replay = task
+    task.add_done_callback(_report_replay_failure)
+    return {**clock.state(), "status": "accepted"}, 202
 
 
 @operator_required
 async def adjust(request):
     try:
-        return respond(await _adjust(request, await read_json(request)))
+        state, status = _adjust(await read_json(request))
+        return respond(state, status)
     except ledger.RuleError as exc:
-        return problem(exc)
+        return problem(exc, 409 if exc.error["code"] == "clock_busy" else None)
 
 
 def _mint(data):
@@ -111,11 +146,11 @@ async def adjust_form(request):
     async with request.form(max_fields=4, max_files=0) as form:
         try:
             changes = {key: float(form[key]) for key in ("advance_days", "rate") if form.get(key)}
-            await _adjust(request, changes)
+            _, status = _adjust(changes)
         except (ValueError, ledger.RuleError) as exc:
             message = str(exc) if isinstance(exc, ledger.RuleError) else "请填写有效的正数"
-            return _console(message, status=400)
-    return _console("时间已更新。")
+            return _console(message, status=409 if isinstance(exc, ledger.RuleError) and exc.error["code"] == "clock_busy" else 400)
+    return _console("时间已更新，正在补跑。" if status == 202 else "时间已更新。", status=status)
 
 
 @operator_required

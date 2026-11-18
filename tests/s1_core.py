@@ -74,7 +74,7 @@ def test_seed_and_restart(s1_home):
         booked = call(client, "booking_submit", {"proposal_id": ref, "confirm_token": token, "request_id": "restart-book"})
         assert booked["ok"]
         assert call(client, "reminder_set", {"at": "2026-11-19T09:00:00+08:00", "text": "准备复诊", "request_id": "restart-reminder"})["ok"]
-        assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2, "rate": 30}).status_code == 200
+        assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2, "rate": 30}).status_code == 202
     with TestClient(create_app()) as client:
         assert client.get("/app/v1/today", headers=DEVICE).json()["today"] == "2026-11-20"
         assert client.get("/healthz").json()["rate"] == 30

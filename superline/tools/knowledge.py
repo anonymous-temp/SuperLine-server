@@ -1,4 +1,5 @@
 """EviMed evidence retrieval using the documented endpoints."""
+import asyncio
 import json
 from urllib.parse import urlsplit
 
@@ -8,6 +9,7 @@ from ..config import CONFIG
 from ..ledger import RuleError
 
 transport = None
+SEARCH_TIMEOUT = 8.0
 LABEL_FIELDS = {
     "indication": ("indication", "indications", "适应症"),
     "dosage": ("dosage", "dosageAndAdministration", "administration", "用法用量"),
@@ -59,7 +61,7 @@ async def _search(endpoint, payload):
         raise RuleError("unavailable", "现在取不到 EviMed 的证据")
     base, key = settings
     try:
-        async with httpx.AsyncClient(transport=transport, timeout=12) as client:
+        async with asyncio.timeout(SEARCH_TIMEOUT), httpx.AsyncClient(transport=transport, timeout=SEARCH_TIMEOUT) as client:
             result = await client.post(f"{base}/review/api/{endpoint}", json=payload,
                                        headers={"Authorization": f"Bearer {key}"})
             if result.status_code == 429:
@@ -71,7 +73,7 @@ async def _search(endpoint, payload):
             if not isinstance(envelope, dict) or envelope.get("code") != 200:
                 raise ValueError
             return envelope.get("data")
-    except (httpx.HTTPError, ValueError) as exc:
+    except (TimeoutError, httpx.HTTPError, ValueError) as exc:
         raise RuleError("unavailable", "现在取不到 EviMed 的证据", retry=True) from exc
 
 

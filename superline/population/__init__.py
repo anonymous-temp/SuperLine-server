@@ -104,6 +104,8 @@ async def _advance(old, new):
         return
     state = _state
     async with _run_lock:
+        # Let the operator request acknowledge the jump before processing any events.
+        await asyncio.sleep(0)
         start = state.engine.cursor
         if new <= start:
             return

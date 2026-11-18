@@ -1,14 +1,25 @@
 """R1 probes: incremental portrait counters vs full recompute, P000043 consistency, time machine and restart."""
 from collections import Counter
+from threading import Event
 
 from starlette.testclient import TestClient
 
-from superline import db, ledger, population
+from superline import bus, db, ledger, population
 from superline.app import create_app
 from superline.population.counters import Counters
 from tests.s1_support import DEVICE, OPERATOR, PATIENT, call, confirm, client, propose, s1_home  # noqa: F401
 
 ZHOU_INDEX = 42
+
+
+def _advance_and_wait(client, days):
+    complete = Event()
+    unsubscribe = bus.subscribe(lambda event: complete.set() if event["kind"] == "system.clock" else None)
+    try:
+        assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": days}).is_success
+        assert complete.wait(25), "population replay did not complete"
+    finally:
+        unsubscribe()
 
 
 def _app_writes(client):
@@ -51,7 +62,7 @@ def test_r1_incremental_counters_equal_full_recompute(client):
     assert _diff(state) == []
     _app_writes(client)
     assert _diff(state) == []
-    assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2}).is_success
+    _advance_and_wait(client, 2)
     assert _diff(state) == []
 
 
@@ -60,10 +71,9 @@ def test_r1_snapshot_plus_batches_equals_portrait(client):
     state = population.get_state()
     snap = client.get("/api/v1/snapshot", headers=OPERATOR).json()
     _app_writes(client)
-    assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1}).is_success
-    state.stream.deferred = False
-    state.stream.seal()
+    _advance_and_wait(client, 1)
     with state.lock:
+        state.stream.seal()
         batches = [b for b in [*state.stream.history, *state.stream.pending] if b["seq"] > snap["seq"]]
         portrait = state.portrait()
     totals = {key: dict(value) for key, value in snap["counts"].items()}
@@ -104,12 +114,11 @@ def test_r1_zhou_population_state_matches_ledger(client):
 
 def test_r1_zhou_never_simulated(client):
     """Across a 3-day jump the engine publishes no sim events for P000043 and journals no sim transitions."""
-    from superline import bus
     sim = []
     unsubscribe = bus.subscribe(lambda e: sim.append(e) if e.get("source") == "sim" and PATIENT in (
         (e.get("actor") or {}).get("id"), (e.get("target") or {}).get("id")) else None)
     try:
-        assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 3}).is_success
+        _advance_and_wait(client, 3)
     finally:
         unsubscribe()
     assert sim == []

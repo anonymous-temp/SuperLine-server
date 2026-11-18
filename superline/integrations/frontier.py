@@ -42,6 +42,8 @@ MIN_PUSH_GAP_H = 3
 LESS_DAYS = 14
 POLL_SIM_MIN = 30
 POLL_WALL_MIN = 5
+SEARCH_TIMEOUT = 8.0
+INTEREST_TIMEOUT = 2.0
 
 # --------------------------------------------------------------------------- normalisation
 
@@ -311,9 +313,9 @@ async def llm_chat(messages: list[dict], max_tokens: int = 400) -> str:
     _llm_calls += 1
     body = {"model": "deepseek-flash", "messages": messages, "temperature": 0.2, "max_tokens": max_tokens, "stream": False}
     try:
-        async with httpx.AsyncClient(transport=_llm_transport, timeout=60.0) as c:
+        async with asyncio.timeout(SEARCH_TIMEOUT), httpx.AsyncClient(transport=_llm_transport, timeout=SEARCH_TIMEOUT) as c:
             r = await c.post(DEEPSEEK_URL, json=body, headers={"Authorization": f"Bearer {key or 'test'}"})
-    except httpx.HTTPError as e:
+    except (TimeoutError, httpx.HTTPError) as e:
         raise Unavailable(f"model unreachable: {type(e).__name__}") from e
     if r.status_code != 200:
         raise Unavailable(f"model answered {r.status_code}")  # never echo the body: it can contain the key
@@ -356,15 +358,22 @@ def profile_hash(prof: dict, interests: list[str]) -> str:
 _interest_cache: dict[str, tuple[float, list[str]]] = {}
 
 
-async def interests_of(patient: str) -> list[str]:
-    """Topics of interest from memory (关心的话题); tolerant of an unavailable capsule."""
+def _cached_interests(patient: str) -> list[str] | None:
     hit = _interest_cache.get(patient)
     if hit and time.time() - hit[0] < 600:
         return hit[1]
+
+
+async def interests_of(patient: str) -> list[str]:
+    """Topics of interest from memory (关心的话题); tolerant of an unavailable capsule."""
+    cached = _cached_interests(patient)
+    if cached is not None:
+        return cached
     topics: list[str] = []
     try:
         from . import get_memory
-        lines = await get_memory().recall(patient, "关心的话题 想了解", 8)
+        async with asyncio.timeout(INTEREST_TIMEOUT):
+            lines = await get_memory().recall(patient, "关心的话题 想了解", 8)
         blob = " ".join(str(l.get("text", "")) for l in lines).lower()
         for name, words in TERMS["interest_topics"].items():
             if any(w.lower() in blob for w in words):
@@ -527,13 +536,20 @@ CHECK_SYSTEM = (
     "\"why\": \"不超过 30 字的中文理由，说明和他本人的关系\"}。")
 
 
+def _relevance_key(prof, interests):
+    return f"{prof['patient']}:{profile_hash(prof, interests)}"
+
+
+def _with_similarity(verdict, item, prof):
+    return {**verdict, "similar": bool(verdict.get("similar")) or similar_drug(item, prof)}
+
+
 async def llm_check(item: dict, prof: dict, interests: list[str]) -> dict:
     """yes/no + similar-drug flag + why, cached per item + patient profile hash."""
-    key = f"{prof['patient']}:{profile_hash(prof, interests)}"
+    key = _relevance_key(prof, interests)
     cache = _json_col(item["item_id"], "relevance_json")
     if key in cache:
-        hit = cache[key]
-        return {**hit, "similar": bool(hit.get("similar")) or similar_drug(item, prof)}
+        return _with_similarity(cache[key], item, prof)
     desc = (f"病种：{prof['disease']}；年龄：{prof.get('age') or '未知'}；阶段：{prof.get('phase') or '未知'}；"
             f"分期：{prof.get('stage') or '未知'}；他正在用的药：{'、'.join(_drug_name(k) for k in prof['drugs']) or '未知'}；"
             f"药物类别：{'、'.join(prof.get('classes') or []) or '未知'}；"
@@ -550,7 +566,7 @@ async def llm_check(item: dict, prof: dict, interests: list[str]) -> dict:
                "why": (why.group(1) if why else "")[:80]}
     cache[key] = verdict
     _save_col(item["item_id"], "relevance_json", cache)
-    return {**verdict, "similar": verdict["similar"] or similar_drug(item, prof)}
+    return _with_similarity(verdict, item, prof)
 
 
 last_reject = ""
@@ -596,12 +612,17 @@ SIMILAR_RULE = ("这条研究讲的是和他在用的药同一类、但不是他
                 "不能让人以为这是他正在用的药。")
 
 
-async def rewrite(item: dict, similar: bool = False) -> dict | None:
-    """Three plain sentences, cached per item (and per variant); None when the model cannot produce a valid one."""
-    cached = _json_col(item["item_id"], "rewrite_json")
+def _rewrite_variant(cached, similar):
     slot = cached.get("similar") if similar else cached
     if isinstance(slot, dict) and slot.get("sentences"):
         return slot
+
+
+async def rewrite(item: dict, similar: bool = False) -> dict | None:
+    """Three plain sentences, cached per item (and per variant); None when the model cannot produce a valid one."""
+    cached = _json_col(item["item_id"], "rewrite_json")
+    if hit := _rewrite_variant(cached, similar):
+        return hit
     base = [{"role": "system", "content": "你把医学研究进展改写成给老年患者看的大白话。严格写三句中文，每句不超过 50 字，只说研究做了什么、发现了什么、证据有多确定；不要给任何建议、不要出现“建议”“请”“应该”“停药”“服用”等词；不要写链接。"
              + (SIMILAR_RULE if similar else "") + "只输出这三句话。"},
             {"role": "user", "content": f"标题：{item['title']}\n导读：{item.get('summary') or ''}\n来源：{item.get('source') or ''}"}]
@@ -871,31 +892,59 @@ def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
 
 
 async def search_for(patient: str, query: str | None, limit: int = 3) -> list[dict]:
-    """Relevant, checked and rewritten items for the patient. Raises Unavailable when upstream/model is down."""
+    """Serve checked local items first and use one deadline for upstream work."""
     prof = profile_for(patient)
-    interests = await interests_of(patient)
-    if query:
-        found = await adapter().search(query, 30)
-        upsert_items(found)
-        pool = found
-    else:
-        pool = stored_items()
-    scored = []
-    for it in pool:
-        sc = score_item(it, prof, interests)
-        if sc["relevant"]:
-            scored.append((sc["score"], it, sc))
-    scored.sort(key=lambda t: t[0], reverse=True)
+    interests = _cached_interests(patient) or []
+    key = _relevance_key(prof, interests)
+    terms = query.casefold().split() if query else []
+    local = [item for item in stored_items(30 if query else 8)
+             if not terms or any(term in _hay(item) for term in terms)]
     out = []
-    for _, it, sc in scored[: max(limit * 2, 4)]:
-        if len(out) >= limit:
-            break
-        verdict = await llm_check(it, prof, interests)
-        if not verdict["yes"]:
+    seen = set()
+
+    def ranked(items):
+        scored = [(item, score_item(item, prof, interests)) for item in items if item["item_id"] not in seen]
+        return sorted((pair for pair in scored if pair[1]["relevant"]), key=lambda pair: pair[1]["score"], reverse=True)
+
+    async def complete(candidates):
+        for item, score in candidates[:max(limit * 2, 4)]:
+            if len(out) >= limit:
+                break
+            seen.add(item["item_id"])
+            verdict = await llm_check(item, prof, interests)
+            if verdict["yes"] and (rw := await rewrite(item, verdict.get("similar", False))):
+                out.append(_card_item(item, rw, score))
+
+    candidates = ranked(_dedupe(local))
+    for item, score in candidates:
+        item_id = item["item_id"]
+        verdict = _json_col(item_id, "relevance_json").get(key)
+        if verdict is None:
             continue
-        rw = await rewrite(it, verdict.get("similar", False))
-        if rw:
-            out.append(_card_item(it, rw, sc))
+        if not verdict["yes"]:
+            seen.add(item_id)
+            continue
+        similar = _with_similarity(verdict, item, prof)["similar"]
+        if rw := _rewrite_variant(_json_col(item_id, "rewrite_json"), similar):
+            out.append(_card_item(item, rw, score))
+            seen.add(item_id)
+            if len(out) >= limit:
+                return out
+
+    try:
+        async with asyncio.timeout(SEARCH_TIMEOUT):
+            await complete([(item, score) for item, score in candidates if item["item_id"] not in seen])
+            if len(out) < limit:
+                if query:
+                    found = await adapter().search(query, 30)
+                else:
+                    found = await adapter().recent(clock.now() - timedelta(days=8), 30)
+                found = _dedupe(found)
+                upsert_items(found)
+                await complete(ranked(found))
+    except (TimeoutError, Unavailable):
+        if not out:
+            raise Unavailable("frontier search or rewrite unavailable") from None
     return out
 
 

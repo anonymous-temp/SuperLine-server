@@ -1,4 +1,5 @@
 """Device-authenticated OpenAI wire protocol forwarding to DeepSeek."""
+import asyncio
 import json
 import re
 import time
@@ -16,6 +17,9 @@ UPSTREAM = "https://api.deepseek.com/v1/chat/completions"
 MAX_BODY = 2 * 1024 * 1024
 MODEL = "deepseek-flash"
 CONFIRM_TOKEN = re.compile(rb"cfm_[A-Za-z0-9_-]{32}")
+ERROR_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+ERROR_BODY_MAX = 16 * 1024
+ERROR_READ_TIMEOUT = 1.0
 transport = None
 
 
@@ -35,7 +39,7 @@ def _tokens(data):
                                cached if cached is not None else data.get("prompt_cache_hit_tokens")))
 
 
-def _record(model, start, status, usage):
+def _record(model, start, status, usage, **error_fields):
     ms = round((time.monotonic() - start) * 1000, 2)
     prompt, completion, cached = _tokens(usage)
     now = clock.iso()
@@ -45,7 +49,31 @@ def _record(model, start, status, usage):
         "INSERT INTO model_calls(model,prompt_tokens,completion_tokens,cached_tokens,ms,status,wall_ms,sim_time) VALUES(?,?,?,?,?,?,?,?)",
         (model, prompt, completion, cached, ms, status, int(time.time() * 1000), now),
     )
-    audit.record("model_call", **fields)
+    audit.record("model_call", **fields, **error_fields)
+
+
+async def _error_fields(upstream, key):
+    try:
+        body = bytearray()
+        async with asyncio.timeout(ERROR_READ_TIMEOUT):
+            async for chunk in upstream.aiter_bytes():
+                if len(body) + len(chunk) > ERROR_BODY_MAX:
+                    return {}
+                body.extend(chunk)
+        error = json.loads(body)
+    except (TimeoutError, httpx.HTTPError, ValueError, RecursionError):
+        return {}
+    error = error.get("error") if isinstance(error, dict) else None
+    if not isinstance(error, dict):
+        return {}
+    fields = {}
+    for name in ("type", "code"):
+        value = error.get(name)
+        identifier = str(value) if type(value) is int else value
+        if (isinstance(identifier, str) and ERROR_IDENTIFIER.fullmatch(identifier) and key not in identifier
+                and not identifier.startswith(("sk-", "cfm_"))):
+            fields[f"error_{name}"] = value
+    return fields
 
 
 class SSEUsage:
@@ -159,8 +187,15 @@ async def chat(request):
         raise
     if upstream.status_code >= 400:
         status = upstream.status_code
-        await client.aclose()
-        _record(MODEL, started, status, None)
+        error_fields = {}
+        try:
+            error_fields = await _error_fields(upstream, key)
+        finally:
+            try:
+                await upstream.aclose()
+            finally:
+                await client.aclose()
+                _record(MODEL, started, status, None, **error_fields)
         message = "现在取不到模型服务，请稍后再试"
         if status == 429:
             message = "模型服务请求过多，请稍后再试"
