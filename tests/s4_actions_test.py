@@ -113,9 +113,9 @@ def test_feedback_uses_frontier_logic_and_updates_push_row(app):
     conn.execute("INSERT INTO frontier_items(item_id,raw_json,fetched_at) VALUES (?,?,?)",
                  ("fr:a1", json.dumps({"item_id": "fr:a1", "title": "术后恢复研究", "source": "期刊",
                                        "url": "https://example.org/a1", "published_at": "2026-11-17"}), clock.iso()))
-    frontier._conn().execute("INSERT INTO frontier_pushes(patient,item_id,pushed_at,feedback) VALUES (?,?,?,NULL)",
+    db.connect().execute("INSERT INTO frontier_pushes(patient,item_id,pushed_at,feedback) VALUES (?,?,?,NULL)",
                             (PATIENT, "fr:a1", clock.iso()))
-    frontier._conn().execute("INSERT INTO frontier_push_meta(patient,item_id,topic,sentences_json) VALUES (?,?,?,?)",
+    db.connect().execute("INSERT INTO frontier_push_meta(patient,item_id,topic,sentences_json) VALUES (?,?,?,?)",
                             (PATIENT, "fr:a1", "recovery", json.dumps(NEWS[0]["sentences"], ensure_ascii=False)))
     with TestClient(app) as client:
         response = client.post("/m/api/foryou/feedback", params={"t": token()}, json={"item_id": "fr:a1"})
