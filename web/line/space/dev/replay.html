@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Line 星图 · 事件回放</title>
+  <link rel="stylesheet" href="../space.css">
+  <link rel="stylesheet" href="../page.css">
+  <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.min.js"}}</script>
+  <script type="module" src="./replay.js"></script>
+</head>
+<body>
+  <main id="viewport"></main>
+  <header>
+    <h1>Line 星图 · 事件回放</h1>
+    <nav aria-label="回放控制"><button type="button" id="restart">从头播放</button></nav>
+  </header>
+  <div id="cue" role="status">正在载入回放…</div>
+</body>
+</html>

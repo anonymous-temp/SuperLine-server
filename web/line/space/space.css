@@ -1,0 +1,66 @@
+.line-space {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  min-height: 15rem;
+  overflow: hidden;
+  color: #e4efff;
+  font: 13px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: radial-gradient(ellipse at 50% 40%, #10243c 0%, #081321 50%, #050b14 100%);
+}
+.line-space [hidden], .line-space[hidden] { display: none; }
+.line-space-canvas, .line-space-labels { position: absolute; inset: 0; width: 100%; height: 100%; }
+.line-space-canvas { display: block; touch-action: none; }
+.line-space-labels { pointer-events: none; }
+.line-space-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 4px;
+  padding: 2px 5px;
+  white-space: nowrap;
+  color: var(--space-tone, #bfdafa);
+  background: #071423b5;
+  font: inherit;
+  font-size: clamp(9px, 1.1vw, 12px);
+  text-shadow: 0 1px 4px #030912;
+}
+button.line-space-label { cursor: pointer; pointer-events: auto; }
+button.line-space-label:hover, button.line-space-label:focus-visible, button.line-space-label[aria-expanded="true"] {
+  z-index: 2;
+  background: #162b42;
+  outline: 1px solid #6f96bf;
+}
+.line-space-popover {
+  display: grid;
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + .4rem);
+  left: 50%;
+  transform: translateX(-50%);
+  max-height: 9rem;
+  max-width: min(20rem, 48vw);
+  width: max-content;
+  overflow: auto;
+  padding: .5rem .7rem;
+  border: 1px solid #365671;
+  border-radius: 5px;
+  color: #e4efff;
+  background: #0c1d2f;
+  white-space: normal;
+  text-align: left;
+}
+.line-space-info, .line-space-notice {
+  position: absolute;
+  bottom: 1rem;
+  padding: .35rem .6rem;
+  border-radius: 5px;
+  background: #061321d9;
+  pointer-events: none;
+}
+.line-space-info { left: 1rem; }
+.line-space-info:has(.line-space-summary:empty):has(.line-space-selection:empty) { display: none; }
+.line-space-selection { font-weight: 650; }
+.line-space-summary { color: #b5cce6; white-space: pre-line; font-variant-numeric: tabular-nums; }
+.line-space-notice { right: 1rem; color: #bdcce0; max-width: min(21rem, 48%); }
