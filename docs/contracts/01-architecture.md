@@ -34,11 +34,12 @@ through the commander. Cross-package needs go through the interfaces below.
 
 | Path | Owner | Contents |
 |---|---|---|
-| `superline/config.py`, `clock.py`, `bus.py`, `db.py`, `db_schema.sql`, `app.py`, `__main__.py`, `ids.py`, `points.py` | P0 (commander) | shared kernel — see interfaces below |
+| `superline/config.py`, `clock.py`, `bus.py`, `db.py`, `db_schema.sql`, `app.py`, `__main__.py`, `ids.py`, `points.py`, `auth.py` | P0 (commander) | shared kernel — see interfaces below; `auth.py` = device/operator/page-token checks, every package uses it |
 | `superline/ledger/` | S1 | ledger store and read API |
 | `superline/tools/` | S1 (transport + ledger/care/schedule/knowledge groups); C1 `memory.py`; C2 `news.py`; C3 `trials.py` | MCP server and handlers |
 | `superline/hospital/` | S1 | 临江医院 site |
 | `superline/appapi/` | S1 (A3 adds fields only through the commander) | `/app/v1/*`: inbox, cards, confirm, page links |
+| `superline/pages/` | S4 | `/m/*` page routes and `/m/api/*` page data (uses ledger, wm, integrations in-process) |
 | `superline/proxy/` | S1 | `/v1/*` model proxy to DeepSeek |
 | `superline/population/` | S2 | generation, engine, portrait counters, layouts, stream, prescreen kernel |
 | `superline/wm/` | S3 | six `/wm/v1/*` endpoints + placeholder model |

@@ -17,7 +17,7 @@ from . import bus, clock, db
 from .config import CONFIG, ROOT
 
 log = logging.getLogger("superline")
-PACKAGES = ["ledger", "tools", "hospital", "appapi", "proxy", "population", "wm", "integrations"]
+PACKAGES = ["ledger", "tools", "hospital", "appapi", "proxy", "pages", "population", "wm", "integrations"]
 _startup: list = []
 _shutdown: list = []
 

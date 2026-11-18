@@ -59,7 +59,7 @@ upstream errors are passed through with their status.
 | `/m/trajectory` | S4 | 我的轨迹: recovery curve with the two futures (streams `/m/api/forecast`), compare with similar people, to-do and done |
 | `/m/memory` | S4 | 我的记忆: grouped lines with provenance (day + original sentence), edit, forget, restore |
 | `/m/foryou` | S4 | 给你看看: pushed news and trials, source links, "以后少推这类" |
-| `/m/api/*` | S1 (S4 may request fields through the commander) | page data for the patient, page-token auth |
+| `/m/api/*` | S4 (`superline/pages/`) | page data for the patient, page-token auth (`superline.auth.page_patient`) |
 | `/line/` | V1 + V2 | Line 星图 (3D) with 2D panels; `/line/?mode=2d` the flat mode |
 | `/admin/` | S1 | operator console: clock (advance, rate), mint test confirm token, reset 周叔 to the seed, usage |
 | `/api/v1/*` | S1/S2/S3/C* | operator data APIs listed in 02, 05, 06 |
