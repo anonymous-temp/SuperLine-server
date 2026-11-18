@@ -1,146 +1,13 @@
 import * as THREE from 'three';
+import { PATIENT_COLOURS, DOCTOR_COLOURS, TRIAL_COLOUR, FRONTIER_COLOUR,
+  randomUnit, starLayer, ribbonLayer, fade as show } from '../graphics.js';
 
-export const PATIENT_COLOURS = ['#79e6ce', '#bce0a4', '#6dcaf8', '#c2b4ef', '#ebaf88', '#9babc1'];
-export const DOCTOR_COLOURS = ['#638bc7', '#6c9dd5', '#779fcc', '#6280b4',
-  '#7495cf', '#698cc6', '#7795bf', '#7086b8'];
-export const TRIAL_COLOUR = '#ffe1a0';
-export const FRONTIER_COLOUR = '#77d6d8';
-
-const pointVertex = `
-  attribute float spark;
-  uniform float opacity;
-  uniform float unit;
-  uniform float size;
-  uniform float maxSize;
-  uniform float depthFade;
-  varying float intensity;
-
-  void main() {
-    vec4 eye = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * eye;
-    float eyeDepth = max(1.0, -eye.z);
-    float depthScale = 218.0 / eyeDepth;
-    float variation = 0.76 + spark * 0.45 + step(0.97, spark) * 0.24;
-    gl_PointSize = unit * clamp(size * depthScale * variation, 1.0, maxSize);
-    float distanceRatio = eyeDepth / 28.0;
-    float fade = mix(1.0, 1.0 / (1.0 + distanceRatio * distanceRatio), depthFade);
-    intensity = opacity * fade * (0.28 + spark * 0.61 + step(0.96, spark) * 0.65);
-  }
-`;
-
-const pointFragment = `
-  uniform vec3 tint;
-  uniform float feather;
-  varying float intensity;
-
-  void main() {
-    vec2 p = gl_PointCoord * 2.0 - 1.0;
-    float distanceSquared = dot(p, p);
-    if (distanceSquared >= 1.0) discard;
-    float falloff = 1.0 - distanceSquared;
-    gl_FragColor = vec4(tint, min(1.0, pow(falloff, feather) * intensity));
-  }
-`;
-
-const ribbonVertex = `
-  attribute vec2 strip;
-  varying vec2 ribbon;
-
-  void main() {
-    ribbon = strip;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const ribbonFragment = `
-  varying vec2 ribbon;
-  uniform vec3 tint;
-  uniform float opacity;
-
-  void main() {
-    float crossfade = max(0.0, 1.0 - abs(ribbon.x));
-    float ends = smoothstep(0.0, 0.17, ribbon.y) * smoothstep(0.0, 0.17, 1.0 - ribbon.y);
-    gl_FragColor = vec4(tint, crossfade * crossfade * ends * opacity);
-  }
-`;
-
-function randomUnit(number) {
-  const first = Math.imul(number ^ (number >>> 16), 0x7feb352d);
-  const second = Math.imul(first ^ (first >>> 15), 0x846ca68b);
-  return ((second ^ (second >>> 16)) >>> 0) / 0x100000000;
-}
-
-function material(colour, opacity, vertexShader, fragmentShader, uniforms = {}) {
-  return new THREE.ShaderMaterial({
-    vertexShader,
-    fragmentShader,
-    uniforms: {
-      // The additive canvas is composited over the page in display colour space.
-      tint: { value: new THREE.Color(colour).convertLinearToSRGB() },
-      opacity: { value: opacity },
-      ...uniforms,
-    },
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    depthTest: false,
-    toneMapped: false,
-  });
-}
-
-function layer(root, object, opacity) {
-  root.add(object);
-  return { object, opacity };
-}
-
-function starLayer(root, positions, ids, colour, style, unit) {
-  const spark = Float32Array.from(ids, randomUnit);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('spark', new THREE.BufferAttribute(spark, 1));
-  const shader = material(colour, style.opacity, pointVertex, pointFragment, {
-    unit,
-    size: { value: style.size },
-    maxSize: { value: style.maxSize },
-    feather: { value: style.feather ?? 1.85 },
-    depthFade: { value: style.depthFade ?? 0 },
-  });
-  return layer(root, new THREE.Points(geometry, shader), style.opacity);
-}
+export { PATIENT_COLOURS, DOCTOR_COLOURS, TRIAL_COLOUR, FRONTIER_COLOUR } from '../graphics.js';
 
 function glow(root, centre, colour, radius, unit) {
   return starLayer(root, new Float32Array(centre), [7], colour, {
     opacity: 0.12, size: radius * 8.6, maxSize: 195, feather: 3.4,
   }, unit);
-}
-
-function ribbonLayer(root, curve, width, colour, opacity, segments = 48) {
-  const positions = new Float32Array((segments + 1) * 6);
-  const strip = new Float32Array((segments + 1) * 4);
-  const indices = [];
-  const direction = new THREE.Vector3();
-  for (let segment = 0; segment <= segments; segment += 1) {
-    const progress = segment / segments;
-    const point = curve.getPoint(progress);
-    const before = curve.getPoint(Math.max(0, progress - 0.002));
-    const after = curve.getPoint(Math.min(1, progress + 0.002));
-    direction.set(before.y - after.y, after.x - before.x, 0).normalize();
-    direction.multiplyScalar(width * (0.62 + 0.38 * Math.sin(Math.PI * progress)) / 2);
-    positions.set([point.x - direction.x, point.y - direction.y, point.z,
-      point.x + direction.x, point.y + direction.y, point.z], segment * 6);
-    strip.set([-1, progress, 1, progress], segment * 4);
-    const vertex = segment * 2;
-    if (segment < segments) indices.push(vertex, vertex + 1, vertex + 2, vertex + 1, vertex + 3, vertex + 2);
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('strip', new THREE.BufferAttribute(strip, 2));
-  geometry.setIndex(indices);
-  const shader = material(colour, opacity, ribbonVertex, ribbonFragment);
-  shader.side = THREE.DoubleSide;
-  shader.forceSinglePass = true;
-  return layer(root, new THREE.Mesh(geometry, shader), opacity);
 }
 
 function createFlows(root, groups, beams, unit) {
@@ -204,11 +71,6 @@ function createFrontier(root, { path, width }, unit) {
       opacity: 0.45, size: 1.88, maxSize: 3,
     }, unit),
   ];
-}
-
-function show(entry, fraction) {
-  entry.object.material.uniforms.opacity.value = entry.opacity * fraction;
-  entry.object.visible = fraction > 0;
 }
 
 export function createMap({ layout, patients, doctors }) {

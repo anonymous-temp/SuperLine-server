@@ -1,0 +1,14 @@
+{
+  "patient": "P000043",
+  "steps": [
+    {
+      "caption": "载入巡游事件", "hold": 300,
+      "events": [
+        {"kind": "xiaoyin.memory_add", "actor": {"type": "xiaoyin", "id": "xiaoyin"}, "target": {"type": "patient", "id": "P000043"}, "data": {"line_id": "mem:replay-tour", "text_preview": "以后复诊约周四上午"}},
+        {"kind": "xiaoyin.news_push", "actor": {"type": "frontier", "id": "fr:replay-tour"}, "target": {"type": "patient", "id": "P000043"}, "data": {"item_id": "fr:replay-tour", "title": "一项用药研究的新结果"}},
+        {"kind": "trial.match_result", "actor": {"type": "trial", "id": "SLT-0007"}, "target": {"type": "patient", "id": "P000043"}, "data": {"trial_id": "SLT-0007", "verdict": "eligible"}}
+      ]
+    },
+    {"caption": "一键巡游 · 全景、周叔、推演、记忆、前沿与试验", "action": "tour"}
+  ]
+}

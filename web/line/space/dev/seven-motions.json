@@ -1,0 +1,61 @@
+{
+  "patient": "P000043",
+  "steps": [
+    {"caption": "全景 · 尿控星团、医生、试验与前沿", "hold": 1800},
+    {
+      "caption": "时间机快进 · 人群成批迁移", "hold": 3500,
+      "flows": [[3, 2, 0.42], [2, 1, 0.24], [1, 0, 0.16]],
+      "events": [
+        {"kind": "patient.level", "actor": {"type": "patient", "id": "P000043"}, "level": {"from": 4, "to": 3}},
+        {"kind": "patient.level", "actor": {"type": "patient", "id": "P000043"}, "level": {"from": 3, "to": 2}},
+        {"kind": "patient.lab", "actor": {"type": "patient", "id": "P000043"}, "beacon": {"kind": "glucose_high", "on": true}}
+      ]
+    },
+    {"caption": "飞入星团 · 匿名编号与闪烁信标", "action": "patient", "hold": 1800},
+    {
+      "caption": "新事实 · 旧束退成虚线，推演重新长出", "hold": 2450,
+      "events": [
+        {"kind": "patient.checkin", "actor": {"type": "patient", "id": "P000043"}, "data": {"point": "x_pads", "value": 2}},
+        {"kind": "system.forecast", "actor": {"type": "system", "id": "forecast"}, "target": {"type": "patient", "id": "P000043"}}
+      ]
+    },
+    {"caption": "同一出发点 · 练满三组的推演分叉", "action": "training", "hold": 2500},
+    {
+      "caption": "小茵记住 · 新的记忆星", "hold": 2800,
+      "events": [
+        {"kind": "xiaoyin.memory_add", "actor": {"type": "xiaoyin", "id": "xiaoyin"}, "target": {"type": "patient", "id": "P000043"}, "data": {"line_id": "mem:replay-booking", "text_preview": "以后复诊约周四上午"}}
+      ]
+    },
+    {
+      "caption": "前沿光束 · 进展推送到轨道", "hold": 3200,
+      "events": [
+        {"kind": "xiaoyin.news_push", "actor": {"type": "frontier", "id": "fr:replay-alpha"}, "target": {"type": "patient", "id": "P000043"}, "data": {"item_id": "fr:replay-alpha", "title": "一项用药研究的新结果"}}
+      ]
+    },
+    {
+      "caption": "临床试验 · 初筛扫描", "hold": 1800,
+      "events": [
+        {"kind": "trial.prescreen", "actor": {"type": "trial", "id": "SLT-0007"}, "data": {"trial_id": "SLT-0007", "eligible": 12}}
+      ]
+    },
+    {
+      "caption": "临床试验 · 逐条核对通过", "hold": 3000,
+      "events": [
+        {"kind": "trial.match_result", "actor": {"type": "trial", "id": "SLT-0007"}, "target": {"type": "patient", "id": "P000043"}, "data": {"trial_id": "SLT-0007", "verdict": "eligible"}}
+      ]
+    },
+    {
+      "caption": "小茵撤回记忆 · 光点渐暗熄灭", "hold": 2000,
+      "events": [
+        {"kind": "xiaoyin.memory_forget", "actor": {"type": "xiaoyin", "id": "xiaoyin"}, "target": {"type": "patient", "id": "P000043"}, "data": {"line_id": "mem:replay-booking", "text_preview": "以后复诊约周四上午"}}
+      ]
+    },
+    {"caption": "患者走过的档位连成光迹", "action": "back", "hold": 2400},
+    {
+      "caption": "回到全景 · 从光带发出前沿推送", "action": "overview", "hold": 2700,
+      "events": [
+        {"kind": "frontier.publish", "actor": {"type": "frontier", "id": "fr:replay-beta"}, "data": {"item_id": "fr:replay-beta", "relevant": 50, "pushed": 1}}
+      ]
+    }
+  ]
+}
