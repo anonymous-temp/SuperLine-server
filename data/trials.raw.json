@@ -1,0 +1,3480 @@
+[
+ {
+  "phase": "其它",
+  "primarySponsor": "浙江大学医学院附属第四医院",
+  "registrationNo": "ChiCTR2400082645",
+  "studyType": "观察性研究",
+  "registrationDate": "2024-04-02",
+  "title": "家族聚集性前列腺癌多组学研究",
+  "sampleSize": "150",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=225851",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "中山大学附属第五医院",
+  "registrationNo": "ChiCTR2400086630",
+  "studyType": "观察性研究",
+  "registrationDate": "2024-07-08",
+  "title": "前列腺癌发生发展、转移、复发、耐药相关机制及诊疗研究",
+  "sampleSize": "200",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=234672",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "无锡市第二人民医院",
+  "registrationNo": "ChiCTR2600123612",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-04-28",
+  "title": "前列腺癌术后尿失禁患者健康教育方案构建及应用",
+  "sampleSize": "50",
+  "conditions": [
+   "前列腺癌术后尿失禁"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=319609",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "治疗新技术临床试验",
+  "primarySponsor": "南京医科大学第二附属医院",
+  "registrationNo": "ChiCTR2200065391",
+  "studyType": "干预性研究",
+  "registrationDate": "2022-11-03",
+  "title": "腔镜下全尿道保留根治性前列腺癌切除术安全性及有效性的随机对照试验",
+  "sampleSize": "90",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=175936",
+  "status": "正在进行"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "上海市第一人民医院",
+  "registrationNo": "ChiCTR2600130596",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-08-21",
+  "title": "基于纵向临床数据人工智能筛查模型的非泌尿科门诊及住院男性前列腺癌机会性筛查临床部署获益评估：多中心、前瞻性、实用性、分阶段对照临床研究",
+  "sampleSize": "6000",
+  "conditions": [
+   "前列腺恶性肿瘤"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=337252",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "北京大学深圳医院",
+  "registrationNo": "ChiCTR2400090411",
+  "studyType": "干预性研究",
+  "registrationDate": "2024-09-29",
+  "title": "经腹膜外机器人单孔与经腹腔机器人多孔前列腺癌根治术的有效性及安全性比较：一项随机对照临床试验",
+  "sampleSize": "164",
+  "conditions": [
+   "前列腺腺癌（局限性、T1-T2cN0M0、 中低危）"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=243641",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "丽水市中心医院",
+  "registrationNo": "ChiCTR2600125669",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-05-29",
+  "title": "康多机器人单孔与多孔经腹膜外入路前列腺癌根治术的有效性与安全性比较：一项前瞻性、随机对照非劣效性临床研究",
+  "sampleSize": "386",
+  "conditions": [
+   "前列腺腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=325061",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "苏州大学附属第一医院",
+  "registrationNo": "ChiCTR2600122680",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-04-16",
+  "title": "一项评价实时尿道压力监测指导下自体材料悬吊术用于改善前列腺癌根治术后尿控恢复的多中心、随机、对照临床研究",
+  "sampleSize": "220",
+  "conditions": [
+   "前列腺恶性肿瘤"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=315099",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "江苏省人民医院",
+  "registrationNo": "ChiCTR2200061621",
+  "studyType": "干预性研究",
+  "registrationDate": "2022-06-29",
+  "title": "阿帕他胺联合辅助前列腺癌切除术对比阿帕他胺治疗转移性激素敏感性低瘤负荷前列腺癌的疗效和安全性：一项前瞻性、单中心、对照临床研究",
+  "sampleSize": "130",
+  "conditions": [
+   "转移性激素敏感性低瘤负荷前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=169572",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "连云港市第二人民医院(连云港市肿瘤医院)",
+  "registrationNo": "ChiCTR2600119288",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-02-25",
+  "title": "知柏地黄丸对老年前列腺癌药物去势治疗后骨密度及骨代谢指标的影响",
+  "sampleSize": "80",
+  "conditions": [
+   "老年去势后前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=268583",
+  "status": "结束"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "华北理工大学附属医院",
+  "registrationNo": "ChiCTR2200060925",
+  "studyType": "观察性研究",
+  "registrationDate": "2022-06-14",
+  "title": "MiniPDX指导的去势抵抗性前列腺癌患者个体化治疗的单中心观察性研究",
+  "sampleSize": "50",
+  "conditions": [
+   "去势抵抗性前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=169186",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "江南大学附属医院",
+  "registrationNo": "ChiCTR2600132441",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-09-14",
+  "title": "患者旅程与跨理论模型双轨驱动的前列腺癌术后精准康复护理导航方案的构建和应用研究",
+  "sampleSize": "120",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=326696",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "ii期临床试验",
+  "primarySponsor": "浙江省肿瘤医院",
+  "registrationNo": "ChiCTR2500105230",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-07-01",
+  "title": "评估局部晚期前列腺癌行多西他赛联合阿比特龙纳米晶新辅助治疗有效性和安全性的前瞻性、单臂II期研究",
+  "sampleSize": "20",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=278619",
+  "status": "正在进行"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "丽水市中心医院",
+  "registrationNo": "ChiCTR2400083210",
+  "studyType": "干预性研究",
+  "registrationDate": "2024-04-18",
+  "title": "对比长疗程与短疗程新辅助新型内分泌治疗联合前列腺癌根治术对寡转移性前列腺癌整体疗效和安全性的探索性临床研究",
+  "sampleSize": "124",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=225459",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "西南医科大学附属医院",
+  "registrationNo": "ChiCTR2500111488",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-10-31",
+  "title": "基于绘制前列腺癌根治术患者旅程地图的尿失禁管理方案构建和初步应用",
+  "sampleSize": "88",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=294023",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "ii期临床试验",
+  "primarySponsor": "广州医科大学附属第一医院",
+  "registrationNo": "ChiCTR2500096436",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-01-23",
+  "title": "达罗他胺联合疗法用于局部晚期/寡转移激素敏感性前列腺癌患者的疗效分析",
+  "sampleSize": "60",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=257802",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "西南医科大学附属医院",
+  "registrationNo": "ChiCTR2600131943",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-09-08",
+  "title": "基于信息框架效应的前列腺癌根治术患者尿失禁全周期管理方案的构建及应用",
+  "sampleSize": "81",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=342025",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "中南大学湘雅三医院",
+  "registrationNo": "ChiCTR2400081324",
+  "studyType": "干预性研究",
+  "registrationDate": "2024-02-28",
+  "title": "吲哚菁绿在前列腺癌根治术中神经荧光显影中的应用研究",
+  "sampleSize": "22",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=220053",
+  "status": "正在进行"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "绵阳市中心医院",
+  "registrationNo": "ChiCTR2500110906",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-10-22",
+  "title": "161Tb-PSMA在转移性去势抵抗性前列腺癌患者中的安全性、耐受性及初步有效性的研究",
+  "sampleSize": "12",
+  "conditions": [
+   "转移性去势抵抗性前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=292662",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "复旦大学附属华山医院",
+  "registrationNo": "ChiCTR2500114310",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-12-10",
+  "title": "PSMA-PET/多参数MR功能影像引导下的局限期前列腺癌局部增量立体定向放疗：前瞻性、随机、对照研究",
+  "sampleSize": "128",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=299494",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "ii期临床试验",
+  "primarySponsor": "山东大学齐鲁医院",
+  "registrationNo": "ChiCTR2200060566",
+  "studyType": "干预性研究",
+  "registrationDate": "2022-06-05",
+  "title": "氟唑帕利联合阿比特龙术前新辅助治疗高危局限前列腺癌及寡转移前列腺癌的探索性临床研究",
+  "sampleSize": "31",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=140917",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "回顾性研究",
+  "primarySponsor": "上海长征医院",
+  "registrationNo": "ChiCTR2400090731",
+  "studyType": "观察性研究",
+  "registrationDate": "2024-10-12",
+  "title": "单孔机器人前列腺癌根治术与多孔机器人前列腺癌根治术疗效对比回顾性临床试验",
+  "sampleSize": "800",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=238262",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "回顾性研究",
+  "primarySponsor": "华中科技大学同济医学院附属同济医院",
+  "registrationNo": "ChiCTR2300069200",
+  "studyType": "观察性研究",
+  "registrationDate": "2023-03-09",
+  "title": "前列腺癌组织中MMR蛋白表达状态与前列腺癌临床病理联系分析的多中心历史前瞻性研究",
+  "sampleSize": "2000",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=189125",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "浙江省人民医院",
+  "registrationNo": "ChiCTR2500115356",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-12-25",
+  "title": "前列腺癌多组学融合分子分型及精准分层治疗体系的构建与验证",
+  "sampleSize": "300",
+  "conditions": [
+   "前列腺癌、去势抵抗性前列腺癌、骨转移前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=298600",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "重庆大学附属肿瘤医院",
+  "registrationNo": "ChiCTR2600132630",
+  "studyType": "诊断试验",
+  "registrationDate": "2026-09-16",
+  "title": "面向不同医疗技术环境的前列腺癌超声智能诊断系统研究与实现",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=339116",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "i期临床试验",
+  "primarySponsor": "四川省肿瘤医院",
+  "registrationNo": "ChiCTR2400092917",
+  "studyType": "诊断试验",
+  "registrationDate": "2024-11-26",
+  "title": "多参数超声诊断前列腺癌多中心研究",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=203421",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "湖南中医药大学第一附属医院",
+  "registrationNo": "ChiCTR2200059842",
+  "studyType": "流行病学研究",
+  "registrationDate": "2022-05-12",
+  "title": "湖南人群前列腺癌分子流行病学分析及温肾活血解毒法干预的研究",
+  "sampleSize": "120",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=166126",
+  "status": "正在进行"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "中国医学科学院肿瘤医院",
+  "registrationNo": "ChiCTR2500102254",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-05-12",
+  "title": "中国前列腺癌筛查随机对照研究",
+  "sampleSize": "44040",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=255823",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "北京大学第一医院",
+  "registrationNo": "ChiCTR2500099356",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-03-21",
+  "title": "前列腺癌根治切除术后尿失禁的模型构建与验证：一项前瞻性队列研究",
+  "sampleSize": "520",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=265172",
+  "status": "正在进行"
+ },
+ {
+  "phase": "i期临床试验",
+  "primarySponsor": "广东省中医院",
+  "registrationNo": "ChiCTR2200066332",
+  "studyType": "观察性研究",
+  "registrationDate": "2022-12-01",
+  "title": "前列腺癌中西医结合治疗真实世界研究",
+  "sampleSize": "200",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=175252",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "天津医科大学第二医院",
+  "registrationNo": "ChiCTR2500100719",
+  "studyType": "诊断试验",
+  "registrationDate": "2025-04-14",
+  "title": "探讨区域饱和穿刺活检和靶向穿刺活检在前列腺特异性抗原>=20ng/mL可疑前列腺癌患者中的应用",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=264742",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "诊断试验新技术临床试验",
+  "primarySponsor": "四川大学华西医院",
+  "registrationNo": "ChiCTR2200066582",
+  "studyType": "诊断试验",
+  "registrationDate": "2022-12-09",
+  "title": "68Ga-PSMA PET 前列腺癌显像",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=183792",
+  "status": "正在进行"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "四川大学华西医院",
+  "registrationNo": "ChiCTR2500108852",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-09-08",
+  "title": "PSMA PET引导下的前列腺癌精准放疗",
+  "sampleSize": "140",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=278480",
+  "status": "正在进行"
+ },
+ {
+  "phase": "iii期临床试验",
+  "primarySponsor": "广州医科大学附属第一医院",
+  "registrationNo": "ChiCTR2500102395",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-05-14",
+  "title": "基于尿液蛋白质组学的前列腺癌早期筛查",
+  "sampleSize": "1500",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=272802",
+  "status": "正在进行"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "上海长海医院",
+  "registrationNo": "ChiCTR2400089922",
+  "studyType": "观察性研究",
+  "registrationDate": "2024-09-19",
+  "title": "前列腺癌转移嗜性分子标志物研究",
+  "sampleSize": "800",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=227635",
+  "status": "正在进行"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "川北医学院附属医院",
+  "registrationNo": "ChiCTR2400084633",
+  "studyType": "诊断试验",
+  "registrationDate": "2024-05-22",
+  "title": "前列腺癌诊断的新型微生物标志物研究",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=231271",
+  "status": "正在进行"
+ },
+ {
+  "phase": "回顾性研究",
+  "primarySponsor": "重庆医科大学第一附属医院泌尿外科",
+  "registrationNo": "ChiCTR2400083478",
+  "studyType": "观察性研究",
+  "registrationDate": "2024-04-26",
+  "title": "前列腺癌去势抵抗的分子机制研究",
+  "sampleSize": "20",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=228083",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "诊断试验新技术临床试验",
+  "primarySponsor": "中山大学孙逸仙纪念医院",
+  "registrationNo": "ChiCTR2400083427",
+  "studyType": "诊断试验",
+  "registrationDate": "2024-04-24",
+  "title": "基于血清 miRNAs 的前列腺癌精准诊断研究",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=228460",
+  "status": "正在进行"
+ },
+ {
+  "phase": "上市后药物",
+  "primarySponsor": "青海大学附属医院",
+  "registrationNo": "ChiCTR2500102249",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-05-12",
+  "title": "瑞维鲁胺治疗前列腺癌的多中心真实世界研究",
+  "sampleSize": "500",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=266887",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "i期临床试验",
+  "primarySponsor": "上海长海医院",
+  "registrationNo": "ChiCTR2200060022",
+  "studyType": "病因学/相关因素研究",
+  "registrationDate": "2022-05-15",
+  "title": "前列腺癌患者睾酮水平与预后关系研究",
+  "sampleSize": "1000",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=142487",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "苏州大学附属第一医院",
+  "registrationNo": "ChiCTR2500111134",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-10-27",
+  "title": "在无法接受 MRI 检查的疑似前列腺癌男性中评估PSMA PET/CT对临床有意义前列腺癌检出的诊断价值：一项前瞻性队列研究",
+  "sampleSize": "356",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=291726",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "探索性研究/预试验",
+  "primarySponsor": "中国人民解放军空军军医大学西京医院",
+  "registrationNo": "ChiCTR2400093709",
+  "studyType": "干预性研究",
+  "registrationDate": "2024-12-10",
+  "title": "在初诊未穿刺疑似前列腺癌患者中行有无PSMA PET/CT靶向穿刺的前列腺穿刺活检诊断前列腺癌的头对头、前瞻性、多中心、随机对照研究",
+  "sampleSize": "700",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=246858",
+  "status": "正在进行"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "复旦大学附属肿瘤医院",
+  "registrationNo": "ChiCTR2600132446",
+  "studyType": "观察性研究",
+  "registrationDate": "2026-09-14",
+  "title": "上海临床队列-前列腺癌专病示范性队列建设",
+  "sampleSize": "3500",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=291622",
+  "status": "正在进行"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "中国医学科学院北京协和医院",
+  "registrationNo": "ChiCTR2600131808",
+  "studyType": "诊断试验",
+  "registrationDate": "2026-09-07",
+  "title": "基于多模态数据建立前列腺癌预测的人工智能模型",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=286043",
+  "status": "结束"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "厦门大学附属翔安医院",
+  "registrationNo": "ChiCTR2600119771",
+  "studyType": "观察性研究",
+  "registrationDate": "2026-03-03",
+  "title": "前列腺癌患者衰弱现状及风险预测模型构建",
+  "sampleSize": "250",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=308033",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "回顾性研究",
+  "primarySponsor": "中山大学附属孙逸仙纪念医院",
+  "registrationNo": "ChiCTR2500108373",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-08-28",
+  "title": "TREM2阳性肿瘤相关巨噬细胞与前列腺癌患者预后分析",
+  "sampleSize": "200",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=280375",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "苏北人民医院",
+  "registrationNo": "ChiCTR2500104883",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-06-25",
+  "title": "诊治一体化模式在前列腺癌患者中的应用",
+  "sampleSize": "100",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=277884",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "南昌大学第一附属医院",
+  "registrationNo": "ChiCTR2500104573",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-06-19",
+  "title": "前列腺癌诊断、治疗及预后的回顾性分析",
+  "sampleSize": "1500",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=269211",
+  "status": "结束"
+ },
+ {
+  "phase": "回顾性研究",
+  "primarySponsor": "华中科技大学同济医学院同济医院",
+  "registrationNo": "ChiCTR2500100096",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-04-02",
+  "title": "前列腺癌患者多维度诊疗数据的挖掘与探索",
+  "sampleSize": "2000",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=266552",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "中山大学附属第五医院",
+  "registrationNo": "ChiCTR2500098881",
+  "studyType": "观察性研究",
+  "registrationDate": "2025-03-14",
+  "title": "前列腺癌人工智能诊断模型的构建及真实世界验证",
+  "sampleSize": "1200",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=262422",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "i期临床试验",
+  "primarySponsor": "北京大学第一医院",
+  "registrationNo": "ChiCTR2400091741",
+  "studyType": "干预性研究",
+  "registrationDate": "2024-11-01",
+  "title": "首创性前列腺癌放疗直肠隔离防护新模式探索",
+  "sampleSize": "90",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=242518",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "ii期临床试验",
+  "primarySponsor": "四川省肿瘤医院",
+  "registrationNo": "ChiCTR2400088468",
+  "studyType": "干预性研究",
+  "registrationDate": "2024-08-20",
+  "title": "磁共振引导立体定向放射治疗前列腺癌的前瞻性临床研究",
+  "sampleSize": "26",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=239297",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "四川大学华西医院",
+  "registrationNo": "ChiCTR2400085720",
+  "studyType": "观察性研究",
+  "registrationDate": "2024-06-17",
+  "title": "多组学揭示前列腺癌发生发展机制机制",
+  "sampleSize": "50",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=232473",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "诊断试验新技术临床试验",
+  "primarySponsor": "川北医学院附属医院超声科",
+  "registrationNo": "ChiCTR2400082813",
+  "studyType": "诊断试验",
+  "registrationDate": "2024-04-09",
+  "title": "前列腺癌PI-RADS评分的超声评价方法的建立及多参数磁共振成像PI-RADS评分诊断效能的对比研究",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=199020",
+  "status": "正在进行"
+ },
+ {
+  "phase": "上市后药物",
+  "primarySponsor": "四川省人民医院",
+  "registrationNo": "ChiCTR2200060388",
+  "studyType": "干预性研究",
+  "registrationDate": "2022-05-30",
+  "title": "泼尼松联合阿帕他胺治疗前列腺癌的安全性和有效性",
+  "sampleSize": "100",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=170192",
+  "status": "正在进行"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "北京医院",
+  "registrationNo": "ChiCTR2500115590",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-12-29",
+  "title": "基于渥太华决策支持框架的前列腺癌筛查决策辅助工具的构建与实践研究",
+  "sampleSize": "126",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=301483",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "成都市中西医结合医院",
+  "registrationNo": "ChiCTR2600126844",
+  "studyType": "观察性研究",
+  "registrationDate": "2026-06-17",
+  "title": "GPR107调控前列腺癌转移机制的临床病理学验证研究",
+  "sampleSize": "10",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=327468",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "浙江省肿瘤医院",
+  "registrationNo": "ChiCTR2600124746",
+  "studyType": "诊断试验",
+  "registrationDate": "2026-05-17",
+  "title": "基于病理学特征的前列腺癌PSMA PET成像因素分析研究",
+  "sampleSize": "",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=308092",
+  "status": "正在进行"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "浙江大学医学院附属第一医院",
+  "registrationNo": "ChiCTR2600120438",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-03-13",
+  "title": "前列腺癌患者健康信息需求方案的构建及应用研究",
+  "sampleSize": "60",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=299464",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "安徽医科大学第一附属医院",
+  "registrationNo": "ChiCTR2600119851",
+  "studyType": "观察性研究",
+  "registrationDate": "2026-03-04",
+  "title": "基于人工智能辅助前列腺癌诊断、治疗、预后的临床研究",
+  "sampleSize": "42400",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=283903",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Use of the online \"Talk to Nathan about Prostate Cancer\" decision aid",
+    "description": "This decision aid is publicly available at this website in both English or Spanish:\r\nhttps://www.cdc.gov/prostate-cancer/talk-to-nathan/index.html",
+    "arm_group_label": "Talk to Nathan"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Use of a standard prostate cancer screening decision aid",
+    "description": "The standard decision aid is available here and will be used in either English or\r\nSpanish: https://massclearinghouse.ehs.state.ma.us/PROG-CANC/CA1382kit.html",
+    "arm_group_label": "Standard decision aid"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Use of standard prostate cancer education materials",
+    "description": "The standard education materials are available from the National Cancer Institute (NCI)\r\nwebsite in English or Spanish:\r\nhttps://www.cancer.gov/types/prostate/patient/prostate-screening-pdq",
+    "arm_group_label": "Standard education materials"
+   }
+  ],
+  "registrationNo": "nct06610474",
+  "studyType": "Interventional",
+  "registrationDate": "2024-09-20",
+  "title": "Evaluation of an Online Prostate Cancer Screening Decision Aid",
+  "sampleSize": "88",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06610474",
+  "status": "completed"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "the clinical use of artificial intelligence in the diagnosis of prostate cancer",
+    "description": "Each study site will enroll consecutive eligible patients and randomize them to either\r\n(a) a group with human-based interpretation or (b) a group with human-artificial\r\nintelligence interactive interpretation, both of which are utilized as standards of care.",
+    "arm_group_label": "The First Affiliated Hospital of Nanjing Medical University"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "the clinical use of artificial intelligence in the diagnosis of prostate cancer",
+    "description": "Each study site will enroll consecutive eligible patients and randomize them to either\r\n(a) a group with human-based interpretation or (b) a group with human-artificial\r\nintelligence interactive interpretation, both of which are utilized as standards of care.",
+    "arm_group_label": "The First Affiliated Hospital of Soochow University"
+   }
+  ],
+  "registrationNo": "nct05513638",
+  "studyType": "Observational",
+  "registrationDate": "2022-08-22",
+  "title": "Artificial Intelligence-Based Computer-Aided Diagnosis of Prostate Cancer",
+  "sampleSize": "2000",
+  "conditions": [
+   "the Application of Artificial Intelligence in the Diagnosis of Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05513638",
+  "status": "unknown status"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Prostate Cancer Patients",
+    "description": "see arm/group description",
+    "arm_group_label": "Prostate Cancer Patients"
+   }
+  ],
+  "registrationNo": "nct06071195",
+  "studyType": "Observational",
+  "registrationDate": "2023-10-03",
+  "title": "All-in-One Prostate Cancer Staging with MRI",
+  "sampleSize": "400",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06071195",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 1/phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Biological",
+    "intervention_name": "Immunomodulatory DC vaccines to target prostate cancer",
+    "description": "1 to 2 injections, with an interval of one month, of 1~2x10^7 DC vaccine administered\r\nsubcutaneously",
+    "arm_group_label": "Experimental: Immunomodulatory DC vaccines to target prostate cancer"
+   }
+  ],
+  "registrationNo": "nct07068555",
+  "studyType": "Interventional",
+  "registrationDate": "2025-07-06",
+  "title": "Prostate Cancer Vaccines",
+  "sampleSize": "30",
+  "conditions": [
+   "Prostate Cancer Indications"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07068555",
+  "status": "terminated"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "prostate cancer diagnosis",
+    "description": "prostate cancer diagnosis",
+    "arm_group_label": "Sample for Circulating Tumoral Cells"
+   }
+  ],
+  "registrationNo": "nct05947188",
+  "studyType": "Interventional",
+  "registrationDate": "2023-06-27",
+  "title": "Circulating Tumor Cells and mpMRI for Non-invasive Diagnosis of Prostate Cancer(CMNDPC)",
+  "sampleSize": "808",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05947188",
+  "status": "unknown status"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Focal Therapy for Prostate Cancer",
+    "description": "Focal ablation for prostate cancer using one of the following modalities: cryotherapy,\r\nhigh-intensity focused ultrasound (HIFU), focal laser therapy (FLA), or irreversible\r\nelectroporation (IRE), targeted microwave ablation (TMA). The specific modality is\r\nselected based on clinical indication. Data on pre-operative, intra-operative, and\r\npost-operative parameters are collected prospectively in a registry. Primary outcome is\r\nsurgical outcomes (complications and effectiveness). Secondary outcomes include\r\nidentification of risk factors for treatment-related complications, provision of a\r\nreadily available dataset for subsequent research, and identification of the best\r\ntreatment allocation.",
+    "arm_group_label": "Prostate Cancer Focal Therapy Registry",
+    "other_name": "Cryotherapy\nHigh-Intensity Focused Ultrasound\nHIFU\nFocal Laser Therapy\nFLA\nIrreversible Electroporation\nIRE"
+   }
+  ],
+  "registrationNo": "nct07792590",
+  "studyType": "Observational",
+  "registrationDate": "2026-08-21",
+  "title": "Registry for Prostate Cancer Focal Therapy",
+  "sampleSize": "200",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07792590",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Prostate cancer screening decision",
+    "description": "The subjects would receive serum PSA test.",
+    "arm_group_label": "The experimental arm receiving diagnosis from serum RNA combination"
+   }
+  ],
+  "registrationNo": "nct06604130",
+  "studyType": "Interventional",
+  "registrationDate": "2024-09-13",
+  "title": "Plasma Exosome RNA to Diagnose Prostate Cancer",
+  "sampleSize": "1600",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06604130",
+  "status": "enrolling by invitation"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Evaluation of prostate cancer margins",
+    "description": "Evaluation of prostate cancer margins"
+   }
+  ],
+  "registrationNo": "nct05317143",
+  "studyType": "Observational",
+  "registrationDate": "2022-02-02",
+  "title": "Evaluation of Prostate Cancer Margins",
+  "sampleSize": "100",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05317143",
+  "status": "completed"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Diagnostic test for prostate cancer",
+    "description": "All recruited patients will undergo investigations including urine for spermine, blood\r\nfor miRNA, TRUS, and MRI prostate. Patients with high suspicion of Clinically significant\r\nprostate cancer in any one step (urine, blood, ultrasound, OR MRI) will be offered an\r\nimage-guided prostate biopsy."
+   }
+  ],
+  "registrationNo": "nct05443412",
+  "studyType": "Observational",
+  "registrationDate": "2022-06-22",
+  "title": "Artificial Intelligence (AI)-Assisted Risk-based Prostate Cancer Detection",
+  "sampleSize": "510",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05443412",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Prostate Cancer Screening",
+    "description": "The focus group will take about 2 hours to complete and will be led by the study\r\nInvestigator and a research coordinator. A member of the research team will also take\r\nnotes during the focus group, and the discussion will also be audio recorded and\r\ntranscribed (written down word for word).\r\n\r\nAdditionally, participant demographic information will be collected (such as your age).",
+    "arm_group_label": "Prostate Cancer Foundation Screening"
+   }
+  ],
+  "registrationNo": "nct06838325",
+  "studyType": "Interventional",
+  "registrationDate": "2025-02-06",
+  "title": "The Effect of the Prostate Cancer Foundation Screening Guidelines for Black Men on Intention to Screen in Faith-based Communities",
+  "sampleSize": "24",
+  "conditions": [
+   "Prostate Cancer Screening"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06838325",
+  "status": "completed"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "HIFU treatment of prostate cancer",
+    "description": "HIFU treatment using Focal One (EDAP TMS) combined with the acquisition of additional\r\nultrasound images before, between, and after HIFU shots will be performed.",
+    "arm_group_label": "Patients with localized prostate cancer"
+   }
+  ],
+  "registrationNo": "nct05714774",
+  "studyType": "Interventional",
+  "registrationDate": "2023-01-27",
+  "title": "Evaluation of Different Methods of Ultrasound Image Analysis for Real-time Monitoring of HIFU Prostate Cancer Treatment",
+  "sampleSize": "40",
+  "conditions": [
+   "Prostatic Neoplasms"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05714774",
+  "status": "recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Hypofractionated radiotherapy for low- and intermediate-risk prostate cancer patients",
+    "description": "Hypofractionated radiotherapy for low- and intermediate-risk prostate cancer will be\r\ntreated with 20x3 Gray (Gy), 5 days/week",
+    "arm_group_label": "Low-intermediate risk"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Hypofractionated radiotherapy for high-risk prostate cancer patients",
+    "description": "Hypofractionated radiotherapy for high-risk prostate cancer will be treated with 20x3.1\r\nGy, 5 days/week",
+    "arm_group_label": "High-risk"
+   }
+  ],
+  "registrationNo": "nct06950307",
+  "studyType": "Observational",
+  "registrationDate": "2025-04-15",
+  "title": "Hypofractionation for Prostate Cancer in Africa: A Feasibility Study",
+  "sampleSize": "182",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06950307",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Focal Therapy for Prostate Cancer",
+    "description": "Ablation of <75% of the prostate gland for limited volume prostate cancer",
+    "arm_group_label": "Focal Therapy for Prostate Cancer",
+    "other_name": "Cryotherapy\nHigh Intensity Focused Ultrasound (HIFU)\nIrreversible Electroporation (IRE)\nNanoknife\nHIFU\nCryoablation\nLaser\nMicrowave ablation"
+   }
+  ],
+  "registrationNo": "nct06491056",
+  "studyType": "Observational [Patient Registry]",
+  "registrationDate": "2023-07-03",
+  "title": "Prospective Asian Multicenter Prostate Cancer Focal Therapy Study (ProAMFocal)",
+  "sampleSize": "500",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06491056",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Targeted Prostate Cancer Screening",
+    "description": "Participants undergo targeted prostate cancer screening according to the IMPACT study\r\nprotocol (e.g., PSA testing and further diagnostic assessment if indicated).",
+    "arm_group_label": "BRCA1/BRCA2 Mutation Carriers"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Telephone Follow-Up Interview",
+    "description": "Telephone interview to assess whether participants developed prostate cancer in 2025 and\r\nto collect updated personal and family medical history.",
+    "arm_group_label": "Control Group (Non-Carriers)"
+   }
+  ],
+  "registrationNo": "nct07416812",
+  "studyType": "Interventional",
+  "registrationDate": "2026-02-06",
+  "title": "Targeted Prostate Cancer Screening in Men With BRCA1/2 Mutations",
+  "sampleSize": "25",
+  "conditions": [
+   "Prostate Cancer",
+   "Hereditary Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07416812",
+  "status": "completed"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Prostate Cancer Genius App",
+    "description": "Participants assigned to use the Prostate Cancer Genius App will receive a combination of\r\n(a) scheduled and (b) on-demand content prostate cancer for one month. Scheduled content\r\nwill be delivered on specific days each week using app notifications. Participants will\r\nalso receive tailored navigation for ordering a home-based PSA kit, including receiving\r\nfollow-up information from trained medical professionals about their test results.",
+    "arm_group_label": "Prostate Cancer Genius app"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "US Prevention Taskforce App",
+    "description": "Participants assigned to use the US Prevention Task Force app will download the app from\r\nGoogle Play and will be instructed to use the app for one-month to to become more\r\ninformed about prostate cancer. They will also be instructed to download a companion app\r\nfrom the Google Play store. This companion app will be used to deliver weekly assessments\r\nand order a home-based PSA test kit if the participant chooses to so. Participants\r\nassigned to the Prevention Taskforce app will receive a brochure providing details about\r\nthe purpose of the home-based PSA test.",
+    "arm_group_label": "Prevention Taskforce app"
+   }
+  ],
+  "registrationNo": "nct05331638",
+  "studyType": "Interventional",
+  "registrationDate": "2022-03-25",
+  "title": "Prostate Cancer Genius App Education and Home-based PSA Screening for African American Men",
+  "sampleSize": "80",
+  "conditions": [
+   "Prostate Cancer",
+   "Health Behavior"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05331638",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Prostate Cancer Genius App",
+    "description": "Participants assigned to use the Prostate Cancer Genius App will receive a combination of\r\n(a) scheduled and (b) on-demand content prostate cancer for one month. Scheduled content\r\nwill be delivered on specific days each week using app notifications. Participants will\r\nalso receive tailored navigation for ordering a home-based PSA kit, including receiving\r\nfollow-up information from trained medical professionals about their test results.",
+    "arm_group_label": "Genius app"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "US Prevention Taskforce App",
+    "description": "Participants assigned to use the US Prevention Task Force app will download the app from\r\nGoogle Play and will be instructed to use the app for one-month to to become more\r\ninformed about prostate cancer. They will also be instructed to download a companion app\r\nfrom the Google Play store. This companion app will be used to deliver weekly assessments\r\nand order a home-based PSA test kit if the participant chooses to so. Participants\r\nassigned to the Prevention Taskforce app will receive a brochure providing details about\r\nthe purpose of the home-based PSA test.",
+    "arm_group_label": "Prevention Taskforce app"
+   }
+  ],
+  "registrationNo": "nct07055165",
+  "studyType": "Interventional",
+  "registrationDate": "2025-06-13",
+  "title": "Connect2Care: Prostate Cancer Education and Screenings for African American Men",
+  "sampleSize": "466",
+  "conditions": [
+   "Prostate Cancer",
+   "Health Behavior"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07055165",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Focal Therapy for Prostate Cancer",
+    "description": "Focal ablation performed under general or spinal anaesthesia with the patient in the\r\nlithotomy position. The ¹⁸F-PSMA-1007 PET-CT DICOM dataset is imported into the Koelis\r\nTrinity® platform and fused with real-time transrectal ultrasound using organ-based\r\ntracking (OBT). The urologist selects one of the following modalities based on tumour\r\nlocation and anatomical constraints: (1) targeted microwave ablation (TMA) using the\r\nTATO3® needle; (2) high-intensity focused ultrasound (HIFU) using the Sonablate® system;\r\nor (3) irreversible electroporation (IRE) using the NanoKnife® or PoriNova® systems.\r\nTreatment is delivered transperineally with a 5-10 mm margin around the PET-avid\r\nMRI-invisible lesion and any concurrent MRI-visible lesions, maintaining a ≥5 mm safety\r\ndistance from the sphincter, rectum, and neurovascular bundles. Procedural parameters\r\n(modality, applicator numbers, treatment times, estimated ablation volumes) are recorded.",
+    "arm_group_label": "PET-Directed Focal Therapy",
+    "other_name": "Targeted Microwave Ablation\nHigh-Intensity Focused Ultrasound\nIrreversible Electroporation\nTMA\nHIFU\nIRE\nPET/ultrasound fusion-guided ablation"
+   }
+  ],
+  "registrationNo": "nct07788625",
+  "studyType": "Interventional",
+  "registrationDate": "2026-08-20",
+  "title": "¹⁸F-PSMA-1007 PET-CT-Directed Focal Therapy for MRI-Invisible Prostate Cancer",
+  "sampleSize": "60",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07788625",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "web-based tool (MAP- Management of Active surveillance in Prostate Cancer)",
+    "description": "A web-based tool with modules on active surveillance education, team based active\r\nsurveillance care delivery and the role of the PCP, and self-management for cancer\r\nanxiety and worry. {may need more detail}",
+    "arm_group_label": "Intervention website"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "MUSIC website",
+    "description": "Standard of care educational materials {add more detail}",
+    "arm_group_label": "Control MUSIC website"
+   }
+  ],
+  "registrationNo": "nct05764005",
+  "studyType": "Interventional",
+  "registrationDate": "2023-02-28",
+  "title": "Optimizing Active Surveillance in Low-Risk Prostate Cancer: a Pilot Study",
+  "sampleSize": "39",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05764005",
+  "status": "completed"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "proState Cancer awareness education to pRomote Early screENing uptake",
+    "description": "The SCREEN intervention is designed to raise awareness of prostate cancer, its symptoms,\r\nimplications for late screening, the benefits of early screening, avenues for screening\r\nuptake, and also addressing anxiety related to screening uptake. The SCREEN intervention\r\nis low-intensity and lasts approximately two hours.",
+    "arm_group_label": "proState Cancer awareness education to pRomote Early screENing uptake (SCREEN)"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Control group",
+    "description": "Existing information provided by health care provider, including media around prostate\r\ncancer.",
+    "arm_group_label": "Control group"
+   }
+  ],
+  "registrationNo": "nct07800390",
+  "studyType": "Interventional",
+  "registrationDate": "2026-08-29",
+  "title": "proState Cancer Health Education to pRomote Early sreENing Uptake (SCREEN): A Pilot Randomised Control Trial",
+  "sampleSize": "74",
+  "conditions": [
+   "Anxiety",
+   "Prostate Cancer",
+   "Health Education",
+   "Screening and Brief Interventions",
+   "Screening",
+   "Wellbeing"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07800390",
+  "status": "not yet recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "e-Health intervention to promote mental and sexual health of prostate cancer survivors",
+    "description": "An online psychological intervention (e-Health app technology) specifically tailored to\r\nmeet the needs of Portuguese men with prostate cancer was developed to promote\r\nparticipants' mental and sexual health. The intervention protocol was designed under the\r\nprinciples of Cognitive Behavior Therapy (CBT), featuring psychological and sexual health\r\npromotion strategies. The intervention program consists of 5 modules covering components\r\nof psychoeducation, sexual rehabilitation, mindfulness, cognitive restructuring and\r\nrelapse prevention. The modules will be delivered online (using text, videos, and\r\ngraphics) along with therapeutic guidance and support provided by a certified Clinical\r\nPsychologist, over a 6-week period.",
+    "arm_group_label": "testing the digital intervention"
+   }
+  ],
+  "registrationNo": "nct05946161",
+  "studyType": "Interventional",
+  "registrationDate": "2023-06-23",
+  "title": "Testing an e-Health Intervention for Prostate Cancer Survivors' Mental and Sexual Health",
+  "sampleSize": "30",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05946161",
+  "status": "unknown status"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "European Study of screening for prostate cancer risk calculator",
+    "description": "The ERSPC RCs are the currently best known and most utilised multivariable PCa risk\r\nstratification tools. All participating men undergo risk stratification by ERSPC RCs to\r\ndetermine need for MRI and for biopsy.",
+    "arm_group_label": "Upfront MRI and Multivariable risk assessment in all men",
+    "other_name": "https://www.prostatecancer-riskcalculator.com/\nRotterdam prostate cancer risk calculator"
+   }
+  ],
+  "registrationNo": "nct07422597",
+  "studyType": "Interventional",
+  "registrationDate": "2025-12-30",
+  "title": "Prostate Risk Or Radiology Assessment Non-inferiority Design, Upfront MRI or Risk Calculator in Men With Suspected Prostate Cancer",
+  "sampleSize": "1016",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07422597",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Expanded Prostate Cancer Index Composite and Decision Regret Scale",
+    "description": "This comprehensive instrument measures urinary, sexual, and bowel symptoms in men treated\r\nfor prostate cancer. It can provide a detailed view of the patient's quality of life\r\npost-treatment.",
+    "arm_group_label": "Prostate cancer treatment outcomes"
+   }
+  ],
+  "registrationNo": "nct06435871",
+  "studyType": "Interventional",
+  "registrationDate": "2024-05-24",
+  "title": "Developing Inclusive Support and Intervention for Spanish-speaking Latiné Prostate Cancer Survivors",
+  "sampleSize": "55",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06435871",
+  "status": "completed"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Artificial intelligence models for segmentation and characterization of prostate cancer",
+    "description": "rtificial intelligence algorithms for the automatic segmentation of prostate cancer\r\nlesions on medical images."
+   }
+  ],
+  "registrationNo": "nct06168864",
+  "studyType": "Observational",
+  "registrationDate": "2023-12-05",
+  "title": "Development of Artificial Intelligence Models for Segmentation and Characterization of Prostate Cancer: a Single-center Retrospective Observational Study.",
+  "sampleSize": "350",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06168864",
+  "status": "completed"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Collect HER2 expression in prostate cancer patients",
+    "description": "HER2 testing and disease information collection for patients diagnosed with prostate\r\ncancer and able to obtain tumor tissue in our hospital from January 2018 to July 2023",
+    "arm_group_label": "experimental group"
+   }
+  ],
+  "registrationNo": "nct06146114",
+  "studyType": "Observational",
+  "registrationDate": "2023-11-17",
+  "title": "Single Center Registration Study on HER2 Expression and Clinical Pathological Characteristics in Prostate Cancer",
+  "sampleSize": "100",
+  "conditions": [
+   "HER2 Expression and Clinical Pathological Characteristics in Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06146114",
+  "status": "unknown status"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "PET/CT with choline in the restaging phase of prostate cancer.",
+    "description": "PET/CT with choline in the restaging phase of prostate cancer in patients suffering from\r\nprostate cancer with biochemical recovery of the disease during hormonal therapy."
+   }
+  ],
+  "registrationNo": "nct06168890",
+  "studyType": "Observational",
+  "registrationDate": "2023-12-05",
+  "title": "Predictive Role of [11C] Choline PET/CT on Survival in Prostate Cancer Patients With Biochemical Failure.",
+  "sampleSize": "195",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06168890",
+  "status": "completed"
+ },
+ {
+  "phase": "phase 3",
+  "interventions": [
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "[18F]PSMA-PET",
+    "description": "Pre-surgical imaging using [18F]PSMA-PET at Umea University Hospital, 3.5 MBq/kg, i.v.\r\ninjection.",
+    "arm_group_label": "Pre-surgical imaging of high-risk prostate cancer using [18F]PSMA-PET/mpMRI or mpMRI"
+   },
+   {
+    "intervention_type": "Device",
+    "intervention_name": "MRI sequences optimized for prostate cancer examinations",
+    "description": "T2-WI, T1-WI, DCE and DWI at Umea University Hospital and at Skåne University Hospital",
+    "arm_group_label": "Pre-surgical imaging of high-risk prostate cancer using [18F]PSMA-PET/mpMRI or mpMRI"
+   }
+  ],
+  "registrationNo": "nct06565247",
+  "studyType": "Interventional",
+  "registrationDate": "2024-08-19",
+  "title": "Evaluation of PSMA-PET and mpMRI in High-risk Prostate Cancer - Using Histopathologic Validation",
+  "sampleSize": "60",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06565247",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 2/phase 3",
+  "interventions": [
+   {
+    "intervention_type": "Combination Product",
+    "intervention_name": "neoadjuvant apatamide plus ADT + radical resection of prostate cancer + extended lymph node dissection + radiotherapy of metastases",
+    "description": "neoadjuvant apadamide plus ADT: apadamide 240 mg qd po + leuproprolirelin 3.75mg\r\nsubcutaneous injection once every month. After 4 months of neoadjuvant therapy, radical\r\nprostate cancer + extended lymph node dissection, lymph node dissection to the level of\r\nbilateral common iliac arteries, and radiotherapy for metastases was completed within 3\r\nmonths after surgery.Postoperative adjuvant ADT therapy, regular follow-up until progress\r\nto hormone-resistant prostate cancer (CRPC) and then change treatment regimen.",
+    "arm_group_label": "Intervention group A"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Standard ADT treatment",
+    "description": "leuproprolirelin 3.75mg subcutaneous injection once every month, regular follow-up until\r\nprogress to hormone-resistant prostate cancer (CRPC) and then change treatment regimen.",
+    "arm_group_label": "Control group B"
+   }
+  ],
+  "registrationNo": "nct06972511",
+  "studyType": "Interventional",
+  "registrationDate": "2023-04-26",
+  "title": "Maximal Tumor Eradication for Oligometastatic Prostate Cancer",
+  "sampleSize": "120",
+  "conditions": [
+   "Oligometastatic Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06972511",
+  "status": "recruiting"
+ },
+ {
+  "phase": "early phase 1",
+  "interventions": [
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Biopsy of Prostate",
+    "description": "Undergo MRI/PET prostate biopsy",
+    "arm_group_label": "Treatment (rhPSMA, PET-MRI, mpMRI)",
+    "other_name": "Prostate Biopsy\nProstatic Biopsy"
+   },
+   {
+    "intervention_type": "Genetic",
+    "intervention_name": "Decipher Prostate Cancer Test",
+    "description": "Undergo decipher",
+    "arm_group_label": "Treatment (rhPSMA, PET-MRI, mpMRI)",
+    "other_name": "Decipher\nDecipher Metastasis Test\nDecipher Test"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Flotufolastat F-18 Gallium",
+    "description": "Given IV",
+    "arm_group_label": "Treatment (rhPSMA, PET-MRI, mpMRI)",
+    "other_name": "(18F)-rhPSMA-7.3\n18F-rhPSMA-7.3\n18FrhPSMA-7.3\nF-18-rhPSMA-7.3\nFluorine F 18 radiohybrid PSMA-7.3\nFluorine F 18 rhPSMA-7.3\nFluorine-18 rhPSMA-7.3\nrhPSMA-7.3 (18F)"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Magnetic Resonance Imaging",
+    "description": "Undergo PET-MRI",
+    "arm_group_label": "Treatment (rhPSMA, PET-MRI, mpMRI)",
+    "other_name": "Magnetic Resonance\nMagnetic Resonance Imaging Scan\nMedical Imaging, Magnetic Resonance / Nuclear Magnetic Resonance\nMR\nMR Imaging\nMRI\nMRI Scan\nNMR Imaging\nNMRI\nNuclear Magnetic Resonance Imaging"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Multiparametric Magnetic Resonance Imaging",
+    "description": "Undergo mpMRI",
+    "arm_group_label": "Treatment (rhPSMA, PET-MRI, mpMRI)",
+    "other_name": "MP-MRI\nmpMRI\nMulti-parametric MRI\nMultiparametric MRI"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Positron Emission Tomography",
+    "description": "Undergo PET-MRI",
+    "arm_group_label": "Treatment (rhPSMA, PET-MRI, mpMRI)",
+    "other_name": "Medical Imaging, Positron Emission Tomography\nPET\nPET Scan\nPositron Emission Tomography Scan\nPositron-Emission Tomography\nproton magnetic resonance spectroscopic imaging\nPT"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Radical Prostatectomy",
+    "description": "Undergo radical prostatectomy",
+    "arm_group_label": "Treatment (rhPSMA, PET-MRI, mpMRI)",
+    "other_name": "Prostatovesiculectomy"
+   }
+  ],
+  "registrationNo": "nct05852041",
+  "studyType": "Interventional",
+  "registrationDate": "2023-05-01",
+  "title": "rhPSMA-73 PET-MRI Imaging for the Detection of Prostate Cancer Among Men Who Are Otherwise Candidates for Active Surveillance",
+  "sampleSize": "40",
+  "conditions": [
+   "Prostate Adenocarcinoma",
+   "Stage I Prostate Cancer AJCC v8",
+   "Stage IIA Prostate Cancer AJCC v8",
+   "Stage IIB Prostate Cancer AJCC v8"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05852041",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "The intervention is a two-hour workshop that includes multiple components to encourage Black men to request prostate cancer diagnosis tests.",
+    "description": "The intervention was co-designed in partnership with 13 Black men to address barriers and\r\nfacilitators to early diagnosis of prostate cancer among Black men. The workshop includes\r\nmultiple components, including peer-led discussions on barriers to early diagnosis,\r\nhealth education delivered by a Black GP, activities aimed at supporting effective\r\ncommunication with GPs and reception staff, and video testimonials from prostate cancer\r\nsurvivors, women, and religious leaders.",
+    "arm_group_label": "Intervention"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Waitlist",
+    "description": "Participants in the control group will be placed on a waitlist to receive the\r\nintervention after six months",
+    "arm_group_label": "Control"
+   }
+  ],
+  "registrationNo": "nct07620717",
+  "studyType": "Interventional",
+  "registrationDate": "2026-05-26",
+  "title": "Early Diagnosis of PROstate CANcer for Black Men",
+  "sampleSize": "300",
+  "conditions": [
+   "Prostate Cancer (Diagnosis)"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07620717",
+  "status": "not yet recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Targeted Microwave Ablation (TMA) for localized prostate cancer using organ based tracking (OBT) navigation",
+    "description": "Targeted microwave ablation (TMA) is a novel treatment developed for focal treatment of\r\nprostate cancer, and it is applied with precise navigation guidance under the organ-based\r\ntracking (OBT) mechanism.",
+    "arm_group_label": "Targeted Microwave Ablation (TMA)"
+   }
+  ],
+  "registrationNo": "nct06262633",
+  "studyType": "Interventional",
+  "registrationDate": "2024-01-21",
+  "title": "A Multi-centre Trial on Targeted Microwave Ablation (TMA) for Localized Prostate Cancer",
+  "sampleSize": "110",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06262633",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Dose increase after injection of biodegradable material A safety study of high-risk prostate cancer patients",
+    "description": "this researcher performed biodegradable material injection during radical radiotherapy in\r\ncombination with hormone therapy in high - risk prostate cancer patients. after\r\nsubdivision radical received radiation therapy We plan to conduct a phase II clinical\r\nstudy to evaluate the safety of prostate cancer patients.",
+    "arm_group_label": "Prostate cancer patient, candidate of definitive radiation treatment"
+   }
+  ],
+  "registrationNo": "nct06461793",
+  "studyType": "Interventional",
+  "registrationDate": "2024-06-11",
+  "title": "Safety of Dose Escalation in Definitive Hypofractionated Radiation Therapy and Hormone Therapy With SpaceOAR TM for Patients With High - Risk Localized Prostate Cancer (DESAR-H)",
+  "sampleSize": "33",
+  "conditions": [
+   "High Risk Prostate Carcinoma"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06461793",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Low-field MR-informed adaptive marker-less SBRT for definitive treatment of localized prostate cancer in patients with bilateral hip prostheses",
+    "description": "Low-field MR-informed adaptive marker-less SBRT",
+    "arm_group_label": "Single group study"
+   }
+  ],
+  "registrationNo": "nct07042256",
+  "studyType": "Interventional",
+  "registrationDate": "2025-06-10",
+  "title": "Feasibility of MR-Informed Adaptive Marker-less SBRT in Patients With Bilateral Hip Prostheses Undergoing SBRT for Localized Prostate Cancer",
+  "sampleSize": "13",
+  "conditions": [
+   "Localized Prostate Adenocarcinoma"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07042256",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "TRANBERG® Transperineal Fusion Laser--Induced Thermal Therapy of Prostate Cancer (TPF-LITT)",
+    "description": "A perineal local anesthesia block is performed with patient on lithotomy. The ultrasound\r\nprobe is advanced, secured to digital stepper. The live ultrasound image feed is visible\r\non the FOCALYX® Fusion device. Image co-registration (MR/US) will be performed. The\r\nFOCALYX® Fusion device shows outline of the prostate on the MRI and the target area(s) in\r\nreal-time. The urologist advances laser fiber introducer, temperature probes to indicated\r\ncoordinates. Target treatment - applying TRANBERG® laser energy over the treatment area\r\nand controlling delivery with a pedal. Treatment is monitored using FOCALYX® Fusion\r\ndevice in real-time. One laser fiber will be used and a single or multiple applications\r\nmay be required. The fiber will be relocated to other targets if present. Patient will be\r\ndismissed to the MRI center where a multiparametric MRI will be conducted. After this\r\nstudy is completed, the patient will be discharged home with instructions and contact\r\ninformation.",
+    "arm_group_label": "TPF-LITT ARM",
+    "other_name": "Fusion Imaging Laser induced thermal therapy for prostate partial gland ablation."
+   }
+  ],
+  "registrationNo": "nct05698576",
+  "studyType": "Interventional",
+  "registrationDate": "2022-01-19",
+  "title": "TRANBERG® Transperineal MR/US Fusion Laser--Induced Thermal Therapy for Men With Prostate Cancer",
+  "sampleSize": "20",
+  "conditions": [
+   "Prostate Cancer",
+   "Adverse Effects Surgery",
+   "MRI",
+   "Ultrasound",
+   "Sexual Function Disturbances",
+   "Urinary Incontinence",
+   "Urinary Function Disorders",
+   "Prostate Biopsy",
+   "Ablation"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05698576",
+  "status": "recruiting"
+ },
+ {
+  "phase": "early phase 1",
+  "interventions": [
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "⁶⁸Ga-FC516",
+    "description": "Healthy subjects will receive ⁶⁸Ga-FC516 injection followed by PET/CT scans at multiple\r\ntimepoints post-administration.",
+    "arm_group_label": "⁶⁸Ga-FC516 PET/CT"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "⁶⁸Ga-FC516 and ⁶⁸Ga-labeled prostate cancer-targeting tracer",
+    "description": "Patients with prostate cancer will undergo both ⁶⁸Ga-FC516 and ⁶⁸Ga-labeled prostate\r\ncancer-targeting tracer PET/CT scans with a minimum interval of 24 hours and a maximum of\r\n14 days between the two.",
+    "arm_group_label": "⁶⁸Ga-FC516 and ⁶⁸Ga-labeled prostate cancer-targeting tracer PET/CT"
+   }
+  ],
+  "registrationNo": "nct07468708",
+  "studyType": "Interventional",
+  "registrationDate": "2026-03-09",
+  "title": "The Dosimetry, Safety and Diagnostic Efficacy of ⁶⁸Ga-FC516 in Healthy Subjects and Patients With Prostate Cancer",
+  "sampleSize": "10",
+  "conditions": [
+   "Healthy Adult",
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07468708",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Low- and medium-risk studies performed after biodegradable substance injection prostate cancer dose increase.",
+    "description": "this researcher used a biodegradable material injection technique. after subdivision\r\nradical received radiation therapy We plan to conduct a phase II clinical study to\r\nevaluate the safety of prostate cancer patients.",
+    "arm_group_label": "Prostate cancer patient, candidate of definitive radiation treatment"
+   }
+  ],
+  "registrationNo": "nct06461819",
+  "studyType": "Interventional",
+  "registrationDate": "2024-06-11",
+  "title": "Safety of Dose Escalation in Definitive Hypofractionated Radiation Therapy With SPACEOAR TM for Patients With Low-to-intermediate Risk Localized Prostate Cancer (DESAR-L)",
+  "sampleSize": "33",
+  "conditions": [
+   "Low-to-intermediate-risk Prostate Carcinoma"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06461819",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare changes in a non-inferiority analysis of the International Prostate Symptom Score (I-PSS)",
+    "description": "Assess early and late genito-urinary (GU) toxicities induced assessed via the\r\nInternational Prostate Symptom Score (I-PSS) in the experimental UHF group has compared\r\nin a non-inferiority analysis to those of patients who received a standard treatment\r\n(control group).",
+    "arm_group_label": "standard of care fractionation (SOC)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare changes in a non-inferiority analysis of the International Prostate Symptom Score (I-PSS)",
+    "description": "Assess early and late genito-urinary (GU) toxicities induced assessed via the\r\nInternational Prostate Symptom Score (I-PSS) in the experimental UHF group has compared\r\nin a non-inferiority analysis to those of patients who received a standard treatment\r\n(control group).",
+    "arm_group_label": "ultra hypo fractionation radiation therapy (UHF)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare changes in a non-inferiority analysis of the expanded prostate cancer index composite\" (EPIC-26):",
+    "description": "Assess early and late genito-urinary (GU) and gastro-intestinal (GI) toxicities induced\r\nand quality of life assessed via expanded prostate cancer index composite (EPIC-26) in\r\nthe experimental UHF group has compared in a non-inferiority analysis to those of\r\npatients who received a standard treatment (control group).",
+    "arm_group_label": "standard of care fractionation (SOC)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare changes in a non-inferiority analysis of the expanded prostate cancer index composite\" (EPIC-26):",
+    "description": "Assess early and late genito-urinary (GU) and gastro-intestinal (GI) toxicities induced\r\nand quality of life assessed via expanded prostate cancer index composite (EPIC-26) in\r\nthe experimental UHF group has compared in a non-inferiority analysis to those of\r\npatients who received a standard treatment (control group).",
+    "arm_group_label": "ultra hypo fractionation radiation therapy (UHF)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare changes in a non-inferiority analysis of the Sexual Health Inventory for Men (SHIM)",
+    "description": "Assess early and late sexual health in the experimental UHF group has compared in a\r\nnon-inferiority analysis to those of patients who received a standard treatment (control\r\ngroup).",
+    "arm_group_label": "standard of care fractionation (SOC)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare changes in a non-inferiority analysis of the Sexual Health Inventory for Men (SHIM)",
+    "description": "Assess early and late sexual health in the experimental UHF group has compared in a\r\nnon-inferiority analysis to those of patients who received a standard treatment (control\r\ngroup).",
+    "arm_group_label": "ultra hypo fractionation radiation therapy (UHF)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare changes in a non-inferiority analysis of the toxicities reported according to the Common Terminology Criteria for Adverse Events (CTCAE)",
+    "description": "Assess early and late toxicities reported according to the Common Terminology Criteria\r\nfor Adverse Events (CTCAE) in the experimental UHF group has compared in a\r\nnon-inferiority analysis to those of patients who received a standard treatment (control\r\ngroup).",
+    "arm_group_label": "standard of care fractionation (SOC)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare changes in a non-inferiority analysis of the toxicities reported according to the Common Terminology Criteria for Adverse Events (CTCAE)",
+    "description": "Assess early and late toxicities reported according to the Common Terminology Criteria\r\nfor Adverse Events (CTCAE) in the experimental UHF group has compared in a\r\nnon-inferiority analysis to those of patients who received a standard treatment (control\r\ngroup).",
+    "arm_group_label": "ultra hypo fractionation radiation therapy (UHF)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare the biochemical disease free survival (bDFS)",
+    "description": "Assess the 5 and 10 years biochemical disease-free survival (bDFS) in the UHF group and\r\ncompare them for non-inferiority to those of the control group.",
+    "arm_group_label": "standard of care fractionation (SOC)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare the biochemical disease free survival (bDFS)",
+    "description": "Assess the 5 and 10 years biochemical disease-free survival (bDFS) in the UHF group and\r\ncompare them for non-inferiority to those of the control group.",
+    "arm_group_label": "ultra hypo fractionation radiation therapy (UHF)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare the disease free survival (DFS)",
+    "description": "Assess the 5 and 10 years disease-free survival (DFS) in the UHF group and compare them\r\nfor non-inferiority to those of the control group.",
+    "arm_group_label": "standard of care fractionation (SOC)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare the disease free survival (DFS)",
+    "description": "Assess the 5 and 10 years disease-free survival (DFS) in the UHF group and compare them\r\nfor non-inferiority to those of the control group.",
+    "arm_group_label": "ultra hypo fractionation radiation therapy (UHF)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare the metastase free survival (MFS)",
+    "description": "Assess the 5 and 10 years metastasis-free survival (MFS) in the UHF group and compare\r\nthem for non-inferiority to those of the control group.",
+    "arm_group_label": "standard of care fractionation (SOC)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare the metastase free survival (MFS)",
+    "description": "Assess the 5 and 10 years metastasis-free survival (MFS) in the UHF group and compare\r\nthem for non-inferiority to those of the control group.",
+    "arm_group_label": "ultra hypo fractionation radiation therapy (UHF)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare the overall survival (OS)",
+    "description": "Assess the 5 and 10 years overall survival (OS) in the UHF group and compare them for\r\nnon-inferiority to those of the control group.",
+    "arm_group_label": "standard of care fractionation (SOC)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Report and compare the overall survival (OS)",
+    "description": "Assess the 5 and 10 years overall survival (OS) in the UHF group and compare them for\r\nnon-inferiority to those of the control group.",
+    "arm_group_label": "ultra hypo fractionation radiation therapy (UHF)"
+   }
+  ],
+  "registrationNo": "nct05820633",
+  "studyType": "Interventional",
+  "registrationDate": "2023-02-26",
+  "title": "Pelvic Nodes Ultra-Hypo vs Conventionally Fractionated IMRT With HDR Boost in Prostate Cancer.",
+  "sampleSize": "500",
+  "conditions": [
+   "Prostate Cancer",
+   "Node; Prostate",
+   "Radiotherapy Side Effect"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05820633",
+  "status": "suspended"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Panel sequencing, whole exome sequencing, whole genome sequencing",
+    "description": "Besides the mutation positive men (group 2), all will receive multigene panel analysis in\r\na patient care setting and if negative, whole exome sequencing (WES), whole genome\r\nsequencing and transcriptome analyses. In PCA-affected men (group 3), additional\r\nmutational analysis will be performed on formalin-fixed paraffin embedded (FFPE) - and\r\nfresh frozen (FF) tumor tissue from biobanked radical prostatectomy specimens using FFPE\r\npanel analysis (like TruSightOncology 500) or WES if FF samples are available.",
+    "arm_group_label": "Healthy men with familial risk",
+    "other_name": "mpMRI\npsychometric tests\nPSA Testing"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Panel sequencing, whole exome sequencing, whole genome sequencing",
+    "description": "Besides the mutation positive men (group 2), all will receive multigene panel analysis in\r\na patient care setting and if negative, whole exome sequencing (WES), whole genome\r\nsequencing and transcriptome analyses. In PCA-affected men (group 3), additional\r\nmutational analysis will be performed on formalin-fixed paraffin embedded (FFPE) - and\r\nfresh frozen (FF) tumor tissue from biobanked radical prostatectomy specimens using FFPE\r\npanel analysis (like TruSightOncology 500) or WES if FF samples are available.",
+    "arm_group_label": "Men with PCA and genetic oder familial risk",
+    "other_name": "mpMRI\npsychometric tests\nPSA Testing"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Panel sequencing, whole exome sequencing, whole genome sequencing",
+    "description": "Besides the mutation positive men (group 2), all will receive multigene panel analysis in\r\na patient care setting and if negative, whole exome sequencing (WES), whole genome\r\nsequencing and transcriptome analyses. In PCA-affected men (group 3), additional\r\nmutational analysis will be performed on formalin-fixed paraffin embedded (FFPE) - and\r\nfresh frozen (FF) tumor tissue from biobanked radical prostatectomy specimens using FFPE\r\npanel analysis (like TruSightOncology 500) or WES if FF samples are available.",
+    "arm_group_label": "healthy men with genetic risk",
+    "other_name": "mpMRI\npsychometric tests\nPSA Testing"
+   }
+  ],
+  "registrationNo": "nct05681416",
+  "studyType": "Interventional",
+  "registrationDate": "2022-11-29",
+  "title": "Prostate Cancer Prevention Clinic for Men With Risk of Familial Prostate Cancer",
+  "sampleSize": "300",
+  "conditions": [
+   "Prostate Cancer",
+   "Familial Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05681416",
+  "status": "not yet recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "AI",
+    "description": "Following the completion of a pre-biopsy prostate MRI, the radiologist will interpret the\r\nMRI. Once interpreted by the radiologist alone, the radiologist will interpret the scan\r\nwhile aided by AI. A systematic biopsy in conjunction with radiologist-identified targets\r\nwill be completed per standard of care, with the optional inclusion of up to 2\r\nAI-detected targets.\r\n\r\nWhen completing a biopsy per SOC, the prostate is divided into quadrants. In addition to\r\nnoted targets, samples are taken systematically from each quadrant. If targets are\r\ndetected by AI that were not identified by the physician when reviewing the MRI, these\r\ntargets will be sampled. Sampling of these targets will not be in addition to the\r\nsystematic sampling in each quadrant, but in place of up to two of the samples biopsied\r\nsystematically",
+    "arm_group_label": "AI-aided MRI & Prostate Biopsy"
+   }
+  ],
+  "registrationNo": "nct07084779",
+  "studyType": "Interventional",
+  "registrationDate": "2025-07-17",
+  "title": "Investigation of Impact of AI on Prostate Cancer Workflow",
+  "sampleSize": "150",
+  "conditions": [
+   "Prostate Cancer",
+   "Prostatic Neoplasm",
+   "Cancer of the Prostate",
+   "Neoplasms, Prostate"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07084779",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 1",
+  "interventions": [
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Darolutamide",
+    "description": "Tablet administered orally, per protocol, 2 x daily. Darolutamide is an orally\r\nadministered molecular drug therapy that blocks the action of testosterone, the male sex\r\nhormone which can stimulate growth of prostate cancer.",
+    "arm_group_label": "Phase 1 Lead In in CRPC",
+    "other_name": "Nubeqa"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Darolutamide",
+    "description": "Tablet administered orally, per protocol, 2 x daily. Darolutamide is an orally\r\nadministered molecular drug therapy that blocks the action of testosterone, the male sex\r\nhormone which can stimulate growth of prostate cancer.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide and ADT prior to Radical Prostatectomy",
+    "other_name": "Nubeqa"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Darolutamide",
+    "description": "Tablet administered orally, per protocol, 2 x daily. Darolutamide is an orally\r\nadministered molecular drug therapy that blocks the action of testosterone, the male sex\r\nhormone which can stimulate growth of prostate cancer.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide, Ademaciclib, and ADT prior to Radical Prostatectomy",
+    "other_name": "Nubeqa"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Abemaciclib",
+    "description": "Tablet administered orally, per protocol, 2 x daily. Abemaciclib is an orally\r\nadministered molecular drug therapy that is called a \"CDK4/6 inhibitor\". CDK4 and CDK6\r\nare enzymes that are involved in helping healthy and cancerous cells divide and blocking\r\nthese enzymes can stop cancerous cells from growing.",
+    "arm_group_label": "Phase 1 Lead In in CRPC",
+    "other_name": "Verzenio"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Abemaciclib",
+    "description": "Tablet administered orally, per protocol, 2 x daily. Abemaciclib is an orally\r\nadministered molecular drug therapy that is called a \"CDK4/6 inhibitor\". CDK4 and CDK6\r\nare enzymes that are involved in helping healthy and cancerous cells divide and blocking\r\nthese enzymes can stop cancerous cells from growing.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide, Ademaciclib, and ADT prior to Radical Prostatectomy",
+    "other_name": "Verzenio"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "GNRH-A Leuprolide Acetate",
+    "description": "Administered via intramuscular injection, per standard of care. GnRH agonist is a\r\nhormonal therapy drug.",
+    "arm_group_label": "Phase 1 Lead In in CRPC",
+    "other_name": "Eligard\nLupron Depot\nLupron Depot-Ped"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "GNRH-A Leuprolide Acetate",
+    "description": "Administered via intramuscular injection, per standard of care. GnRH agonist is a\r\nhormonal therapy drug.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide and ADT prior to Radical Prostatectomy",
+    "other_name": "Eligard\nLupron Depot\nLupron Depot-Ped"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "GNRH-A Leuprolide Acetate",
+    "description": "Administered via intramuscular injection, per standard of care. GnRH agonist is a\r\nhormonal therapy drug.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide, Ademaciclib, and ADT prior to Radical Prostatectomy",
+    "other_name": "Eligard\nLupron Depot\nLupron Depot-Ped"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "GNRH-A Goserelin",
+    "description": "Administered via subcutaneous injection, per standard of care. GnRH agonist is a hormonal\r\ntherapy drug.",
+    "arm_group_label": "Phase 1 Lead In in CRPC",
+    "other_name": "Zoladex"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "GNRH-A Goserelin",
+    "description": "Administered via subcutaneous injection, per standard of care. GnRH agonist is a hormonal\r\ntherapy drug.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide and ADT prior to Radical Prostatectomy",
+    "other_name": "Zoladex"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "GNRH-A Goserelin",
+    "description": "Administered via subcutaneous injection, per standard of care. GnRH agonist is a hormonal\r\ntherapy drug.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide, Ademaciclib, and ADT prior to Radical Prostatectomy",
+    "other_name": "Zoladex"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Degarelix",
+    "description": "Administered via subcutaneous injection, per standard of care. GnRH antagonist is a\r\nhormonal therapy drug.",
+    "arm_group_label": "Phase 1 Lead In in CRPC",
+    "other_name": "Firmagon"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Degarelix",
+    "description": "Administered via subcutaneous injection, per standard of care. GnRH antagonist is a\r\nhormonal therapy drug.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide and ADT prior to Radical Prostatectomy",
+    "other_name": "Firmagon"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Degarelix",
+    "description": "Administered via subcutaneous injection, per standard of care. GnRH antagonist is a\r\nhormonal therapy drug.",
+    "arm_group_label": "Phase 2 - Neoadjuvant Darolutamide, Ademaciclib, and ADT prior to Radical Prostatectomy",
+    "other_name": "Firmagon"
+   }
+  ],
+  "registrationNo": "nct05617885",
+  "studyType": "Interventional",
+  "registrationDate": "2022-11-08",
+  "title": "Neo-DAB: Darolutamide and Abemaciclib in Prostate Cancer",
+  "sampleSize": "9",
+  "conditions": [
+   "Metastatic Prostate Cancer",
+   "Non-metastatic Prostate Cancer",
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05617885",
+  "status": "completed"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Focal One high intensity focused ultrasound device",
+    "description": "Participants will be treated with one session of high intensity focused ultrasound using\r\nthe Focal One device.",
+    "arm_group_label": "High Intensity Focused Ultrasound"
+   }
+  ],
+  "registrationNo": "nct06402357",
+  "studyType": "Interventional",
+  "registrationDate": "2024-05-02",
+  "title": "High Intensity Focused Ultrasound in Prostate Cancer",
+  "sampleSize": "25",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06402357",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 1",
+  "interventions": [
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Telmisartan",
+    "description": "Patients will be given telmisartan alone or with standard of care chemotherapy.",
+    "arm_group_label": "Cohort 1: Telmisartan Alone",
+    "other_name": "Micardis"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Telmisartan",
+    "description": "Patients will be given telmisartan alone or with standard of care chemotherapy.",
+    "arm_group_label": "Cohort 2: Telmisartan + Standard of Care Regimen",
+    "other_name": "Micardis"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Standard of Care Regimen",
+    "description": "Standard of Care Regimen",
+    "arm_group_label": "Cohort 2: Telmisartan + Standard of Care Regimen"
+   }
+  ],
+  "registrationNo": "nct06168487",
+  "studyType": "Interventional",
+  "registrationDate": "2023-12-04",
+  "title": "Telmisartan in Prostate Cancer",
+  "sampleSize": "36",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06168487",
+  "status": "recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Quantib prostate (Quantib B.V. Rotterdam, The Netherlands) software",
+    "description": "Quantib Prostate is an AI-driven solution that provides an intuitive workflow for\r\nassessment of prostate MRI. The product integrates essential prostate MRI reading\r\nfeatures into one workflow making it easy for the user to read, assess and report each\r\npatient case from within the same software interface. With automatic forwarding in place,\r\nthe software preprocesses the MRI right after scanning. This allows the user to access\r\ncalculations and analysis immediately when they open the software interface. Thanks to\r\nthese features, the professional may experience an accelerated workflow, making it easier\r\nto manage their heavier workload."
+   }
+  ],
+  "registrationNo": "nct06298305",
+  "studyType": "Observational",
+  "registrationDate": "2024-02-20",
+  "title": "Artificial Intelligence & Prostate Cancer",
+  "sampleSize": "200",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06298305",
+  "status": "completed"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [],
+  "registrationNo": "nct06355336",
+  "studyType": "Observational [Patient Registry]",
+  "registrationDate": "2024-03-21",
+  "title": "Real World Prostate Cancer Registry",
+  "sampleSize": "1000",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06355336",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Urology visit with Risk Calculator and MRI",
+    "description": "Patients with PSA ≥3 ng/ml will undergo urology visit with risk calculator and MRI\r\nassessment of the prostate",
+    "arm_group_label": "Subjects with PSA ≥ 3 ng/ml"
+   }
+  ],
+  "registrationNo": "nct06238661",
+  "studyType": "Interventional",
+  "registrationDate": "2024-01-25",
+  "title": "Prostate Cancer Screening: a Pilot Study",
+  "sampleSize": "4500",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06238661",
+  "status": "enrolling by invitation"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Exercise Intervention",
+    "description": "12 weeks of prescribed exercise intervention.",
+    "arm_group_label": "Exercise Intervention"
+   }
+  ],
+  "registrationNo": "nct06165302",
+  "studyType": "Interventional",
+  "registrationDate": "2023-12-01",
+  "title": "Exercise in Prostate Cancer",
+  "sampleSize": "20",
+  "conditions": [
+   "Prostate Cancer Metastatic",
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06165302",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Risk Map Decision Support System (DSS).",
+    "description": "The Risk Map DSS tool is an image analysis software that automatically interprets images\r\nof the prostate that were captured using an MR (magnetic resonance) scanner (an imaging\r\ntechnique that uses scanners to take pictures of the body). This tool can potentially\r\nidentify additional areas of cancer in your prostate that may have otherwise been missed.",
+    "arm_group_label": "All Participants (Single Arm)"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Magnetic Resonance Imaging (MRI)",
+    "description": "A medical imaging test that uses a large machine/scanner to take images of the body and\r\ninternal organs and structures.",
+    "arm_group_label": "All Participants (Single Arm)"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Magnetic Resonance Imaging (MRI) Guided Biopsy",
+    "description": "A removal of tumor tissue from the body based on images of the prostate provided by a\r\nprevious magnetic resonance imaging (MRI) test. Up to 2 biopsies on trial.",
+    "arm_group_label": "All Participants (Single Arm)"
+   }
+  ],
+  "registrationNo": "nct05710380",
+  "studyType": "Interventional",
+  "registrationDate": "2023-01-25",
+  "title": "MRI Risk Maps for Prostate Cancer Diagnosis Using Targeted Biopsy",
+  "sampleSize": "180",
+  "conditions": [
+   "Prostate Cancer",
+   "Prostate Adenocarcinoma",
+   "Prostate Neoplasm"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05710380",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Focal therapy",
+    "description": "Focal therapy selectively treats a specific part of the prostate while preserving the\r\nrest of the gland in men with prostate cancer.\r\n\r\nFocal therapy with ultrasound ablation (HIFU/TULSA) or irreversible electroporation (IRE)\r\nfollowed by an intensive MRI follow-up scheme at 12, 24, 36, 48 and 60 months, prostate\r\nbiopsy at 12 months (and also when indicated) and PSA monitoring",
+    "arm_group_label": "Focal therapy",
+    "other_name": "TULSA\nIRE\nHifu"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Usual care",
+    "description": "standard radical treatment; prostatectomy or radiotherapy with follow-up according\r\ninternational guidelines (PSA monitoring and imaging when indicated).",
+    "arm_group_label": "Usual care",
+    "other_name": "Radical prostatectomy\nRadiotherapy"
+   }
+  ],
+  "registrationNo": "nct06223295",
+  "studyType": "Interventional",
+  "registrationDate": "2023-09-07",
+  "title": "Effectiveness of Focal Therapy in Men With Prostate Cancer",
+  "sampleSize": "356",
+  "conditions": [
+   "Prostate Cancer",
+   "Prostate Neoplasm"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06223295",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Robot-assisted partial prostatectomy",
+    "description": "Focal therapy with surgery for single lobe prostate cancer, partial robot-assisted\r\npartial prostatectomy",
+    "arm_group_label": "Partial prostatectomy",
+    "other_name": "Robot-assisted partial prostatectomy in patients with prostate cancer"
+   }
+  ],
+  "registrationNo": "nct06624813",
+  "studyType": "Interventional",
+  "registrationDate": "2024-04-19",
+  "title": "Partial Prostatectomy for Prostate Cancer",
+  "sampleSize": "50",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06624813",
+  "status": "unknown status"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Standard of Care HDR Brachytherapy",
+    "description": "HDR Brachytherapy",
+    "arm_group_label": "Arm A: HDR Brachytherapy Boost + SBRT"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "SBRT",
+    "description": "SBRT alone",
+    "arm_group_label": "Arm A: HDR Brachytherapy Boost + SBRT"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "SBRT",
+    "description": "SBRT alone",
+    "arm_group_label": "Arm B: SBRT Alone"
+   }
+  ],
+  "registrationNo": "nct07751159",
+  "studyType": "Interventional",
+  "registrationDate": "2026-07-31",
+  "title": "Radiation Therapy Approaches for People With Prostate Cancer",
+  "sampleSize": "126",
+  "conditions": [
+   "Prostate Cancer Patients",
+   "Non-metastatic Prostate Cancer",
+   "High Risk Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07751159",
+  "status": "recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Genetic",
+    "intervention_name": "Genomic and Histological Evaluation",
+    "description": "Participants will obtain genomic and histological evaluation on their biopsied samples.\r\n(Follows SOC)",
+    "arm_group_label": "High-risk group (surgery)"
+   },
+   {
+    "intervention_type": "Genetic",
+    "intervention_name": "Genomic and Histological Evaluation",
+    "description": "Participants will obtain genomic and histological evaluation on their biopsied samples.\r\n(Follows SOC)",
+    "arm_group_label": "Intermediate risk group (no-surgery)"
+   }
+  ],
+  "registrationNo": "nct06144619",
+  "studyType": "Observational",
+  "registrationDate": "2023-11-16",
+  "title": "Non-Invasive Biomarkers in Prostate Cancer Disease Management",
+  "sampleSize": "500",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06144619",
+  "status": "suspended"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "68Ga-PSMA",
+    "description": "all patients will undergo PET/MRI with 68Ga-PSMA and 68Ga-RM2 prior to surgical\r\nintervention",
+    "arm_group_label": "Arm 1"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "68Ga-RM2",
+    "description": "all patients will undergo PET/MRI with 68Ga-PSMA and 68Ga-RM2 prior to surgical\r\nintervention",
+    "arm_group_label": "Arm 1"
+   }
+  ],
+  "registrationNo": "nct06484361",
+  "studyType": "Interventional",
+  "registrationDate": "2023-03-22",
+  "title": "PET/MRI to Stage Prostate Cancer Patients",
+  "sampleSize": "50",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06484361",
+  "status": "unknown status"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "functional magnetic resonance imaging examination、Zung Self Rating Anxiety Scale and Beck Depression Inventory-II",
+    "description": "fMRI examination 、Zung Self Rating Anxiety Scale and Beck Depression Inventory-II were\r\nperformed in these patients within 1 week before biopsy .",
+    "arm_group_label": "Non-Prostate cancer group"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "functional magnetic resonance imaging examination、Zung Self Rating Anxiety Scale and Beck Depression Inventory-II",
+    "description": "fMRI examination 、Zung Self Rating Anxiety Scale and Beck Depression Inventory-II were\r\nperformed in these patients within 1 week before biopsy .",
+    "arm_group_label": "Prostate cancer group"
+   }
+  ],
+  "registrationNo": "nct05737004",
+  "studyType": "Observational",
+  "registrationDate": "2023-02-12",
+  "title": "Effects of Prostate Cancer on Brain Function",
+  "sampleSize": "250",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05737004",
+  "status": "unknown status"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "SURF",
+    "description": "Dual-frequency ultrasound",
+    "arm_group_label": "Dual-frequency ultrasound"
+   }
+  ],
+  "registrationNo": "nct05736094",
+  "studyType": "Interventional",
+  "registrationDate": "2023-02-10",
+  "title": "Ultrasound for Detection of Prostate Cancer",
+  "sampleSize": "11",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05736094",
+  "status": "completed"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "SUPR-SABR treatment",
+    "description": "SUPR-SABR prescription dose to the PTV_4000 will be 8 Gy per fraction for five fractions.\r\nThe prescription dose to PTV_3625 will be a minimum of 7.25 Gy per fraction for five\r\nfractions. SABR will be delivered 2-3 times a week, every other day. There will be a\r\nminimum of 40 hours between fractions and maximum of 128 hours between fractions.",
+    "arm_group_label": "SUPR-SABR treatment"
+   }
+  ],
+  "registrationNo": "nct05668351",
+  "studyType": "Interventional",
+  "registrationDate": "2022-12-06",
+  "title": "Stereotactic Ablative Radiation Therapy for Prostate Cancer",
+  "sampleSize": "42",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05668351",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Physical Exercise",
+    "description": "Home-based individualized training, consisting of unsupervised aerobic exercise and\r\nresistance exercise, with moderate intensity. The pt. receives an exercise manual and\r\nexercise videos online, through an APP.",
+    "arm_group_label": "Intervention Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Pelvic Floor exercise",
+    "description": "Patients will be assessed by a physiotherapist and instructed in a pelvic floor exercise\r\nprogram, accessed through the APP. Furthermore, the pt. is provided with general\r\ninformation about pelvic floor anatomy and muscle function.",
+    "arm_group_label": "Intervention Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Sexual counseling",
+    "description": "Patients will be provided with 1 video-consultation with a clinical sexologist, during\r\nthe prehabilitation period. The patients will be instructed in strategies to improve\r\npostoperative communication regarding, sex, realistic expectations, erectile dysfunction\r\nand the use of aids.",
+    "arm_group_label": "Intervention Group"
+   },
+   {
+    "intervention_type": "Dietary Supplement",
+    "intervention_name": "Nutritional supplement",
+    "description": "Patients are systematically screened for malnutrition to assess the nutritional status.\r\nPatients are given recommendations with dietary advice online, through the APP. If the\r\npatient is at nutritional risk, the patient is provided with a nutritional supplement.",
+    "arm_group_label": "Intervention Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Stress management",
+    "description": "Patients are systematically screened for anxiety and depression. If patients are at risk\r\nof anxiety or depression, they are referred to a consultation with a nurse, who will\r\nprovide information and strategies to handle the uncertainties they may experience.",
+    "arm_group_label": "Intervention Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Standard pre-surgical preparation and pt. information.",
+    "description": "One week preoperatively the usual regime for the presurgical preparation and information\r\nwill be followed.",
+    "arm_group_label": "Control Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Standard pre-surgical preparation and pt. information.",
+    "description": "One week preoperatively the usual regime for the presurgical preparation and information\r\nwill be followed.",
+    "arm_group_label": "Intervention Group"
+   }
+  ],
+  "registrationNo": "nct05608746",
+  "studyType": "Interventional",
+  "registrationDate": "2022-10-25",
+  "title": "Prehabilitation in Prostate Cancer Patients, TelePrehabTrial",
+  "sampleSize": "40",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05608746",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Irreversible electroporation, IRE",
+    "description": "IRE involves the use of high voltage electrical pulses to treat solid tumors by\r\nincreasing membrane permeability and inducing membrane disruption, leading to cell death.\r\nThe technique is used in Sweden today in radical ablative therapies in the treatment of\r\ntumors in the liver, kidney and pancreas. Prior to treatment a Foley catheter is placed.\r\nDuring the treatment, which takes place under anesthesia, the patient is placed in\r\ngynecological position and the tumour lesion is located with BK transrectal fusion\r\nultrasound. Thereafter the needles are placed transperineal around the tumor in the\r\nprostate using a brachytherapy grid (17Ga Civco brachytherapy grid), guided by the\r\nultrasound/MRI fusion images. Through the needles electrical pulses are then sent to\r\ntreat the tumor in the center using the Nanoknife technique. After treatment patients are\r\ntreated with diuretics to flush the kidneys post treatment.",
+    "arm_group_label": "PRIS 1, arm 1"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Irreversible electroporation, IRE",
+    "description": "IRE involves the use of high voltage electrical pulses to treat solid tumors by\r\nincreasing membrane permeability and inducing membrane disruption, leading to cell death.\r\nThe technique is used in Sweden today in radical ablative therapies in the treatment of\r\ntumors in the liver, kidney and pancreas. Prior to treatment a Foley catheter is placed.\r\nDuring the treatment, which takes place under anesthesia, the patient is placed in\r\ngynecological position and the tumour lesion is located with BK transrectal fusion\r\nultrasound. Thereafter the needles are placed transperineal around the tumor in the\r\nprostate using a brachytherapy grid (17Ga Civco brachytherapy grid), guided by the\r\nultrasound/MRI fusion images. Through the needles electrical pulses are then sent to\r\ntreat the tumor in the center using the Nanoknife technique. After treatment patients are\r\ntreated with diuretics to flush the kidneys post treatment.",
+    "arm_group_label": "PRIS 2, arm 1"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Radical prostatectomy",
+    "description": "Radical prostatectomy",
+    "arm_group_label": "PRIS 1, arm 2"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "Radiation therapy",
+    "description": "Radiation therapy for prostate cancer",
+    "arm_group_label": "PRIS 2, arm 2"
+   }
+  ],
+  "registrationNo": "nct05513443",
+  "studyType": "Interventional",
+  "registrationDate": "2022-08-17",
+  "title": "Prostate Cancer IRE Study (PRIS)",
+  "sampleSize": "184",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05513443",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "TRT",
+    "description": "Comprehensive metastasis-directed radiotherapy:\r\n\r\n  -  Targets: Primary prostate tumor + all metastatic lesions (≤10 sites confirmed by\r\n     PSMA PET)\r\n\r\n  -  Concurrent therapy: Standard systemic treatment (ADT + novel hormonal agents)",
+    "arm_group_label": "ARM A"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "NTRT",
+    "description": "Standard primary radiotherapy:\r\n\r\n  -  Targets: Prostate primary tumor only\r\n\r\n  -  Concurrent therapy: Same systemic treatment as experimental arm",
+    "arm_group_label": "Arm B"
+   }
+  ],
+  "registrationNo": "nct07015138",
+  "studyType": "Interventional",
+  "registrationDate": "2025-05-20",
+  "title": "Comprehensive Versus Primary Tumor Radiotherapy in Oligometastatic Prostate Cancer",
+  "sampleSize": "390",
+  "conditions": [
+   "Prostate Cancer",
+   "Oligometastatic Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07015138",
+  "status": "recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Tissue",
+    "description": "Tissue will be derived from patients during a standard of care procedure",
+    "arm_group_label": "All patients"
+   }
+  ],
+  "registrationNo": "nct05577689",
+  "studyType": "Observational",
+  "registrationDate": "2022-10-10",
+  "title": "Novel Therapy Target in Metastatic Prostate Cancer",
+  "sampleSize": "100",
+  "conditions": [
+   "Prostate Neoplasms"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05577689",
+  "status": "recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Patient Reported Outcome Measurements (PROMs)",
+    "description": "Patient Reported Outcome Measurements collected via questionnaire",
+    "arm_group_label": "Black men and those of Mixed ethnicity."
+   }
+  ],
+  "registrationNo": "nct07529418",
+  "studyType": "Observational",
+  "registrationDate": "2026-04-08",
+  "title": "The BALANCE Study: BlAck and Mixed Men's Lived Experience With Prostate cANCEr-Diversity in Prostate Cancer PROMS Study",
+  "sampleSize": "800",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07529418",
+  "status": "not yet recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [],
+  "registrationNo": "nct07222436",
+  "studyType": "Observational",
+  "registrationDate": "2025-10-27",
+  "title": "Circulating Tumor DNA in High Risk Localized Prostate Cancer",
+  "sampleSize": "24",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07222436",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Questionnaire and Physical Exam",
+    "description": "This is an online questionnaire that the patients fill in",
+    "arm_group_label": "Questionnaire"
+   }
+  ],
+  "registrationNo": "nct07074405",
+  "studyType": "Interventional",
+  "registrationDate": "2025-06-10",
+  "title": "Acceptability of Artificial Intelligence in the Diagnosis of Prostate Cancer",
+  "sampleSize": "51",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07074405",
+  "status": "completed"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "MRI",
+    "description": "Standard MRI using phantom.",
+    "arm_group_label": "Single Group Males"
+   }
+  ],
+  "registrationNo": "nct06607783",
+  "studyType": "Observational [Patient Registry]",
+  "registrationDate": "2024-09-18",
+  "title": "PRostate Cancer Enhanced Diagnosis by Calibration Technology",
+  "sampleSize": "66",
+  "conditions": [
+   "Prostate Cancers"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06607783",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Darolutamide",
+    "description": "600 mg orally twice daily for 12 weeks before radical prostatectomy",
+    "arm_group_label": "Darolutamide Plus ADT"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Goserelin 3.6 mg",
+    "description": "3.6 mg goserelin hypodermic once per 4 weeks",
+    "arm_group_label": "ADT alone"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Goserelin 3.6 mg",
+    "description": "3.6 mg goserelin hypodermic once per 4 weeks",
+    "arm_group_label": "Darolutamide Plus ADT"
+   }
+  ],
+  "registrationNo": "nct06575257",
+  "studyType": "Interventional",
+  "registrationDate": "2024-08-26",
+  "title": "Neoadjuvant Therapy of Darolutamide Plus ADT for High Risk Prostate Cancer",
+  "sampleSize": "80",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06575257",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Mobile App M.I.O",
+    "description": "This mobile app provides patients with access to various resources and therapies focused\r\non nutrition, exercise, and emotional well-being. The main objective is to measure the\r\nquality of life of the app users through validated questionnaires in a randomized health\r\neducation study to evaluate whether a substantial improvement in their well-being is\r\nachieved.",
+    "arm_group_label": "MOBILE App"
+   }
+  ],
+  "registrationNo": "nct06516276",
+  "studyType": "Interventional",
+  "registrationDate": "2024-07-12",
+  "title": "Technologies to Improve QoL of Prostate Cancer",
+  "sampleSize": "98",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06516276",
+  "status": "unknown status"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Risk-based screening algorithm",
+    "description": "Risk-based screening algorithm",
+    "arm_group_label": "Ireland",
+    "other_name": "PSA\nRisk calculator\nMRI\nBiopsy"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Risk-based screening algorithm",
+    "description": "Risk-based screening algorithm",
+    "arm_group_label": "Lithuania",
+    "other_name": "PSA\nRisk calculator\nMRI\nBiopsy"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Risk-based screening algorithm",
+    "description": "Risk-based screening algorithm",
+    "arm_group_label": "Manresa, Spain",
+    "other_name": "PSA\nRisk calculator\nMRI\nBiopsy"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Risk-based screening algorithm",
+    "description": "Risk-based screening algorithm",
+    "arm_group_label": "Poland",
+    "other_name": "PSA\nRisk calculator\nMRI\nBiopsy"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "Risk-based screening algorithm",
+    "description": "Risk-based screening algorithm",
+    "arm_group_label": "Region Galicia, Spain",
+    "other_name": "PSA\nRisk calculator\nMRI\nBiopsy"
+   }
+  ],
+  "registrationNo": "nct06424275",
+  "studyType": "Observational",
+  "registrationDate": "2024-05-16",
+  "title": "Prostate Cancer Awareness and Initiative for Screening in the European Union",
+  "sampleSize": "20000",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06424275",
+  "status": "enrolling by invitation"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Observation",
+    "description": "Participants will not receive glycyrrhizin",
+    "arm_group_label": "Observational Arm 1 (Dose Level 0)"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Glycyrrhizin - 75 mg",
+    "description": "Participants will either receive 75 mg orally daily",
+    "arm_group_label": "Glycyrrhizin Arm 2 (Dose Level 1)"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Glycyrrhizin - 150 mg",
+    "description": "Participants will receive 150 mg orally daily",
+    "arm_group_label": "Glycyrrhizin Arm 3 (Dose Level 2)"
+   }
+  ],
+  "registrationNo": "nct06378346",
+  "studyType": "Interventional",
+  "registrationDate": "2024-04-18",
+  "title": "GU-01: Glycyrrhizin in Prostate Cancer",
+  "sampleSize": "60",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06378346",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "ADT Order Check Attestation (Or)",
+    "description": "Clinical reminder order check in electronic health record",
+    "arm_group_label": "ADT Order Check Attestation (Or)"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Provider Script (Sc)",
+    "description": "Provider script added to progress note in electronic health record",
+    "arm_group_label": "Provider Script (Sc)"
+   }
+  ],
+  "registrationNo": "nct06199986",
+  "studyType": "Interventional",
+  "registrationDate": "2023-12-19",
+  "title": "DeADT - Living Well With Prostate Cancer",
+  "sampleSize": "50",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06199986",
+  "status": "completed"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Relugolix 120 MG [Orgovyx]",
+    "description": "ORGOVYX will be initiated with a loading dose of 360 mg on the first day and continue\r\ntreatment with a 120 mg dose taken orally once daily at approximately the same time each\r\nday. Total length of treatment will be 30 days.",
+    "arm_group_label": "Relugolix and SBRT",
+    "other_name": "SBRT standard of care radiotherapy treatment and Relugolix"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "SBRT standard of care radiotherapy treatment",
+    "description": "SBRT is a standard-of-care radiotherapy treatment for intermediate-risk prostate cancer.",
+    "arm_group_label": "Relugolix and SBRT"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "SBRT standard of care radiotherapy treatment",
+    "description": "SBRT is a standard-of-care radiotherapy treatment for intermediate-risk prostate cancer.",
+    "arm_group_label": "Stereotactic body radiotherapy"
+   }
+  ],
+  "registrationNo": "nct06111781",
+  "studyType": "Interventional",
+  "registrationDate": "2023-10-26",
+  "title": "The SUGAR Study; SBRT and Relugolix) for Prostate Cancer",
+  "sampleSize": "60",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06111781",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Administration of IS-002",
+    "description": "Intravenous administration of IS-002 approximately 24 hours prior to surgery",
+    "arm_group_label": "RARP + IS-002"
+   },
+   {
+    "intervention_type": "Drug",
+    "intervention_name": "Administration of IS-002",
+    "description": "Intravenous administration of IS-002 approximately 24 hours prior to surgery",
+    "arm_group_label": "RARP + IS-002 + intraoperative near-infrared imaging"
+   },
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Firefly fluorescent imaging",
+    "description": "Near-infrared fluorescence imaging using Firefly technology will allow fluorescence\r\nimaging of IS-002",
+    "arm_group_label": "RARP + IS-002 + intraoperative near-infrared imaging"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "robotic-assisted laparoscopic prostatectomy with pelvic lymph node dissection",
+    "description": "Subject will undergo robotic-assisted laparoscopic prostatectomy with pelvic lymph node\r\ndissection",
+    "arm_group_label": "RARP + IS-002",
+    "other_name": "RARP"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "robotic-assisted laparoscopic prostatectomy with pelvic lymph node dissection",
+    "description": "Subject will undergo robotic-assisted laparoscopic prostatectomy with pelvic lymph node\r\ndissection",
+    "arm_group_label": "RARP + IS-002 + intraoperative near-infrared imaging",
+    "other_name": "RARP"
+   }
+  ],
+  "registrationNo": "nct05946603",
+  "studyType": "Interventional",
+  "registrationDate": "2023-06-28",
+  "title": "IS-002 Phase 2 Prostate Cancer Study",
+  "sampleSize": "59",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05946603",
+  "status": "completed"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [],
+  "registrationNo": "nct05767307",
+  "studyType": "Observational",
+  "registrationDate": "2023-02-08",
+  "title": "Danish Prostate Cancer Consortium Study-1",
+  "sampleSize": "2500",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05767307",
+  "status": "recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "radiotherapy",
+    "description": "Radiotherapy is delivered with linear accelerators or cyberknife (external beam\r\nradiotherapy), or local irradiation with high dose rate brachytherapy (brachytherapy)",
+    "arm_group_label": "Applied radiotherapy protocol (subcohort) 1"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "radiotherapy",
+    "description": "Radiotherapy is delivered with linear accelerators or cyberknife (external beam\r\nradiotherapy), or local irradiation with high dose rate brachytherapy (brachytherapy)",
+    "arm_group_label": "Applied radiotherapy protocol (subcohort) 2"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "radiotherapy",
+    "description": "Radiotherapy is delivered with linear accelerators or cyberknife (external beam\r\nradiotherapy), or local irradiation with high dose rate brachytherapy (brachytherapy)",
+    "arm_group_label": "Applied radiotherapy protocol (subcohort) 3"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "radiotherapy",
+    "description": "Radiotherapy is delivered with linear accelerators or cyberknife (external beam\r\nradiotherapy), or local irradiation with high dose rate brachytherapy (brachytherapy)",
+    "arm_group_label": "Applied radiotherapy protocol (subcohort) 4"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "radiotherapy",
+    "description": "Radiotherapy is delivered with linear accelerators or cyberknife (external beam\r\nradiotherapy), or local irradiation with high dose rate brachytherapy (brachytherapy)",
+    "arm_group_label": "Applied radiotherapy protocol (subcohort) 5"
+   },
+   {
+    "intervention_type": "Radiation",
+    "intervention_name": "radiotherapy",
+    "description": "Radiotherapy is delivered with linear accelerators or cyberknife (external beam\r\nradiotherapy), or local irradiation with high dose rate brachytherapy (brachytherapy)",
+    "arm_group_label": "Applied radiotherapy protocol (subcohort) 6"
+   }
+  ],
+  "registrationNo": "nct05645237",
+  "studyType": "Observational",
+  "registrationDate": "2022-11-28",
+  "title": "HRQOL in Prostate Cancer Patients Treated With Radiotherapy",
+  "sampleSize": "600",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05645237",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [],
+  "registrationNo": "nct05506735",
+  "studyType": "Observational",
+  "registrationDate": "2022-08-17",
+  "title": "The Role of the Seven Sweeps in the Prevention of the Prostate Cancer Among Those With a Positive Family History",
+  "sampleSize": "215",
+  "conditions": [
+   "Prostate Cancer",
+   "Prostatic Neoplasms",
+   "Prostatic Hyperplasia"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05506735",
+  "status": "completed"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "survey evaluation",
+    "description": "assessment of physical activity, fatigue, fear of movement, and quality of life",
+    "arm_group_label": "control group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "survey evaluation",
+    "description": "assessment of physical activity, fatigue, fear of movement, and quality of life",
+    "arm_group_label": "prostate group"
+   }
+  ],
+  "registrationNo": "nct06131853",
+  "studyType": "Interventional",
+  "registrationDate": "2023-11-09",
+  "title": "Kinesiophobia in Prostate Cancer",
+  "sampleSize": "50",
+  "conditions": [
+   "Prostate Cancer",
+   "Kinesiophobia",
+   "Physical Inactivity"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06131853",
+  "status": "completed"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Focal laser ablation",
+    "description": "Targeted focal laser ablation",
+    "arm_group_label": "Prostatic adenocarcinoma"
+   },
+   {
+    "intervention_type": "Procedure",
+    "intervention_name": "Focal laser ablation",
+    "description": "Targeted focal laser ablation of localized intermediate-risk prostate cancer",
+    "arm_group_label": "Prostatic adenocarcinoma"
+   }
+  ],
+  "registrationNo": "nct06916013",
+  "studyType": "Observational",
+  "registrationDate": "2025-02-14",
+  "title": "Focal Laser Ablation in Prostate Cancer",
+  "sampleSize": "30",
+  "conditions": [
+   "Prostate Cancer",
+   "Laser"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06916013",
+  "status": "not yet recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "PSA/Stockholm3/MRI",
+    "description": "Stockholm3+PSA followed by MRI of the prostate",
+    "arm_group_label": "Organized screening including repeat testing (MRI+biomarkers)"
+   },
+   {
+    "intervention_type": "Diagnostic Test",
+    "intervention_name": "PSA",
+    "description": "PSA followed by standard biopsies",
+    "arm_group_label": "One-time invitation to testing arm (traditional biopsies)"
+   }
+  ],
+  "registrationNo": "nct07155759",
+  "studyType": "Interventional",
+  "registrationDate": "2025-08-20",
+  "title": "Long-term Outcomes of Prostate Cancer Screening",
+  "sampleSize": "7500",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07155759",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "No Intervention: Observational Cohort",
+    "description": "No Intervention: Observational Cohort",
+    "arm_group_label": "Prostate Cancer Patients"
+   }
+  ],
+  "registrationNo": "nct07096596",
+  "studyType": "Observational [Patient Registry]",
+  "registrationDate": "2025-07-24",
+  "title": "Prostate Cancer Study of Patient Experiences",
+  "sampleSize": "3000",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07096596",
+  "status": "not yet recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Chat GPT",
+    "description": "On the date of appointment, participants will be given up to 30 minutes, to interact with\r\na pre-prompted Chat GPT (Prostate Pathology Guide) using a Cleveland clinic device.",
+    "arm_group_label": "Chat GPT - Prostate Pathology Guide"
+   }
+  ],
+  "registrationNo": "nct07040501",
+  "studyType": "Interventional",
+  "registrationDate": "2025-06-06",
+  "title": "Improving Patient Understanding of Their Prostate Cancer Diagnosis Using AI",
+  "sampleSize": "50",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07040501",
+  "status": "not yet recruiting"
+ },
+ {
+  "phase": "phase 1/phase 2",
+  "interventions": [
+   {
+    "intervention_type": "Dietary Supplement",
+    "intervention_name": "N-111",
+    "description": "A combination of Acetogenins",
+    "arm_group_label": "N-111"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Placebo",
+    "description": "Placebo",
+    "arm_group_label": "Placebo"
+   }
+  ],
+  "registrationNo": "nct06643494",
+  "studyType": "Interventional",
+  "registrationDate": "2024-10-10",
+  "title": "Elimination of Prostate Cancer Treatment Side Effects Using a Nutraceutical",
+  "sampleSize": "100",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06643494",
+  "status": "suspended"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "SpaceOAR Vue",
+    "description": "Peri-rectal hydrogel spacer consists of a layer of polyethylene-glycol gel (SpaceOAR vue)\r\nin order to outdistance the prostate from anterior rectal wall",
+    "arm_group_label": "SpaceOAR Vue",
+    "other_name": "Hydrogel"
+   },
+   {
+    "intervention_type": "Device",
+    "intervention_name": "BioProtect Balloon Implant System",
+    "description": "The balloon spacer is a biodegradable balloon made of poly (L-Lactide-co-caprolactone)\r\nwhich is a co-polymer of Poly Lactide acid and epsilon Caprolactone (BioProtect Balloon\r\nImplant System, BioProtect Ltd) inflated with saline, providing around 18 mm space height\r\n, and can be deflated and repositioned if needed, both laterally and along the distal\r\n/proximal planes, for optimal uniformity of spacing.",
+    "arm_group_label": "BioProtect Balloon Implant System"
+   }
+  ],
+  "registrationNo": "nct06594887",
+  "studyType": "Interventional",
+  "registrationDate": "2024-08-26",
+  "title": "Rectal Spacers Use in Prostate Cancer Radiation Therapy",
+  "sampleSize": "50",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06594887",
+  "status": "unknown status"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Microtaze",
+    "description": "Targeted Microwave Tissue Coagulation",
+    "arm_group_label": "Microwave Tissue Coagulation Arm",
+    "other_name": "AFM-712"
+   }
+  ],
+  "registrationNo": "nct06430749",
+  "studyType": "Interventional",
+  "registrationDate": "2024-05-21",
+  "title": "Targeted Microwave Tissue Coagulation for Prostate Cancer",
+  "sampleSize": "65",
+  "conditions": [
+   "Prostate Cancer"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06430749",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Electrical Acupuncture Stimulation",
+    "description": "Participants received acupuncture at bilateral Baliao. After skin disinfection, sterile\r\nadhesive pads were placed on bilateral Baliao, and acupuncture needles were inserted\r\nthrough the adhesive pads. Following needle insertion, small, equal manipulations of\r\ntwirling, lifting, and thrusting were performed on all needles to reach de qi. Electrodes\r\nfrom the electroacupuncture apparatus were attached transversely to the needle handles.\r\nThe electroacupuncture stimulation lasted for 30 minutes with a continuous wave of 2-15\r\nHz. Participants received 3 treatment sessions per week (ideally every other day) for 6\r\nconsecutive weeks, 18 sessions in total.",
+    "arm_group_label": "experimental group"
+   },
+   {
+    "intervention_type": "Device",
+    "intervention_name": "sham Acupuncture",
+    "description": "Participants received sham acupuncture at locations one inch besides bilateral Baliao\r\nwithout needle insertion. Electrodes from the electroacupuncture apparatus were attached\r\ntransversely to the needle handles. The electroacupuncture stimulation lasted for 30\r\nminutes with a continuous wave of 2-15 Hz. Participants received 3 treatment sessions per\r\nweek (ideally every other day) for 6 consecutive weeks, 18 sessions in total.",
+    "arm_group_label": "control group"
+   }
+  ],
+  "registrationNo": "nct04972669",
+  "studyType": "Interventional",
+  "registrationDate": "2021-07-09",
+  "title": "The Study of Electrical Acupuncture Stimulation Therapy for Postprostatectomy Incontinence",
+  "sampleSize": "110",
+  "conditions": [
+   "Postprostatectomy Incontinence"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct04972669",
+  "status": "recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Extracorporeal Magnetic Stimulation (ExMI)",
+    "description": "Non-invasive pelvic floor and pudendal nerve stimulation delivered via a magnetic chair\r\ndevice, twice weekly for 20-30 minutes per session over 6-8 weeks.",
+    "arm_group_label": "Electromagnetic Pelvic Floor Stimulation (ExMI + PFMT)"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Pelvic Floor Muscle Training (PFMT)",
+    "description": "Supervised pelvic floor muscle training consisting of three daily sessions (10 slow\r\ncontractions of 5-10 seconds and 10 rapid contractions per session), continued for 12\r\nweeks postoperatively, with biofeedback assistance.",
+    "arm_group_label": "Biofeedback-Assisted Pelvic Floor Muscle Training"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Pelvic Floor Muscle Training (PFMT)",
+    "description": "Supervised pelvic floor muscle training consisting of three daily sessions (10 slow\r\ncontractions of 5-10 seconds and 10 rapid contractions per session), continued for 12\r\nweeks postoperatively, with biofeedback assistance.",
+    "arm_group_label": "Electromagnetic Pelvic Floor Stimulation (ExMI + PFMT)"
+   }
+  ],
+  "registrationNo": "nct07698028",
+  "studyType": "Interventional",
+  "registrationDate": "2026-07-07",
+  "title": "ExMI vs. Biofeedback PFMT for Post-Prostatectomy Incontinence",
+  "sampleSize": "100",
+  "conditions": [
+   "Post-Prostatectomy Urinary Incontinence",
+   "Benign Prostatic Hyperplasia"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07698028",
+  "status": "active, not recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Pelvic Floor Muscle Training",
+    "description": "Supervised PFMT with biofeedback, 3 times per week for 12 weeks, plus home exercises.",
+    "arm_group_label": "Control Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Pelvic Floor Muscle Training",
+    "description": "Supervised PFMT with biofeedback, 3 times per week for 12 weeks, plus home exercises.",
+    "arm_group_label": "Intervention Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Aerobic Exercise",
+    "description": "Treadmill walking, moderate intensity (Borg 4-6), 60 minutes/session, 3 times per week\r\nfor 12 weeks.",
+    "arm_group_label": "Intervention Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Relaxation Training",
+    "description": "Guided breathing, imagery, and meditation, once weekly for 12 weeks, in addition to home\r\npractice.",
+    "arm_group_label": "Intervention Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Patient Education",
+    "description": "Standardized education on urinary incontinence, pelvic anatomy, lifestyle modification,\r\nand stress management.",
+    "arm_group_label": "Control Group"
+   },
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Patient Education",
+    "description": "Standardized education on urinary incontinence, pelvic anatomy, lifestyle modification,\r\nand stress management.",
+    "arm_group_label": "Intervention Group"
+   }
+  ],
+  "registrationNo": "nct07172854",
+  "studyType": "Interventional",
+  "registrationDate": "2025-08-04",
+  "title": "Pelvic Floor Muscle Training With Aerobic Exercise and Relaxation After Radical Prostatectomy",
+  "sampleSize": "48",
+  "conditions": [
+   "Post Prostatectomy Incontinence",
+   "Erectile Dysfunction Following Radical Prostatectomy"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07172854",
+  "status": "not yet recruiting"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Axonics SNM System",
+    "description": "To assess clinical outcomes of the Axonics SNM System in the male OAB population.",
+    "arm_group_label": "Benign Prostatic Hyperplasia (BPH)"
+   },
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Axonics SNM System",
+    "description": "To assess clinical outcomes of the Axonics SNM System in the male OAB population.",
+    "arm_group_label": "Post-prostatectomy"
+   },
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Axonics SNM System",
+    "description": "To assess clinical outcomes of the Axonics SNM System in the male OAB population.",
+    "arm_group_label": "Radiation"
+   }
+  ],
+  "registrationNo": "nct06511141",
+  "studyType": "Interventional",
+  "registrationDate": "2024-07-16",
+  "title": "Sacral Neuromodulation for Male Overactive Bladder (MOAB)",
+  "sampleSize": "150",
+  "conditions": [
+   "Overactive Bladder",
+   "Urinary Urgency Incontinence",
+   "Benign Prostatic Hyperplasia",
+   "Prostate Cancer",
+   "Prostatectomy",
+   "Urinary Frequency"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06511141",
+  "status": "recruiting"
+ },
+ {
+  "phase": "phase 3",
+  "interventions": [
+   {
+    "intervention_type": "Biological",
+    "intervention_name": "BioDFence G3",
+    "description": "Placement of a sheet of BioDFence® G3 will be applied to the neurovascular bundle on\r\nparticipants undergoing an elective Full Nerve Sparing Radical Prostatectomy for primary\r\ntreatment of prostate cancer.",
+    "arm_group_label": "Single Arm Study Group"
+   }
+  ],
+  "registrationNo": "nct05363644",
+  "studyType": "Interventional",
+  "registrationDate": "2022-04-25",
+  "title": "BioDFence® G3 For Full Nerve-Sparing Robotic-Assisted Radical Prostatectomy",
+  "sampleSize": "0",
+  "conditions": [
+   "Prostate Cancer",
+   "Prostatectomy",
+   "Erectile Dysfunction Following Radical Prostatectomy",
+   "Incontinence, Urinary"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05363644",
+  "status": "withdrawn"
+ },
+ {
+  "phase": "not applicable",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "HIFEM",
+    "description": "All patients had a total of 6 sessions lasting 28 minutes, twice a week, sitting on an\r\nelectromagnetic chair (BTL EMSELLA®, BTL Industries Inc, Boston, MA, USA).",
+    "arm_group_label": "post prostatectomy incontinence"
+   }
+  ],
+  "registrationNo": "nct06372704",
+  "studyType": "Observational [Patient Registry]",
+  "registrationDate": "2024-04-09",
+  "title": "Is the HIFEM Procedure an Effective Treatment for Men With Post-prostatectomy Incontinence?",
+  "sampleSize": "27",
+  "conditions": [
+   "Prostate Cancer",
+   "Incontinence",
+   "Pelvic Floor Muscle Weakness"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct06372704",
+  "status": "completed"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Adjustable Transobturator Male System",
+    "description": "The ATOMS sling was developed in 2008 by Agency for Medical Innovations GmbH in Austria.\r\nIt is a self-anchoring adjustable system which supports the bulbar urethra dorsally and\r\nuses the trans obturator approach. This device gained its fame in the male sling scene by\r\nbeing adjustable, which theoretically makes it more efficacious than its competitors.",
+    "arm_group_label": "Adjustable Transobturator Male System"
+   },
+   {
+    "intervention_type": "Device",
+    "intervention_name": "Artificial Urinary Sphincter",
+    "description": "The AMS800™, which is by far the most frequently implanted AUS, was first marketed in\r\n1983 and was developed by America Medical Holdings in Minnesota. Today, the AUS has been\r\ngiven the title \"gold standard\" for surgical treatment for PPI. This device is an\r\ninflatable cuff which wraps around the urethra to supply circumferential pressure. It has\r\na control pump, which is found in the scrotum and is operated by the patient. The patient\r\ncan void simply by squeezing the pump, which brings the fluid from the cuff to a\r\nreservoir and release the pressure around the urethra. The cuff is then automatically\r\nrefilled with fluid within a couple of minutes to close back the sphincter.",
+    "arm_group_label": "Artificial Urinary Sphincter"
+   }
+  ],
+  "registrationNo": "nct05464316",
+  "studyType": "Interventional",
+  "registrationDate": "2022-06-28",
+  "title": "Prospective Pilot ATOMS vs AUS",
+  "sampleSize": "60",
+  "conditions": [
+   "Post-Prostatectomy Incontinence",
+   "Urinary Stress Incontinence",
+   "Urinary Incontinence",
+   "Stress Incontinence, Male"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct05464316",
+  "status": "unknown status"
+ },
+ {
+  "phase": "n/a",
+  "interventions": [
+   {
+    "intervention_type": "Other",
+    "intervention_name": "Standard Pre-Operative Education and Physiotherapy Recommendation",
+    "description": "Provision of educational video material and verbal recommendation for pelvic floor\r\nphysiotherapy. Referral is patient-initiated, and no scheduled follow-up telephone\r\nsupport is provided.",
+    "arm_group_label": "Standard Care Pathway"
+   },
+   {
+    "intervention_type": "Behavioral",
+    "intervention_name": "Pre-Operative Nurse-Led Education with Direct Physiotherapy Referral",
+    "description": "One-to-one pre-operative education session delivered by an Advanced Nurse Practitioner,\r\nscheduled follow-up telephone call 7-10 days post-operatively, and direct referral to\r\nsupervised pelvic floor physiotherapy.",
+    "arm_group_label": "PRO-ACT Intervention Bundle",
+    "other_name": "PRO ACT CARE BUNDLE"
+   }
+  ],
+  "registrationNo": "nct07426861",
+  "studyType": "Interventional",
+  "registrationDate": "2026-02-16",
+  "title": "Pre-Operative Nurse-Led Education With Direct Physiotherapy Referral to Reduce Post-Prostatectomy Incontinence",
+  "sampleSize": "80",
+  "conditions": [
+   "Prostate Cancer",
+   "Urinary Incontinence",
+   "Postoperative Complications",
+   "Radical Prostatectomy"
+  ],
+  "url": "https://www.clinicaltrials.gov/ct2/show/nct07426861",
+  "status": "recruiting"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "南昌大学第一附属医院",
+  "registrationNo": "ChiCTR2600117793",
+  "studyType": "干预性研究",
+  "registrationDate": "2026-01-29",
+  "title": "基于BCW理论的盆底康复教育在低健康素养前列腺癌患者中的应用研究",
+  "sampleSize": "100",
+  "conditions": [
+   "前列腺癌术后尿失禁"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=306716",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "i期临床试验",
+  "primarySponsor": "上海长海医院",
+  "registrationNo": "ChiCTR2200061350",
+  "studyType": "干预性研究",
+  "registrationDate": "2022-06-21",
+  "title": "失禁专科护士主导的前列腺癌术后尿失禁管理模式构建与应用",
+  "sampleSize": "250",
+  "conditions": [
+   "尿失禁"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=170906",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "吉林大学第一医院",
+  "registrationNo": "ChiCTR2500098829",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-03-13",
+  "title": "家庭赋权方案在前列腺癌术后尿失禁患者及照顾者中的应用研究",
+  "sampleSize": "70",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=265498",
+  "status": "尚未开始"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "天津中医药大学第一附属医院",
+  "registrationNo": "ChiCTR2100042500",
+  "studyType": "干预性研究",
+  "registrationDate": "2021-01-22",
+  "title": "针刺治疗前列腺癌术后尿失禁的多中心、单盲、随机、平行对照试验",
+  "sampleSize": "340",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=120707",
+  "status": "正在进行"
+ },
+ {
+  "phase": "其它",
+  "primarySponsor": "南京医科大学第二附属医院",
+  "registrationNo": "ChiCTR2500112223",
+  "studyType": "干预性研究",
+  "registrationDate": "2025-11-11",
+  "title": "跨理论模型指导下的家庭参与式护理对前列腺癌术后尿失禁患者盆底肌功能训练依从性和生活质量的影响",
+  "sampleSize": "82",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=286210",
+  "status": "正在进行"
+ },
+ {
+  "phase": "上市后药物",
+  "primarySponsor": "首都医科大学附属北京安贞医院",
+  "registrationNo": "ChiCTR2300068049",
+  "studyType": "观察性研究",
+  "registrationDate": "2023-02-05",
+  "title": "前列腺癌新型内分泌治疗对肾上腺皮质功能影响的前瞻性观察性多中心真实世界研究",
+  "sampleSize": "100",
+  "conditions": [
+   "前列腺癌"
+  ],
+  "url": "https://www.chictr.org.cn/showproj.html?proj=181018",
+  "status": "正在进行"
+ }
+]
