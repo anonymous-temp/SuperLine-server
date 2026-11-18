@@ -72,7 +72,8 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int = 10) ->
     if j["status"] in ("queued", "running"):
         out["progress"] = "排队中" if j["status"] == "queued" else "平台正在逐条核对，通常要 15 到 40 分钟"
     elif j["status"] == "failed":
-        out["error"] = {"where": (res.get("error") or {}).get("where"), "message": _short((res.get("error") or {}).get("message", ""), 120)}
+        err = res.get("error") or j.get("error") or {}
+        out["error"] = {"message": matching.failure_message(err.get("code"))}
         out["finished_at"] = res.get("finished_at")
     else:
         out["verdict"] = res.get("verdict")
@@ -164,7 +165,8 @@ async def trial_match_start(ctx, args: dict) -> dict:
     try:
         r = await ad.start(summary, trial, patient=ctx.patient)
     except Unavailable as e:
-        raise ToolError("unavailable", str(e) or "现在取不到试验核对服务，稍后再试", retry=True) from None
+        log.warning("could not start trial matching: %s", e)
+        raise ToolError("unavailable", matching.failure_message("unavailable"), retry=True) from None
     pos = r.get("queue_position", 0)
     data = {"job_id": r["job_id"], "trial_id": trial_id, "title": trial["title_zh"], "status": r["status"],
             "queue_position": pos, "eta_min": [15, 40], "notice": NOTICE}
@@ -187,7 +189,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
     if head["status"] in ("queued", "running"):
         say = "核对还在进行，平台通常要 15 到 40 分钟，到时我会主动告诉他。"
     elif head["status"] == "failed":
-        say = "这次核对没有完成（平台那边出了问题），可以再试一次。"
+        say = head["error"]["message"]
     else:
         c = head.get("counts") or {}
         say = (f"逐条核对结果：{head['verdict_zh']}（符合 {c.get('met', 0)} 条，不符合 {c.get('not_met', 0)} 条，还不确定 {c.get('uncertain', 0)} 条）。"
@@ -229,7 +231,7 @@ def notify_done(job: dict) -> None:
                      "target": {"type": "patient", "id": patient}, "data": {"trial_id": tid, "verdict": verdict},
                      "text": f"{patient} 的试验 {tid} 逐条核对完成：{VERDICT_SHORT[verdict]}"})
     else:
-        speak = "这次试验核对没能完成，是平台那边的问题，你的资料没有丢。需要的话我可以再试一次。"
+        speak = matching.failure_message((res.get("error") or {}).get("code"))
         hint = "试验逐条核对失败。用 trial_match_result 看一眼状态，用一句话说明没完成、不是他的问题，问他要不要再试一次；不要编造结果。"
         _post(patient, speak, hint, None)
 

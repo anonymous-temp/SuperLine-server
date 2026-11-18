@@ -1,4 +1,4 @@
-"""C1 memory capsule adapters: the platform adapter (real HTTP) and the in-memory fake.
+"""C1 memory capsule adapters: the platform adapter (real HTTP) and the fake.
 
 Both implement `superline.integrations.base.MemoryAdapter`. Routes and quirks are fixed in
 docs/contracts/platform-routes.md; facts in docs/reference/platform-integration.md section A.
@@ -10,7 +10,7 @@ Design notes
   ids (`mem:nm_...`) appear in `list` once the engine has written them.
 - The platform keeps no quotation, so the patient's original sentence is stored in the
   `memory_sources` table and joined to records through `evidence[].externalSource.messageId`.
-- Errors: network / 5xx / 503 agent_memory_disabled -> `Unavailable`; caller errors -> `MemoryRejected`.
+- Errors: the caller error allowlist maps to `MemoryRejected`; other platform errors map to `Unavailable`.
 """
 from __future__ import annotations
 
@@ -20,13 +20,16 @@ import json
 import logging
 import re
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 
 from .. import db
 from ..config import CONFIG
-from .base import Unavailable
+from .base import Unavailable, response_object
+from .trials_catalogue import ADT_DRUGS
 
 log = logging.getLogger("superline.memory")
 
@@ -41,6 +44,10 @@ KIND_TO_CATEGORY = {
 LINE_PREFIX = "mem:"
 PENDING_PREFIX = "pending-"
 CLIENT = "superline"
+CALLER_ERRORS = {
+    "agent_memory_payload_invalid", "memory_content_refused", "memory_conflict",
+    "capsule_not_found", "note_not_found",
+}
 
 
 class MemoryRejected(Exception):
@@ -94,16 +101,21 @@ _NUM = r"[0-9零〇一二两三四五六七八九十百半]+(?:\.[0-9]+)?"
 _UNITS = (r"mg|毫克|ug|μg|微克|ml|mL|毫升|克|g|kg|公斤|斤|片|粒|颗|支|针|袋|ng/ml|ng|mmol|mmHg|U/L|IU|iu|%|％|厘米|cm|mm|毫米|"
           r"度|次/分|bpm")
 _LEDGER_NUMBER = re.compile(rf"(?<![A-Za-z]){_NUM}\s*(?:{_UNITS})(?![A-Za-z])")
+_DRUGS = json.loads(Path(__file__).with_name("frontier_terms.json").read_text(encoding="utf-8"))["drugs"]
+_DRUG_TERMS = set(ADT_DRUGS) | {term for drug in _DRUGS for term in drug["terms"] + drug["portrait_values"]}
+_OTHER_DRUGS = ("度他雄胺", "非那雄胺", "坦索罗辛", "他达拉非", "西地那非", "氟他胺")
+_DRUG_PATTERN = "|".join(re.escape(term) for term in sorted(_DRUG_TERMS.union(_OTHER_DRUGS)))
+_CHECKIN_COUNT = re.compile(rf"(?:{_NUM}\s*[个块次组].{{0,8}}(?:垫子|尿垫|起夜|夜尿|提肛|盆底)|"
+                            rf"(?:垫子|尿垫|起夜|夜尿|提肛|盆底).{{0,8}}{_NUM}\s*[个块次组])")
 _LEDGER_TERMS = re.compile(
     r"PSA|前列腺特异|血糖|血压|肌酐|血红蛋白|糖化|尿酸|胆固醇|甘油三酯|白细胞|转氨酶|ALT|AST|eGFR|睾酮|testosterone|"
     r"化验|检验|血常规|尿常规|血脂|尿垫|垫片|护垫|漏尿量|尿流|"
-    r"比卡鲁胺|亮丙瑞林|戈舍瑞林|度他雄胺|非那雄胺|坦索罗辛|他达拉非|西地那非|阿比特龙|恩杂鲁胺|氟他胺|"
-    r"ICIQ|EPIC|SSRS|量表", re.IGNORECASE)
+    rf"{_DRUG_PATTERN}|ICIQ|EPIC|SSRS|量表", re.IGNORECASE)
 
 
 def looks_like_ledger_fact(text: str) -> bool:
     """True for lines that are course-of-illness data (numbers with units, doses, lab or drug names)."""
-    return bool(_LEDGER_NUMBER.search(text) or _LEDGER_TERMS.search(text))
+    return bool(_LEDGER_NUMBER.search(text) or _LEDGER_TERMS.search(text) or _CHECKIN_COUNT.search(text))
 
 
 LEDGER_REFUSAL = "这是病程数据（数值、剂量、化验或用药），不记在记忆里，请改用 ledger_add 记进账本。"
@@ -115,6 +127,21 @@ def _strip_prefix(line_id: str) -> str:
 
 def _with_prefix(record_id: str) -> str:
     return LINE_PREFIX + record_id
+
+
+def _fields(value, required, optional=None):
+    if not isinstance(value, dict) or any(type(value.get(key)) is not kind for key, kind in required.items()):
+        raise Unavailable("memory platform returned unexpected fields")
+    for key, kind in (optional or {}).items():
+        if value.get(key) is not None and not isinstance(value[key], kind):
+            raise Unavailable("memory platform returned unexpected fields")
+    return value
+
+
+def _rows(value, required, optional=None):
+    if not isinstance(value, list):
+        raise Unavailable("memory platform returned a non-list collection")
+    return [_fields(row, required, optional) for row in value]
 
 
 def _session_id(subject: str, said_at: str) -> str:
@@ -277,7 +304,8 @@ class PlatformAdapter:
             await self._client.aclose()
             self._client = None
 
-    async def _request(self, method: str, path: str, subject: str, *, json_body=None, params=None, ok404=False):
+    async def _request(self, method: str, path: str, subject: str, *, json_body=None, params=None,
+                       ok404=False, expected=dict):
         if not subject or not str(subject).strip():
             raise MemoryRejected("subject_required", "memory calls need a subject", 400)
         client = self._ensure_client()
@@ -297,11 +325,8 @@ class PlatformAdapter:
             status = resp.status_code
             log.debug("memory %s %s -> %s platform_request=%s", method, path, status,
                       resp.headers.get("X-Open-Science-Request-Id"))
-            if status < 300:
-                try:
-                    return resp.json().get("data")
-                except ValueError:
-                    raise Unavailable("platform returned a non-JSON body") from None
+            if resp.is_success:
+                return response_object(resp, expected)
             code, message = self._error_of(resp)
             if status == 503 and code == "agent_memory_disabled":
                 raise Unavailable("memory API disabled for this key")
@@ -315,11 +340,12 @@ class PlatformAdapter:
                     await asyncio.sleep(delay)
                     continue
                 raise Unavailable(f"platform answered {last}")
-            if status == 404 and ok404:
+            if status == 404 and ok404 and code == "memory_not_found":
                 return None
-            if status == 401 or (status == 403 and code is None):
-                raise Unavailable(f"platform refused the memory key ({status})")
-            raise MemoryRejected(code or f"http_{status}", message or f"platform answered {status}", status)
+            record_missing = code == "memory_not_found" and path.startswith("/records/")
+            if status in (400, 404, 409) and (code in CALLER_ERRORS or record_missing):
+                raise MemoryRejected(code, message or f"platform answered {status}", status)
+            raise Unavailable(f"memory platform refused the request ({status})")
         raise Unavailable(last)
 
     @staticmethod
@@ -331,29 +357,44 @@ class PlatformAdapter:
         if isinstance(body, dict):
             err = body.get("error")
             if isinstance(err, dict):
-                return err.get("code") or body.get("code"), err.get("message")
-            return body.get("code"), err if isinstance(err, str) else None
+                code, message = err.get("code") or body.get("code"), err.get("message")
+            else:
+                code, message = body.get("code"), err
+            return code if isinstance(code, str) else None, message if isinstance(message, str) else None
         return None, None
 
     async def _ensure_subject(self, subject: str) -> None:
         if subject in self._known:
             return
-        await self._request("PUT", "/settings", subject, json_body={"learningPaused": False})
+        data = await self._request("PUT", "/settings", subject, json_body={"learningPaused": False})
+        if _fields(data, {"learningPaused": bool})["learningPaused"]:
+            raise Unavailable("memory learning is paused")
         self._known.add(subject)
 
     # -- records
     async def _records(self, subject: str) -> list[dict]:
-        data = await self._request("GET", "/records", subject, params={"pageSize": 200})
-        return [r for r in (data or []) if (r.get("status") or "active") == "active"]
+        data = await self._request("GET", "/records", subject, params={"pageSize": 200}, expected=list)
+        records = _rows(data, {"id": str}, {"value": str, "summary": str, "kind": str, "status": str,
+                                             "createdAt": str, "version": int, "evidence": list})
+        for record in records:
+            for item in _rows(record.get("evidence") or [], {}, {"externalSource": dict, "observedAt": str}):
+                _fields(item.get("externalSource") or {}, {}, {"client": str, "messageId": str, "saidAt": str})
+        return [r for r in records if (r.get("status") or "active") == "active"]
 
     async def _forgotten(self, subject: str) -> list[dict]:
         data = await self._request("GET", "/forgotten", subject)
-        return (data or {}).get("items") or []
+        items = _rows(data.get("items"), {"id": str}, {"text": str, "forgottenAt": str, "version": int, "restore": dict})
+        for item in items:
+            if item.get("restore") is not None:
+                _fields(item["restore"], {"expectedVersion": int})
+        return items
 
     # -- protocol
     async def open_context(self, subject: str) -> dict:
         ctx, records = await asyncio.gather(
             self._request("GET", "/context", subject, ok404=True), self._records(subject))
+        if ctx is not None:
+            _fields(ctx, {"platformText": str, "layers": list})
         lines = [_line_from_record(subject, r) for r in records]
         groups = _group(lines)
         if ctx is None and not lines:
@@ -379,14 +420,16 @@ class PlatformAdapter:
         data = await self._request("POST", "/remember", subject, json_body={
             "statement": statement,
             "source": {"client": CLIENT, "sessionId": session_id, "messageId": message_id, "saidAt": said_at}})
-        state = ((data or {}).get("pending") or {}).get("state")
+        state = _fields(data.get("pending"), {"state": str})["state"]
+        if state not in {"queued", "submitting", "pending", "completed", "uncertain"}:
+            raise Unavailable("memory platform did not accept the statement")
         return {"line_id": LINE_PREFIX + PENDING_PREFIX + message_id, "category": category, "text": text or statement,
                 "state": state, "message_id": message_id, "pending": state != "completed"}
 
     async def recall(self, subject: str, query: str, limit: int = 8) -> list[dict]:
         data = await self._request("POST", "/recall", subject, json_body={"query": query, "limit": max(1, min(int(limit), 50))})
         out = []
-        for it in (data or {}).get("items") or []:
+        for it in _rows(data.get("items"), {"content": str}, {"id": str, "kind": str, "updatedAt": str, "source": str}):
             text = (it.get("content") or "").strip()
             if not text:
                 continue
@@ -432,21 +475,24 @@ class PlatformAdapter:
             await self._forget_record(subject, rec)
             return {"line_id": _with_prefix(rec["id"]), "restorable": True}
         data = await self._request("POST", "/forget", subject, json_body={"statement": (text or "").strip()})
-        removed = int((data or {}).get("removed") or 0)
+        removed = _fields(data, {"removed": int})["removed"]
         if not removed:
             raise MemoryRejected("not_found", "nothing matching that was remembered", 404)
         return {"line_id": None, "restorable": False, "removed": removed}
 
     async def _forget_record(self, subject: str, rec: dict) -> None:
         try:
-            await self._request("POST", f"/records/{rec['id']}/forget", subject, json_body={"expectedVersion": rec.get("version")})
+            data = await self._request("POST", f"/records/{rec['id']}/forget", subject,
+                                       json_body={"expectedVersion": rec.get("version")})
         except MemoryRejected as e:
-            if e.status != 409:
+            if e.code != "memory_conflict":
                 raise
             fresh = next((r for r in await self._records(subject) if r["id"] == rec["id"]), None)
             if fresh is None:
                 raise
-            await self._request("POST", f"/records/{rec['id']}/forget", subject, json_body={"expectedVersion": fresh.get("version")})
+            data = await self._request("POST", f"/records/{rec['id']}/forget", subject,
+                                       json_body={"expectedVersion": fresh.get("version")})
+        _fields(data, {"id": str})
 
     async def restore(self, subject: str, line_id: str) -> dict:
         rid = _strip_prefix(line_id)
@@ -454,7 +500,8 @@ class PlatformAdapter:
         if item is None:
             raise MemoryRejected("not_found", "that line is not in the forgotten list", 404)
         version = ((item.get("restore") or {}).get("expectedVersion")) or item.get("version")
-        await self._request("POST", f"/records/{rid}/restore", subject, json_body={"expectedVersion": version})
+        data = await self._request("POST", f"/records/{rid}/restore", subject, json_body={"expectedVersion": version})
+        _fields(data, {"id": str})
         return {"line_id": _with_prefix(rid), "restored": True}
 
     async def list(self, subject: str) -> dict:
@@ -477,19 +524,17 @@ class PlatformAdapter:
         data = await self._request("POST", "/episodes", subject, json_body={
             "sessionId": _session_id(subject, str(said)),
             "messages": [{"role": "user", "text": t[:12000]} for t in kept[:200]]})
-        cand = (data or {}).get("candidateId")
-        rev = ((data or {}).get("confirm") or {}).get("expectedRevision")
-        if not cand:
-            return {"accepted": False, "reason": "platform_gave_no_candidate"}
+        cand = _fields(data, {"candidateId": str})["candidateId"]
+        rev = _fields(data.get("confirm"), {"expectedRevision": int})["expectedRevision"]
         done = await self._request("POST", f"/notes/{cand}/confirm", subject, json_body={"expectedRevision": rev})
-        adm = (done or {}).get("admission") or {}
-        return {"accepted": True, "job_id": cand, "state": adm.get("state"), "kept": len(kept),
-                "revision": (done or {}).get("revision", rev)}
+        adm = _fields(done.get("admission"), {"state": str})
+        return {"accepted": True, "job_id": cand, "state": adm["state"], "kept": len(kept),
+                "revision": _fields(done, {}, {"revision": int}).get("revision", rev)}
 
     async def turn_state(self, subject: str, job_id: str, revision: int | None = None) -> str | None:
         """Re-confirming is idempotent and reports progress (admission.state)."""
         data = await self._request("POST", f"/notes/{job_id}/confirm", subject, json_body={"expectedRevision": revision})
-        return (((data or {}).get("admission")) or {}).get("state")
+        return _fields(data.get("admission"), {"state": str})["state"]
 
     async def overview(self, subject: str) -> dict:
         records, dash = await asyncio.gather(self._records(subject), self._request("GET", "/dashboard", subject))
@@ -497,7 +542,8 @@ class PlatformAdapter:
         counts = {c: 0 for c in CATEGORIES}
         for ln in lines:
             counts[ln["category"]] += 1
-        changes = (dash or {}).get("recentChanges") or []
+        _fields(dash, {"recentChanges": list, "forgotten": list})
+        changes = _rows(dash["recentChanges"], {}, {key: str for key in ("at", "changedAt", "updatedAt", "createdAt")})
         last = None
         for ch in changes:
             last = to_cn_iso(ch.get("at") or ch.get("changedAt") or ch.get("updatedAt") or ch.get("createdAt"))
@@ -505,7 +551,7 @@ class PlatformAdapter:
                 break
         if last is None and lines:
             last = max((ln["created_at"] or "" for ln in lines), default=None) or None
-        return {"counts": counts, "total": len(lines), "forgotten": len((dash or {}).get("forgotten") or []),
+        return {"counts": counts, "total": len(lines), "forgotten": len(dash["forgotten"]),
                 "last_change": last}
 
 
@@ -525,8 +571,9 @@ class FakeAdapter:
     """Deterministic in-memory twin. A remembered line becomes visible after `delay_s` of fake time
     (default 0); `tick(seconds)` moves the fake clock. States mirror the platform: pending -> completed."""
 
-    def __init__(self, delay_s: float = 0.0):
+    def __init__(self, delay_s: float = 0.0, *, persistent: bool = False):
         self.delay_s = delay_s
+        self._persistent = persistent
         self._t = 0.0
         self._seq = 0
         self._lines: dict[str, dict[str, dict]] = {}      # patient -> id -> line
@@ -542,7 +589,28 @@ class FakeAdapter:
             raise MemoryRejected("subject_required", "memory calls need a subject", 400)
 
     def _p(self, subject: str) -> dict[str, dict]:
+        if self._persistent:
+            row = db.connect().execute("SELECT list_json FROM memory_cache WHERE patient=?", (subject,)).fetchone()
+            return json.loads(row[0]) if row else {}
         return self._lines.setdefault(subject, {})
+
+    @contextmanager
+    def _edit_lines(self, subject: str):
+        if not self._persistent:
+            yield self._p(subject)
+            return
+        with db.tx() as conn:
+            lines = self._p(subject)
+            yield lines
+            conn.execute(
+                """INSERT INTO memory_cache(patient,list_json,fetched_at) VALUES (?,?,?)
+                   ON CONFLICT(patient) DO UPDATE SET list_json=excluded.list_json,fetched_at=excluded.fetched_at""",
+                (subject, json.dumps(lines, ensure_ascii=False), now_iso()),
+            )
+
+    def _new_id(self) -> str:
+        self._seq += 1
+        return uuid.uuid4().hex if self._persistent else f"{self._seq:06d}"
 
     def _ready(self, ln: dict) -> bool:
         return self._t >= ln["ready_at"]
@@ -572,20 +640,18 @@ class FakeAdapter:
             raise MemoryRejected("invalid_argument", "nothing to remember", 400)
         said_at = said_at or now_iso()
         category = category if category in CATEGORIES else infer_category(statement)
-        self._seq += 1
-        message_id = ("m-" + re.sub(r"[^A-Za-z0-9_.:-]", "", request_id)[:60]) if request_id else f"m-fake{self._seq:06d}"
-        for ln in self._p(subject).values():
-            if ln["message_id"] == message_id:      # same source key: idempotent
-                return {"line_id": LINE_PREFIX + PENDING_PREFIX + message_id, "category": ln["category"],
-                        "text": ln["text"], "state": "completed" if self._ready(ln) else "pending",
-                        "message_id": message_id, "pending": not self._ready(ln)}
-        rid = f"nm_fake{self._seq:06d}"
-        ln = {"line_id": _with_prefix(rid), "rid": rid, "text": (text or statement).strip(), "category": category,
-              "created_at": to_cn_iso(said_at), "source": {"date": day_of(said_at), "text": statement},
-              "message_id": message_id, "version": 1, "status": "active", "ready_at": self._t + self.delay_s,
-              "forgotten_at": None}
-        self._p(subject)[rid] = ln
-        return {"line_id": LINE_PREFIX + PENDING_PREFIX + message_id, "category": category, "text": ln["text"],
+        suffix = self._new_id()
+        message_id = "m-" + request_id if request_id else f"m-fake{suffix}"
+        with self._edit_lines(subject) as lines:
+            ln = next((ln for ln in lines.values() if ln["message_id"] == message_id), None)
+            if ln is None:
+                rid = f"nm_fake{suffix}"
+                ln = {"line_id": _with_prefix(rid), "rid": rid, "text": (text or statement).strip(), "category": category,
+                      "created_at": to_cn_iso(said_at), "source": {"date": day_of(said_at), "text": statement},
+                      "message_id": message_id, "version": 1, "status": "active", "ready_at": self._t + self.delay_s,
+                      "forgotten_at": None}
+                lines[rid] = ln
+        return {"line_id": LINE_PREFIX + PENDING_PREFIX + message_id, "category": ln["category"], "text": ln["text"],
                 "state": "completed" if self._ready(ln) else "pending", "message_id": message_id,
                 "pending": not self._ready(ln)}
 
@@ -600,9 +666,9 @@ class FakeAdapter:
         return [{"line_id": ln["line_id"], "text": ln["text"], "category": ln["category"],
                  "updated_at": ln["created_at"], "origin": "memory"} for _, ln in scored[:limit]]
 
-    def _find(self, subject: str, line_id: str, status: str) -> dict | None:
+    def _find(self, lines: dict, line_id: str, status: str) -> dict | None:
         rid = _strip_prefix(line_id)
-        for ln in self._p(subject).values():
+        for ln in lines.values():
             if ln["status"] != status:
                 continue
             if rid == ln["rid"] or rid == PENDING_PREFIX + ln["message_id"]:
@@ -615,29 +681,31 @@ class FakeAdapter:
         self._need(subject)
         if not line_id and not (text and text.strip()):
             raise MemoryRejected("invalid_argument", "line_id or text is required", 400)
-        if line_id:
-            ln = self._find(subject, line_id, "active")
+        with self._edit_lines(subject) as lines:
+            if not line_id:
+                active = [ln for ln in lines.values() if ln["status"] == "active" and self._ready(ln)]
+                hit = match_line(active, text or "")
+                if hit is None:
+                    raise MemoryRejected("not_found", "nothing matching that was remembered", 404)
+                line_id = hit["line_id"]
+            ln = self._find(lines, line_id, "active")
             if ln is None:
-                if self._find(subject, line_id, "forgotten"):
+                if self._find(lines, line_id, "forgotten"):
                     return {"line_id": _with_prefix(_strip_prefix(line_id)), "restorable": True, "already": True}
                 raise MemoryRejected("not_found", "no such memory line (it may not be written yet)", 404)
-        else:
-            hit = match_line([self._public(x) for x in self._visible(subject)], text or "")
-            if hit is None:
-                raise MemoryRejected("not_found", "nothing matching that was remembered", 404)
-            ln = self._find(subject, hit["line_id"], "active")
-        ln["status"] = "forgotten"
-        ln["version"] += 1
-        ln["forgotten_at"] = to_cn_iso(now_iso())
+            ln["status"] = "forgotten"
+            ln["version"] += 1
+            ln["forgotten_at"] = to_cn_iso(now_iso())
         return {"line_id": ln["line_id"], "restorable": True}
 
     async def restore(self, subject: str, line_id: str) -> dict:
         self._need(subject)
-        ln = self._find(subject, line_id, "forgotten")
-        if ln is None:
-            raise MemoryRejected("not_found", "that line is not in the forgotten list", 404)
-        ln["status"] = "active"
-        ln["version"] += 1
+        with self._edit_lines(subject) as lines:
+            ln = self._find(lines, line_id, "forgotten")
+            if ln is None:
+                raise MemoryRejected("not_found", "that line is not in the forgotten list", 404)
+            ln["status"] = "active"
+            ln["version"] += 1
         return {"line_id": ln["line_id"], "restored": True}
 
     async def list(self, subject: str) -> dict:
@@ -653,8 +721,7 @@ class FakeAdapter:
         kept = patient_words(turn)
         if not kept:
             return {"accepted": False, "reason": "no_patient_words"}
-        self._seq += 1
-        job = f"fakejob{self._seq:06d}"
+        job = f"fakejob{self._new_id()}"
         self._turns[job] = {"ready_at": self._t + self.delay_s, "texts": kept}
         for i, t in enumerate(kept):          # the fake "extracts" each patient sentence as a line
             await self.remember(subject, t, None, t, request_id=f"{job}-{i}")

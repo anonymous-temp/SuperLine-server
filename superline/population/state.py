@@ -135,7 +135,6 @@ class Population:
                             ((e, p, f, json.dumps(old, ensure_ascii=False), json.dumps(new, ensure_ascii=False), t)
                              for e, _, p, f, old, new, t in self._journal),
                         )
-                        bus.save(self.conn)
             except BaseException:
                 for _, i, _, field, previous, _, _ in reversed(self._journal):
                     self._write(i, field, previous)

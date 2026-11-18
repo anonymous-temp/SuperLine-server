@@ -1,7 +1,12 @@
 """P0 kernel: clock, bus, db, points."""
 import asyncio
 
+import pytest
+from starlette.testclient import TestClient
+
 from superline import bus, clock, db, ids, points
+from superline.app import create_app
+from superline.config import CONFIG, Config
 
 
 def test_clock_rate_and_advance():
@@ -42,3 +47,18 @@ def test_points_and_levels():
     assert points.continence_level(0, 1.0) == 0 and points.continence_level(2, None) == 2
     assert points.continence_level(1, 60) == 4 and points.continence_level(None, None) is None
     assert ids.from_cohort("P043") == ids.ZHOU == "P000043"
+
+
+@pytest.mark.parametrize("kind", ["memory", "frontier", "matching"])
+def test_invalid_integration_mode_fails_config(kind, monkeypatch):
+    name = f"SUPERLINE_{kind.upper()}"
+    monkeypatch.setenv(name, "unknown")
+    with pytest.raises(ValueError, match=name):
+        Config()
+
+
+def test_healthz_reports_selected_integration_modes(monkeypatch):
+    monkeypatch.setattr(CONFIG, "memory", "platform")
+    assert TestClient(create_app()).get("/healthz").json()["integrations"] == {
+        "memory": "platform", "frontier": "fake", "matching": "fake",
+    }

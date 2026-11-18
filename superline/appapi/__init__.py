@@ -58,6 +58,7 @@ def init():
     from ..app import register_shutdown, register_startup
     register_shutdown(shutdown)
     register_startup(scheduler)
+    reports.clean_legacy_copy()
     clock.on_advance(dispatch_due, key="appapi.due")
     dispatch_due()
 
@@ -159,6 +160,11 @@ async def confirm(request):
         confirmations.reference(kind, ref)
         if decision not in ("confirm", "decline"):
             raise ledger.RuleError("invalid_argument", "请选择确认或拒绝")
+        if kind == "trial":
+            from ..integrations.trials_catalogue import get
+
+            if get(ref) is None:
+                raise ledger.RuleError("not_found", "找不到这个试验")
         patient = request.state.patient
         with db.tx() as conn:
             if kind == "proposal" and bookings.proposal(patient, ref, conn=conn)["status"] != "held":
@@ -192,6 +198,7 @@ def _validate_turn(data):
 async def turns(request):
     try:
         req, turn = _validate_turn(await read_json(request))
+        args_hash = ledger.request_hash({"turn": turn})
     except ledger.RuleError as exc:
         return problem(exc)
     patient = request.state.patient
@@ -199,7 +206,10 @@ async def turns(request):
 
     async with request_lock(request, patient, req):
         conn = db.connect()
-        result = ledger.replay(conn, patient, req)
+        try:
+            result = ledger.replay(conn, patient, req, "turns", args_hash)
+        except ledger.RuleError as exc:
+            return problem(exc)
         if result is not None:
             return respond(result, 202)
         from ..tools.memory import submit_turn_for
@@ -208,9 +218,10 @@ async def turns(request):
         except Unavailable:
             audit.record("memory_turn_unavailable", patient=patient, request_id=req)
             return respond({"accepted": True, "memory_unavailable": True}, 202)
+        except ledger.RuleError as exc:
+            return problem(exc)
         with db.tx() as tx:
-            if ledger.replay(tx, patient, req) is None:
-                ledger.remember(tx, patient, req, "turns", result)
+            ledger.remember(tx, patient, req, "turns", args_hash, result)
     return respond(result, 202)
 
 

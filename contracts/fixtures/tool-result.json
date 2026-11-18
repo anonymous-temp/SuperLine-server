@@ -5,6 +5,7 @@
   "today": "2026-11-18",
   "as_of": "2026-11-18T09:02:11+08:00",
   "data": {
+   "observed_at": "2026-11-18",
    "recorded": [
     5531,
     5532
@@ -13,7 +14,7 @@
     "ICIQ"
    ]
   },
-  "say": "已记下。ICIQ 问卷今天到期，可以顺带问一下。",
+  "say": "已记为 11-18。可以问一下到期的问卷。",
   "warnings": []
  },
  {
@@ -32,10 +33,12 @@
   "today": "2026-11-18",
   "data": {
    "status": "already_recorded",
+   "observed_at": "2026-11-18",
    "existing": {
     "id": 5531
    }
   },
+  "say": "11-18 已有记录，可用更正功能修改。",
   "duplicate": false
  }
 ]

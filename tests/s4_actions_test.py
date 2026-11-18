@@ -6,8 +6,9 @@ from starlette.testclient import TestClient
 
 from superline import auth, clock, db, integrations
 from superline.config import CONFIG
-from superline.integrations import frontier, memory
+from superline.integrations import base, frontier, memory
 from superline.tools import trials
+from superline.integrations.base import Unavailable
 from superline import pages
 
 PATIENT = "P000043"
@@ -34,7 +35,7 @@ def token(ttl=3600):
 
 def test_memory_list_forget_restore_and_edit(app, monkeypatch):
     adapter = memory.FakeAdapter()
-    monkeypatch.setattr(pages, "get_memory", lambda: adapter)
+    monkeypatch.setattr(base, "get_memory", lambda: adapter)
     with TestClient(app) as client:
         assert client.get("/m/api/memory").status_code == 401
         assert client.get("/m/api/memory", params={"t": token(-1)}).status_code == 401
@@ -77,7 +78,7 @@ def test_memory_edit_is_forget_then_remember(app, monkeypatch):
             calls.append(("remember", patient, text, category, source_text))
             return {"line_id": "mem:new", "text": text, "category": category}
 
-    monkeypatch.setattr(pages, "get_memory", lambda: Adapter())
+    monkeypatch.setattr(base, "get_memory", lambda: Adapter())
     with TestClient(app) as client:
         response = client.post("/m/api/memory/edit", params={"t": token()}, json={
             "line_id": "mem:old", "text": "周四上午复诊", "category": "doing", "source_text": "我想周四上午复诊"})
@@ -129,11 +130,11 @@ def test_feedback_uses_frontier_logic_and_updates_push_row(app):
 def test_unavailable_memory_does_not_invent_lines(app, monkeypatch):
     class Down:
         async def list(self, patient):
-            raise RuntimeError("down")
+            raise Unavailable("down")
 
-    monkeypatch.setattr(pages, "get_memory", lambda: Down())
+    monkeypatch.setattr(base, "get_memory", lambda: Down())
     with TestClient(app) as client:
         response = client.get("/m/api/memory", params={"t": token()})
-    assert response.status_code == 200
-    assert response.json()["groups"] == {"about": [], "habit": [], "doing": []}
+    assert response.status_code == 503
+    assert not response.json().get("groups")
     assert "现在取不到" in response.json()["error"]["message"]

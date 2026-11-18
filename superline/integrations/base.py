@@ -13,6 +13,18 @@ class Unavailable(Exception):
     """The platform could not be reached or refused; tools turn this into error code `unavailable`."""
 
 
+def response_object(response, expected=dict):
+    """Decode a platform envelope and validate the data container."""
+    try:
+        body = response.json()
+    except ValueError:
+        raise Unavailable("platform returned a non-JSON body") from None
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, expected):
+        raise Unavailable("platform returned an unexpected response shape")
+    return data
+
+
 class MemoryAdapter(Protocol):
     async def open_context(self, subject: str) -> dict: ...
     async def remember(self, subject: str, text: str, category: str | None, source_text: str | None) -> dict: ...
@@ -38,11 +50,13 @@ _cache: dict[str, object] = {}
 
 
 def _get(kind: str, mode: str):
+    if mode not in {"platform", "fake"}:
+        raise ValueError(f"Invalid {kind} integration mode")
     key = f"{kind}:{mode}"
     if key not in _cache:
         mod = importlib.import_module(f"superline.integrations.{kind}")
         cls = getattr(mod, "PlatformAdapter" if mode == "platform" else "FakeAdapter")
-        _cache[key] = cls()
+        _cache[key] = cls(persistent=True) if kind == "memory" and mode == "fake" else cls()
     return _cache[key]
 
 

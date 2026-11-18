@@ -12,6 +12,13 @@ def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
+def _integration_mode(name: str) -> str:
+    mode = _env(name, "fake")
+    if mode not in {"fake", "platform"}:
+        raise ValueError(f"{name} must be 'fake' or 'platform'")
+    return mode
+
+
 @dataclass
 class Config:
     bind: str = field(default_factory=lambda: _env("SUPERLINE_BIND", "0.0.0.0"))
@@ -24,9 +31,9 @@ class Config:
     doc_n: int = field(default_factory=lambda: int(_env("SUPERLINE_DOC_N", "300000")))
     detail_n: int = field(default_factory=lambda: int(_env("SUPERLINE_DETAIL_N", "20000")))
     seed: int = field(default_factory=lambda: int(_env("SUPERLINE_SEED", "20261118")))
-    memory: str = field(default_factory=lambda: _env("SUPERLINE_MEMORY", "fake"))
-    frontier: str = field(default_factory=lambda: _env("SUPERLINE_FRONTIER", "fake"))
-    matching: str = field(default_factory=lambda: _env("SUPERLINE_MATCHING", "fake"))
+    memory: str = field(default_factory=lambda: _integration_mode("SUPERLINE_MEMORY"))
+    frontier: str = field(default_factory=lambda: _integration_mode("SUPERLINE_FRONTIER"))
+    matching: str = field(default_factory=lambda: _integration_mode("SUPERLINE_MATCHING"))
     wm_delay_ms: int = field(default_factory=lambda: int(_env("SUPERLINE_WM_DELAY_MS", "0")))
     engine: bool = field(default_factory=lambda: _env("SUPERLINE_ENGINE", "1") == "1")
 

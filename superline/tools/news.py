@@ -49,6 +49,8 @@ async def news_feedback(ctx, args: dict) -> dict:
         r = frontier.record_feedback(ctx.patient, fb, args.get("item_id"))
     except KeyError:
         raise ToolError("not_found", "没有找到这条推送。")
+    if fb == "not_this_kind" and r["topic"] is None:
+        return {"data": {"status": "not_recorded", **r}, "say": "请指出具体哪条推送，才能记下不想看的主题。"}
     say = {"less": "记下了，以后少推一些。", "not_this_kind": "记下了，这一类以后不再推。", "useful": "记下了，这条对他有用。"}[fb]
     return {"data": {"status": "recorded", **r}, "say": say}
 

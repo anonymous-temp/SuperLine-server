@@ -15,6 +15,16 @@ _run_lock = None
 _task = None
 
 
+def patient_beacons(patient):
+    state = get_state()
+    try:
+        index = state.index(patient)
+    except ValueError:
+        return []
+    with state.lock:
+        return state.beacons(index)
+
+
 def get_state():
     if _state is None:
         init()

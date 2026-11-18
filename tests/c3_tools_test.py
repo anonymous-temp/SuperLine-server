@@ -138,7 +138,7 @@ async def test_failure_posts_a_plain_message_and_no_card(env):
     assert len(env.inbox.messages) == 1 and env.inbox.messages[0]["card"] is None and "没能完成" in env.inbox.messages[0]["speak"]
     assert not [e for e in bus.recent(10) if e["kind"] == "trial.match_result"]
     r = await T.trial_match_result(CTX, {})
-    assert r["data"]["runs"][0]["status"] == "failed" and "没有完成" in r["say"]
+    assert r["data"]["runs"][0]["status"] == "failed" and r["say"] == env.inbox.messages[0]["speak"]
     # a failed run may be retried
     env.ad.service.executor = m.FakeExecutor(0.01)
     again = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000009"})

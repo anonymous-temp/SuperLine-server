@@ -49,7 +49,7 @@ def _rejected(e: MemoryRejected) -> ToolError:
     if e.code in ("memory_content_refused",):
         return ToolError("invalid_argument", "这句话不能记（可能含身份证号、银行卡号之类的隐私信息），不要重试。")
     if e.code == "memory_conflict":
-        return ToolError("invalid_argument", "同一条编号下内容变了，请换一个新的 request_id。")
+        return ToolError("invalid_argument", "这条记忆的内容已变更，请刷新后再试。")
     return ToolError("invalid_argument", "这次没有记成，请换个说法再试。")
 
 
@@ -70,6 +70,8 @@ async def mem_open(ctx: ToolContext, args: dict) -> dict:
         data = await _adapter().open_context(ctx.patient)
     except Unavailable:
         raise _unavailable() from None
+    except MemoryRejected as e:
+        raise _rejected(e) from None
     out = {"address_as": data.get("address_as"), "about": data.get("about", []), "habits": data.get("habits", []),
            "doing": data.get("doing", []), "text": data.get("text", "")}
     res = {"data": out, "as_of": clock.iso()}
@@ -86,18 +88,13 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
         raise ToolError("invalid_argument", "要记的内容不能为空。")
     if category is not None and category not in CATEGORIES:
         raise ToolError("invalid_argument", "category 只能是 about、habit、doing。")
-    if looks_like_ledger_fact(text) or (source_text and looks_like_ledger_fact(source_text)):
+    try:
+        r = await remember_line(ctx.patient, text, category, source_text, request_id=ctx.request_id)
+    except ToolError as exc:
+        if exc.error.get("reason") != "ledger_fact":
+            raise
         return {"data": {"status": "not_remembered", "reason": "ledger_fact", "use_tool": "ledger_add"},
                 "say": LEDGER_REFUSAL, "as_of": clock.iso()}
-    try:
-        r = await _adapter().remember(ctx.patient, text, category, source_text, request_id=ctx.request_id)
-    except Unavailable:
-        raise _unavailable() from None
-    except MemoryRejected as e:
-        raise _rejected(e) from None
-    _publish("xiaoyin.memory_add", ctx.patient,
-             {"line_id": r["line_id"], "category": r["category"], "text_preview": _preview(text)},
-             f"小茵记住了{_who(ctx.patient)}的一件事")
     return {"data": {"status": "remembered", "line_id": r["line_id"], "category": r["category"],
                      "pending": bool(r.get("pending", True))},
             "say": "已经记下，过一会儿会出现在“我的记忆”里。", "as_of": clock.iso()}
@@ -125,15 +122,7 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
     text = str(args.get("text") or "").strip() or None
     if not line_id and not text:
         raise ToolError("invalid_argument", "请给出 line_id，或者用原话描述要忘掉哪条。")
-    try:
-        r = await _adapter().forget(ctx.patient, line_id, text)
-    except Unavailable:
-        raise _unavailable() from None
-    except MemoryRejected as e:
-        raise _rejected(e) from None
-    if not r.get("already"):
-        _publish("xiaoyin.memory_forget", ctx.patient, {"line_id": r.get("line_id")},
-                 f"小茵忘掉了{_who(ctx.patient)}的一条记忆")
+    r = await forget_line(ctx.patient, line_id, text)
     return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True))},
             "say": "已经忘掉，需要的话可以在“我的记忆”里恢复。" if r.get("restorable", True) else "已经忘掉。",
             "as_of": clock.iso()}
@@ -144,6 +133,8 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
         data = await _adapter().list(ctx.patient)
     except Unavailable:
         raise _unavailable() from None
+    except MemoryRejected as e:
+        raise _rejected(e) from None
     groups = {c: [_out_line(ln) for ln in data["groups"].get(c, [])] for c in CATEGORIES}
     total = sum(len(v) for v in groups.values())
     res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total}, "as_of": clock.iso()}
@@ -182,7 +173,10 @@ async def submit_turn_for(patient: str, turn: list[dict]) -> dict:
     dropped = sum(1 for m in turn or [] if m.get("role") == "user") - len(messages)
     if not messages:
         return {"accepted": False, "reason": "no_patient_words", "kept": 0, "dropped": max(dropped, 0)}
-    r = await _adapter().submit_turn(patient, messages)
+    try:
+        r = await _adapter().submit_turn(patient, messages)
+    except MemoryRejected as exc:
+        raise _rejected(exc) from None
     _invalidate(patient)
     return {**r, "kept": len(messages), "dropped": max(dropped, 0)}
 
@@ -218,17 +212,48 @@ async def orbit_view(patient: str) -> dict:
     return {"patient": patient, "lines": lines, "counts": counts, "server_time": clock.iso()}
 
 
-async def forget_line(patient: str, line_id: str) -> dict:
-    """Page action: forget one line (publishes the event)."""
-    r = await _adapter().forget(patient, line_id, None)
+def check_remember_text(text: str, source_text: str | None) -> None:
+    if looks_like_ledger_fact(text) or (source_text and looks_like_ledger_fact(source_text)):
+        raise ToolError("invalid_argument", "这是病程数据，请记到账本。", reason="ledger_fact")
+
+
+async def remember_line(patient: str, text: str, category: str | None, source_text: str | None,
+                        *, request_id: str | None = None) -> dict:
+    check_remember_text(text, source_text)
+    try:
+        r = await _adapter().remember(patient, text, category, source_text, request_id=request_id)
+    except Unavailable:
+        raise _unavailable() from None
+    except MemoryRejected as exc:
+        raise _rejected(exc) from None
+    _publish("xiaoyin.memory_add", patient,
+             {"line_id": r["line_id"], "category": r["category"], "text_preview": _preview(text)},
+             f"小茵记住了{_who(patient)}的一件事")
+    return r
+
+
+async def forget_line(patient: str, line_id: str | None, text: str | None = None) -> dict:
+    """Forget a line and publish its event."""
+    try:
+        r = await _adapter().forget(patient, line_id, text)
+    except Unavailable:
+        raise _unavailable() from None
+    except MemoryRejected as exc:
+        raise _rejected(exc) from None
     if not r.get("already"):
-        _publish("xiaoyin.memory_forget", patient, {"line_id": r.get("line_id")}, f"{_who(patient)}忘掉了一条记忆")
-    _invalidate(patient)
+        _publish("xiaoyin.memory_forget", patient, {"line_id": r.get("line_id")}, f"小茵忘掉了{_who(patient)}的一条记忆")
+    else:
+        _invalidate(patient)
     return r
 
 
 async def restore_line(patient: str, line_id: str) -> dict:
     """Page action: restore a forgotten line."""
-    r = await _adapter().restore(patient, line_id)
+    try:
+        r = await _adapter().restore(patient, line_id)
+    except Unavailable:
+        raise _unavailable() from None
+    except MemoryRejected as exc:
+        raise _rejected(exc) from None
     _invalidate(patient)
     return r

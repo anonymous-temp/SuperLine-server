@@ -156,11 +156,12 @@ async def test_plugin_uninstalled_gets_installed(tmp_db):
     assert res["status"] == "done" and ("POST", "/api/patient-matching") in p.calls
 
 
-async def test_plugin_never_effective_fails_with_state(tmp_db):
+async def test_plugin_never_effective_fails_with_state(tmp_db, caplog):
     p = FakePlatform(plugin_states=["failed"])
     ad, _ = make(p, tmp_db, plugin_timeout_s=30)
     _, res = await run_one(ad)
-    assert res["status"] == "failed" and res["error"]["where"] == "plugin_not_effective" and "failed" in res["error"]["message"]
+    assert res["status"] == "failed" and res["error"]["code"] == "plugin_not_effective"
+    assert "patient-matching plugin still 'failed'" in caplog.text
 
 
 async def test_expired_session_relogs_in(tmp_db):
@@ -178,6 +179,7 @@ async def test_queue_runs_one_at_a_time_in_order(tmp_db):
 
     async def tracked(ctx):
         order.append(("start", ctx.job_id))
+        p.report = sample_report(ctx.job["trial_id"])
         r = await orig(ctx)
         order.append(("end", ctx.job_id))
         return r
@@ -356,7 +358,7 @@ async def test_run_missing_from_list_is_looked_up_directly(tmp_db):
     assert res["status"] == "done"
 
 
-async def test_run_missing_everywhere_reports_the_fields_it_saw(tmp_db):
+async def test_malformed_run_returns_unavailable(tmp_db):
     import httpx
 
     def fn(req, orig):
@@ -368,7 +370,7 @@ async def test_run_missing_everywhere_reports_the_fields_it_saw(tmp_db):
     p = _wrap(FakePlatform(), fn)
     ad, _ = make(p, tmp_db)
     _, res = await run_one(ad)
-    assert res["status"] == "failed" and res["error"]["code"] == "run_missing" and "phase" in res["error"]["message"]
+    assert res["status"] == "failed" and res["error"]["code"] == "unavailable"
 
 
 async def test_report_path_is_found_in_run_events_when_transcript_lacks_it(tmp_db):

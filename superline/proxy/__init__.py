@@ -1,5 +1,6 @@
 """Device-authenticated OpenAI wire protocol forwarding to DeepSeek."""
 import json
+import re
 import time
 
 import httpx
@@ -14,6 +15,7 @@ from ..config import CONFIG
 UPSTREAM = "https://api.deepseek.com/v1/chat/completions"
 MAX_BODY = 2 * 1024 * 1024
 MODEL = "deepseek-flash"
+CONFIRM_TOKEN = re.compile(rb"cfm_[A-Za-z0-9_-]{32}")
 transport = None
 
 
@@ -131,6 +133,7 @@ async def chat(request):
                 raise ValueError
             data["stream_options"] = {**options, "include_usage": True}
         payload = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+        payload = CONFIRM_TOKEN.sub(b"[redacted]", payload)
     except (ValueError, UnicodeError):
         return _error("请求格式有误", 400)
 
@@ -154,6 +157,18 @@ async def chat(request):
     except BaseException:
         await client.aclose()
         raise
+    if upstream.status_code >= 400:
+        status = upstream.status_code
+        await client.aclose()
+        _record(MODEL, started, status, None)
+        message = "现在取不到模型服务，请稍后再试"
+        if status == 429:
+            message = "模型服务请求过多，请稍后再试"
+        response = _error(message, status)
+        retry_after = upstream.headers.get("Retry-After", "")
+        if re.fullmatch(r"[0-9]{1,8}", retry_after):
+            response.headers["Retry-After"] = retry_after
+        return response
     headers = _proxy_headers(upstream)
     if stream and upstream.is_success:
         return StreamingResponse(_relay(client, upstream, started), upstream.status_code, headers=headers)

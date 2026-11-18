@@ -19,7 +19,7 @@ import httpx
 
 from .. import bus, clock, db, ids
 from ..config import CONFIG
-from .base import Unavailable
+from .base import Unavailable, response_object
 
 log = logging.getLogger("superline.frontier")
 
@@ -52,8 +52,23 @@ def _parse_dt(s) -> datetime | None:
 
 def normalize_item(raw: dict) -> dict:
     """Platform card -> contract item {item_id, title, summary, url, source, published_at, topics, language}."""
+    if not isinstance(raw, dict) or type(raw.get("id")) not in (str, int) or raw["id"] == "":
+        raise Unavailable("frontier item is missing its id")
+    for key in ("titleZh", "title", "titleRaw", "summary", "url", "sourceType", "lang",
+                "publishedAt", "timelineAt", "evidenceType"):
+        if raw.get(key) is not None and not isinstance(raw[key], str):
+            raise Unavailable("frontier item has invalid text fields")
+    for key in ("tags", "specialties"):
+        collection = raw.get(key)
+        if collection is not None and (not isinstance(collection, list) or not all(
+            isinstance(t, dict) and all(t.get(f) is None or isinstance(t[f], str)
+                                        for f in ("name", "slug", "label", "key")) for t in collection
+        )):
+            raise Unavailable("frontier item has invalid topics")
     src = raw.get("source")
     src_name = src.get("name") if isinstance(src, dict) else (src or "")
+    if src_name is not None and not isinstance(src_name, str):
+        raise Unavailable("frontier item has an invalid source")
     topics = [t.get("name") or t.get("slug") for t in raw.get("tags") or [] if isinstance(t, dict)]
     topics += [t.get("label") or t.get("key") for t in raw.get("specialties") or [] if isinstance(t, dict)]
     pub = _parse_dt(raw.get("publishedAt") or raw.get("timelineAt"))
@@ -106,6 +121,7 @@ class PlatformAdapter:
         r = await self._send("POST", "/api/auth/login", json={"username": a["username"], "password": a["password"]}, auth=False)
         if r.status_code != 200:
             raise Unavailable(f"login failed: {r.status_code}")
+        response_object(r)
         self._login_at = time.time()
 
     async def _send(self, method: str, path: str, auth: bool = True, **kw) -> httpx.Response:
@@ -130,15 +146,15 @@ class PlatformAdapter:
                 r = await self._send("GET", path, params=params)
         if r.status_code != 200:
             raise Unavailable(f"platform answered {r.status_code}")
-        try:
-            return r.json()["data"]
-        except (ValueError, KeyError) as e:
-            raise Unavailable("platform answered garbage") from e
+        return response_object(r)
 
     async def _items(self, extra: dict, limit: int, window: str = "7d") -> list[dict]:
         params = {"view": "all", "window": window, "limit": min(limit, 50), **extra}
         data = await self._get("/api/frontier/items", params)
-        return data.get("items") or []
+        items = data.get("items")
+        if not isinstance(items, list):
+            raise Unavailable("frontier response is missing its items list")
+        return [normalize_item(item) for item in items]
 
     async def recent(self, since: datetime | None, limit: int = 200) -> list[dict]:
         passes = [{"tag": "prostatic-neoplasms"}, {"tag": "urinary-incontinence"}, {"specialty": "urology"},
@@ -155,18 +171,21 @@ class PlatformAdapter:
                 err = e
         if ok == 0 and err:
             raise err
-        out = _dedupe([normalize_item(r) for r in raws])
+        out = _dedupe(raws)
         if since:
             out = [i for i in out if not i["published_at"] or _parse_dt(i["published_at"]) >= since]
         return out[:limit]
 
     async def search(self, query: str, limit: int = 10) -> list[dict]:
         raws = await self._items({"q": query, "sort": "relevance"}, limit, window="30d")
-        return _dedupe([normalize_item(r) for r in raws])[:limit]
+        return _dedupe(raws)[:limit]
 
     async def detail(self, item_id: str) -> dict:
         data = await self._get("/api/frontier/items/" + item_id.removeprefix("fr:"))
-        it = data.get("item") or {}
+        it = data.get("item")
+        if not isinstance(it, dict) or any(it.get(key) is not None and not isinstance(it[key], str)
+                                          for key in ("abstractZh", "abstract", "lead", "brief")):
+            raise Unavailable("frontier item detail has an unexpected shape")
         return {"abstract": it.get("abstractZh") or it.get("abstract") or "", "lead": it.get("lead") or "", "brief": it.get("brief") or ""}
 
     async def aclose(self) -> None:
@@ -292,9 +311,12 @@ async def llm_chat(messages: list[dict], max_tokens: int = 400) -> str:
     if r.status_code != 200:
         raise Unavailable(f"model answered {r.status_code}")  # never echo the body: it can contain the key
     try:
-        return r.json()["choices"][0]["message"]["content"] or ""
-    except (ValueError, KeyError, IndexError) as e:
-        raise Unavailable("model answered garbage") from e
+        content = r.json()["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise Unavailable("model returned an unexpected response shape") from None
+    if not isinstance(content, str):
+        raise Unavailable("model did not return text")
+    return content
 
 
 # --------------------------------------------------------------------------- patient profile and score
@@ -738,7 +760,7 @@ def publish_event(item: dict, pushed: int) -> dict | None:
     return bus.publish({"kind": "frontier.publish", "source": "system", "actor": {"type": "frontier", "id": item["item_id"]},
                         "data": {"item_id": item["item_id"], "title": item["title"], "relevant": rel["relevant"], "pushed": pushed,
                                  "relevant_basis": rel["basis"]},
-                        "text": f"一条新的前沿进展触达了 {rel['relevant']} 位患者",
+                        "text": f"一条新的前沿进展可能与 {rel['relevant']} 位患者有关。",
                         "counts": []})
 
 
@@ -867,21 +889,25 @@ def foryou_view(patient: str, limit: int = 50) -> list[dict]:
 
 
 def record_feedback(patient: str, feedback: str, item_id: str | None) -> dict:
-    conn = db.connect()
-    if not item_id:
-        row = conn.execute("SELECT item_id FROM frontier_pushes WHERE patient=? ORDER BY pushed_at DESC LIMIT 1", (patient,)).fetchone()
-        item_id = row[0] if row else None
-    elif not conn.execute("SELECT 1 FROM frontier_pushes WHERE patient=? AND item_id=?", (patient, item_id)).fetchone():
-        raise KeyError(item_id)
-    topic = None
-    if item_id:
-        m = conn.execute("SELECT topic FROM frontier_push_meta WHERE patient=? AND item_id=?", (patient, item_id)).fetchone()
-        topic = m[0] if m else None
-        conn.execute("UPDATE frontier_pushes SET feedback=? WHERE patient=? AND item_id=?", (feedback, patient, item_id))
-    if feedback in ("less", "not_this_kind"):
-        dup = conn.execute("SELECT 1 FROM frontier_prefs WHERE patient=? AND kind=? AND COALESCE(topic,'')=COALESCE(?,'') AND created_at>=?",
-                           (patient, feedback, topic, clock.iso(clock.now() - timedelta(hours=1)))).fetchone()
-        if not dup:
-            conn.execute("INSERT INTO frontier_prefs(patient, kind, topic, item_id, created_at) VALUES (?,?,?,?,?)",
-                         (patient, feedback, topic if feedback == "not_this_kind" else None, item_id, clock.iso()))
+    with db.tx() as conn:
+        if not item_id:
+            row = conn.execute("SELECT item_id FROM frontier_pushes WHERE patient=? ORDER BY pushed_at DESC LIMIT 1", (patient,)).fetchone()
+            item_id = row[0] if row else None
+        elif not conn.execute("SELECT 1 FROM frontier_pushes WHERE patient=? AND item_id=?", (patient, item_id)).fetchone():
+            raise KeyError(item_id)
+        topic = None
+        if item_id:
+            m = conn.execute("SELECT topic FROM frontier_push_meta WHERE patient=? AND item_id=?", (patient, item_id)).fetchone()
+            topic = m[0] if m else None
+        if feedback == "not_this_kind" and not topic:
+            return {"item_id": item_id, "topic": None, "daily_cap": daily_cap(patient)}
+        if item_id:
+            conn.execute("UPDATE frontier_pushes SET feedback=? WHERE patient=? AND item_id=?", (feedback, patient, item_id))
+        if feedback in ("less", "not_this_kind"):
+            pref_topic = topic if feedback == "not_this_kind" else None
+            dup = conn.execute("SELECT 1 FROM frontier_prefs WHERE patient=? AND kind=? AND topic IS ? AND created_at>=?",
+                               (patient, feedback, pref_topic, clock.iso(clock.now() - timedelta(hours=1)))).fetchone()
+            if not dup:
+                conn.execute("INSERT INTO frontier_prefs(patient, kind, topic, item_id, created_at) VALUES (?,?,?,?,?)",
+                             (patient, feedback, pref_topic, item_id, clock.iso()))
     return {"item_id": item_id, "topic": topic, "daily_cap": daily_cap(patient)}
