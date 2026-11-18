@@ -220,6 +220,12 @@
   "pelvic-floor",
   "urinary-incontinence"
  ],
+ "population_scope": {
+  "adt": ["雄激素剥夺", "androgen deprivation", "adt"],
+  "postoperative": ["术后", "postoperative", "post-operative", "post-prostatectomy", "after prostatectomy"],
+  "metastatic": ["转移性前列腺癌", "转移性去势抵抗", "metastatic prostate cancer", "metastatic castration-resistant", "mcrpc"],
+  "other_populations": ["女性", "women", "female", "产后", "postpartum", "hysterectomy", "子宫切除"]
+ },
  "phase": {
   "辅助治疗": [
    "辅助治疗",

@@ -9,10 +9,16 @@ from .generate import OPTIONS, REGIMENS, STAGES, has_option
 
 def prescreen(state, criteria):
     start = perf_counter()
+    condition = criteria.get("condition")
+    if not condition:
+        return {"eligible": 0, "uncertain": state.n, "patients_sample": [],
+                "unknown_fields": {"condition": state.n} if state.n else {},
+                "ms": (perf_counter() - start) * 1000}
+
     a = state.arrays
     failed = np.zeros(state.n, dtype=bool)
     unknown = {}
-    if criteria.get("condition", "prostate_cancer") != "prostate_cancer":
+    if condition != "prostate_cancer":
         failed[:] = True
 
     def assess(field, valid, missing):
@@ -40,17 +46,17 @@ def prescreen(state, criteria):
             if str(value).lower() == "arpi":
                 regimen |= a["regimen"] == 2
         assess("regimen", regimen, a["regimen"] < 0)
-    surgery = a["surgery_day"]
     for key, minimum in (("age", "age_min"), ("months_since_surgery", "months_since_surgery_min")):
         maximum = f"{key}_max"
+        if minimum not in criteria and maximum not in criteria:
+            continue
         if key == "age":
             values, missing = a["age"], a["age"] < 0
-        elif minimum in criteria or maximum in criteria:
+        else:
+            surgery = a["surgery_day"]
             values = np.maximum(clock.today().toordinal() - surgery, 0) / 30.4375
             missing = (surgery == 0) & (a["prostatectomy"] != 0)
             failed[:] |= a["prostatectomy"] == 0
-        else:
-            continue
         if minimum in criteria:
             assess(key, values >= criteria[minimum], missing)
         if maximum in criteria:

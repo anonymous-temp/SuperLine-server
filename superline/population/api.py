@@ -100,35 +100,25 @@ async def frontier_recent(request):
     except ValueError:
         return response({"error": "条目数须在 1 到 50 之间"}, 400)
     rows = state().conn.execute(
-        """WITH recent AS (
-               SELECT item_id, raw_json,
-                      COALESCE(julianday(json_extract(raw_json, '$.published_at')),
-                               julianday(fetched_at)) AS published
-               FROM frontier_items
-               ORDER BY published DESC, item_id
-               LIMIT ?
-           )
-           SELECT recent.*, (SELECT count(*) FROM frontier_push_meta AS push
-                             WHERE push.item_id = recent.item_id) AS pushed
-           FROM recent ORDER BY published DESC, item_id""", (limit,),
-    ).fetchall()
-    items = []
-    for row in rows:
-        item = json.loads(row["raw_json"])
-        items.append({"item_id": row["item_id"], "title": item["title"], "source": item.get("source"),
-                      "published_at": item.get("published_at"),
-                      "relevant": frontier.population_relevance(item)["relevant"], "pushed": row["pushed"]})
+        """SELECT item.raw_json, (SELECT count(*) FROM frontier_push_meta AS push
+                                 WHERE push.item_id = item.item_id) AS pushed
+           FROM frontier_items AS item
+           ORDER BY COALESCE(julianday(json_extract(item.raw_json, '$.published_at')),
+                             julianday(item.fetched_at)) DESC, item.item_id""",
+    )
+    stored = [{**json.loads(row["raw_json"]), "pushed": row["pushed"]} for row in rows]
+    items = [{"item_id": item["item_id"], "title": item["title"], "source": item.get("source"),
+              "published_at": item.get("published_at"), "relevant": relevant, "pushed": item["pushed"]}
+             for item, relevant in frontier.ranked_population_items(stored, limit)]
     return response({"items": items})
 
 
 @authorized
 async def trial_catalogue(request):
-    from . import prescreen
-
     current = state()
     rows = []
     for trial in trials_catalogue.all_trials():
-        result = prescreen(trial["criteria"])
+        result = trials_catalogue.prescreen_population(trial["trial_id"], publish=False)
         sample = result["patients_sample"][:32]
         indexes = np.asarray([current.index(patient) for patient in sample], dtype=np.intp)
         arrays = {key: current.arrays[key][indexes] for key in ("level", "stage", "regimen", "surgery_day")}

@@ -25,6 +25,13 @@ log = logging.getLogger("superline.frontier")
 
 TERMS = json.loads(Path(__file__).with_name("frontier_terms.json").read_text(encoding="utf-8"))
 W = TERMS["weights"]
+_POPULATION_PROFILE = {
+    "drugs": [drug["key"] for drug in TERMS["drugs"]],
+    "classes": list(TERMS["classes"]),
+    "continence": True,
+    "phase": "辅助治疗",
+    "stage": "III",
+}
 DISCLAIMER = "这不是治疗建议"
 DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
 LIVE_PATIENTS = ["P000043"]
@@ -374,7 +381,10 @@ def _hay(item: dict) -> str:
 
 
 def _hits(hay: str, terms) -> list[str]:
-    return [t for t in terms if t.lower() in hay]
+    return [term for term in terms if (
+        re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", hay)
+        if term.isascii() and term.isalnum() and len(term) <= 3 else term.lower() in hay
+    )]
 
 
 def topic_of(item: dict) -> str:
@@ -729,14 +739,22 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
     return [{"patient": patient, "item_id": it["item_id"], "card": card}]
 
 
-def population_relevance(item: dict) -> dict:
-    """Translate an article's explicit disease, regimen, stage and surgery terms to prescreen criteria."""
-    from .. import population
+def _population_criteria(item: dict) -> dict | None:
+    """Find the disease, treatment and postoperative cohorts described by an article."""
     hay = _hay(item)
+    scope = TERMS["population_scope"]
+    disease = any(term != "前列腺" for term in _hits(hay, TERMS["disease"]))
+    if not disease and (_hits(hay, TERMS["other_cancers"]) or _hits(hay, scope["other_populations"])):
+        return None
+
     drugs = [d for d in TERMS["drugs"] if _hits(hay, d["terms"])]
+    explicit_adt = _hits(hay, scope["adt"])
+    postoperative = _hits(hay, scope["postoperative"])
+    postoperative_continence = postoperative and _hits(hay, TERMS["continence"])
+    if not (disease or drugs or explicit_adt or postoperative_continence):
+        return None
+
     criteria = {"condition": "prostate_cancer"}
-    if not drugs and not _hits(hay, TERMS["disease"]):
-        return {"relevant": 0, "basis": "population"}
     if drugs:
         criteria["regimen_any"] = sorted({name for drug in drugs for name in drug["portrait_values"] + drug["terms"]})
     else:
@@ -748,9 +766,31 @@ def population_relevance(item: dict) -> dict:
     stages = [stage for stage, terms in TERMS["stage"].items() if _hits(hay, terms)]
     if stages:
         criteria["stage_in"] = stages
-    if _hits(hay, TERMS["phase"]["辅助治疗"]) or _hits(hay, TERMS["continence"]):
+    elif _hits(hay, scope["metastatic"]):
+        criteria["metastatic"] = True
+    if postoperative:
         criteria["prior_prostatectomy"] = True
-    return {"relevant": population.count_relevant(criteria), "basis": "population"}
+    return criteria
+
+
+def population_relevance(item: dict) -> dict:
+    from .. import population
+
+    criteria = _population_criteria(item)
+    return {"relevant": population.count_relevant(criteria) if criteria else 0, "basis": "population"}
+
+
+def ranked_population_items(items: list[dict], limit: int) -> list[tuple[dict, int]]:
+    """Rank relevant items, preserving the caller's recency order on equal scores."""
+    ranked = sorted(items, key=lambda item: score_item(item, _POPULATION_PROFILE, [])["score"], reverse=True)
+    matches = []
+    for item in ranked:
+        relevant = population_relevance(item)["relevant"]
+        if relevant:
+            matches.append((item, relevant))
+            if len(matches) == limit:
+                break
+    return matches
 
 
 def publish_event(item: dict, pushed: int) -> dict | None:
