@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Line 星图</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #e4eff5;
+      background: #050a13;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; overflow: hidden; }
+    [hidden] { display: none !important; }
+    button { font: inherit; }
+    button:focus-visible { outline: 2px solid #b9e4f2; outline-offset: 4px; }
+
+    main {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      isolation: isolate;
+      background:
+        radial-gradient(ellipse at 31% 43%, #10232cb0 0%, transparent 53%),
+        radial-gradient(ellipse at 75% 36%, #101b32a8 0%, transparent 50%),
+        radial-gradient(ellipse at 62% 84%, #0e23267a 0%, transparent 38%),
+        #050a13;
+    }
+
+    canvas, #map-labels { position: absolute; inset: 0; width: 100%; height: 100%; }
+    canvas { display: block; cursor: grab; touch-action: none; }
+    #map-labels { pointer-events: none; overflow: hidden; }
+
+    header {
+      position: absolute;
+      inset: 0 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding: clamp(20px, 3vw, 49px) clamp(20px, 4vw, 65px);
+      pointer-events: none;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(24px, 3.05vw, 44px);
+      letter-spacing: 0.025em;
+      font-weight: 540;
+      line-height: 1.1;
+    }
+
+    #view-caption {
+      margin: 11px 0 0;
+      color: #b0c4ce;
+      font-size: 12px;
+      letter-spacing: 0.10em;
+    }
+
+    .telemetry {
+      display: flex;
+      gap: clamp(14px, 2vw, 28px);
+      margin: 1px 0 0;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .telemetry div + div { padding-left: clamp(14px, 2vw, 28px); border-left: 1px solid #70879755; }
+    .telemetry dt { color: #afc2cc; font-size: 11px; letter-spacing: 0.09em; }
+    .telemetry dd {
+      margin: 3px 0 0;
+      font: 500 clamp(16px, 2vw, 25px)/1 ui-monospace, "Cascadia Mono", monospace;
+      color: #e0f1f6;
+    }
+
+    #back {
+      float: right;
+      pointer-events: auto;
+      margin-top: 15px;
+      padding: 8px 13px;
+      border: 1px solid #87acbd75;
+      border-radius: 5px;
+      color: #e1eef6;
+      background: #0a1725e8;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    #back:hover { background: #173045; }
+
+    .map-label {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      transform: translate(-50%, -50%);
+      font-size: clamp(11px, 1vw, 14px);
+      letter-spacing: 0.045em;
+      line-height: 1.4;
+    }
+
+    button.map-label {
+      pointer-events: auto;
+      padding: 5px 9px;
+      color: #e2edf4;
+      border: 1px solid #68839442;
+      border-radius: 4px;
+      background: #08131ed9;
+      cursor: pointer;
+    }
+
+    button.map-label:hover, button.map-label[data-hover] {
+      border-color: var(--tone);
+      background: #142333;
+    }
+
+    .map-label::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      background: var(--tone);
+      border-radius: 50%;
+      box-shadow: 0 0 9px var(--tone);
+      flex: none;
+    }
+
+    .map-label small {
+      color: #b4c8d4;
+      font: 400 11px ui-monospace, "Cascadia Mono", monospace;
+      letter-spacing: 0;
+    }
+
+    span.map-label {
+      gap: 7px;
+      color: #a9c2d0;
+      text-shadow: 0 1px 5px #050a13, 0 0 8px #050a13;
+      font-size: 12px;
+    }
+
+    span.map-label::before { width: 4px; height: 4px; opacity: 0.83; }
+
+    #guide {
+      position: absolute;
+      left: clamp(20px, 4vw, 65px);
+      bottom: clamp(18px, 3.6vh, 42px);
+      margin: 0;
+      color: #a1b8c6;
+      font-size: 12px;
+      letter-spacing: 0.045em;
+      pointer-events: none;
+    }
+
+    #status {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      max-width: calc(100% - 40px);
+      transform: translate(-50%, -50%);
+      margin: 0;
+      padding: 10px 15px;
+      border-radius: 5px;
+      background: #091727ee;
+      color: #d1e4ee;
+      text-align: center;
+      font-size: 13px;
+      pointer-events: none;
+    }
+
+    #patient-id {
+      position: absolute;
+      z-index: 2;
+      padding: 6px 8px;
+      border-radius: 4px;
+      border: 1px solid #99c9e38c;
+      background: #081728f2;
+      color: #edf8ff;
+      font: 500 12px ui-monospace, "Cascadia Mono", monospace;
+      pointer-events: none;
+    }
+
+    @media (max-width: 680px) {
+      .map-label small { display: none; }
+      button.map-label { padding: 3px 4px; gap: 4px; }
+      span.map-label { font-size: 10px; }
+      #view-caption, #guide { font-size: 11px; }
+    }
+  </style>
+  <script type="importmap">
+    {"imports": {"three": "/static/vendor/three/three.module.min.js"}}
+  </script>
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <main id="star-map">
+    <canvas id="viewport" aria-label="患者、医生、临床试验和前沿进展的三维星图"></canvas>
+    <div id="map-labels" role="group" aria-label="星团"></div>
+    <header>
+      <div>
+        <h1>Line 星图</h1>
+        <p id="view-caption">前列腺癌术后 · 模拟人群</p>
+      </div>
+      <div>
+        <dl class="telemetry">
+          <div><dt>帧率</dt><dd id="fps">—</dd></div>
+          <div><dt>当前绘制点数</dt><dd id="point-count">—</dd></div>
+        </dl>
+        <button id="back" type="button" hidden>返回全景</button>
+      </div>
+    </header>
+    <p id="guide" hidden>点击患者星团查看匿名编号 · 拖动旋转</p>
+    <p id="status" role="status">正在载入星图…</p>
+    <span id="patient-id" hidden></span>
+  </main>
+</body>
+</html>
