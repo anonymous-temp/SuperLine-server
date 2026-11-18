@@ -21,7 +21,17 @@ from .registry import ToolContext, ToolError
 
 UNAVAILABLE_MSG = "现在取不到他的记忆，请稍后再试。"
 XIAOYIN = {"type": "xiaoyin", "id": "xiaoyin"}
+import logging
+
+log = logging.getLogger("superline.tools.memory")
 PLATFORM_TIMEOUT = 4.0
+WRITE_TIMEOUT = 20.0          # writes may take longer on the platform; they are idempotent by request id
+SAVE_RETRY_EVERY = 15.0
+SAVE_RETRY_ATTEMPTS = 8
+
+
+class PlatformTimeout(Unavailable):
+    """The platform did not answer in time; a write may still complete there."""
 
 
 def _adapter():
@@ -41,12 +51,47 @@ def _publish(kind: str, patient: str, data: dict, text: str) -> None:
                  "data": data, "text": text})
 
 
-async def _platform(operation):
+async def _platform(operation, timeout: float | None = None):
     try:
-        async with asyncio.timeout(PLATFORM_TIMEOUT):
+        async with asyncio.timeout(PLATFORM_TIMEOUT if timeout is None else timeout):
             return await operation
     except TimeoutError:
-        raise Unavailable("memory request timed out") from None
+        raise PlatformTimeout("memory request timed out") from None
+
+
+_saving: dict[str, asyncio.Task] = {}
+
+
+def _write_timeout() -> float:
+    return WRITE_TIMEOUT
+
+
+def _finish_save_later(patient: str, text: str, category: str | None, source_text: str | None, request_id: str) -> None:
+    """A remember call timed out. The platform's /remember is idempotent per request id, so re-send the same call
+    in the background until it returns a receipt, then publish the memory event (the star appears late, not never)."""
+    key = f"{patient}:{request_id}"
+    if key in _saving and not _saving[key].done():
+        return
+
+    async def run():
+        for _ in range(SAVE_RETRY_ATTEMPTS):
+            await asyncio.sleep(SAVE_RETRY_EVERY)
+            try:
+                r = await _platform(_adapter().remember(patient, text, category, source_text, request_id=request_id),
+                                    _write_timeout())
+            except (Unavailable, MemoryRejected):
+                continue
+            _invalidate(patient)
+            _publish("xiaoyin.memory_add", patient,
+                     {"line_id": r["line_id"], "category": r["category"], "text_preview": _preview(text)},
+                     f"小茵记住了{_who(patient)}的一件事")
+            return
+        log.warning("memory save still unconfirmed after retries")
+
+    try:
+        _saving[key] = asyncio.get_running_loop().create_task(run())
+    except RuntimeError:
+        pass
 
 
 def _unavailable() -> ToolError:
@@ -105,6 +150,9 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
             raise
         return {"data": {"status": "not_remembered", "reason": "ledger_fact", "use_tool": "ledger_add"},
                 "say": LEDGER_REFUSAL, "as_of": clock.iso()}
+    if r.get("saving"):
+        return {"data": {"status": "saving", "category": r["category"], "pending": True},
+                "say": "正在记，记忆服务有点慢，一会儿会出现在“我的记忆”里；不用再说一遍。", "as_of": clock.iso()}
     return {"data": {"status": "remembered", "line_id": r["line_id"], "category": r["category"],
                      "pending": bool(r.get("pending", True))},
             "say": "已经记下，过一会儿会出现在“我的记忆”里。", "as_of": clock.iso()}
@@ -291,7 +339,15 @@ async def remember_line(patient: str, text: str, category: str | None, source_te
                         *, request_id: str | None = None) -> dict:
     check_remember_text(text, source_text)
     try:
-        r = await _platform(_adapter().remember(patient, text, category, source_text, request_id=request_id))
+        r = await _platform(_adapter().remember(patient, text, category, source_text, request_id=request_id),
+                            _write_timeout())
+    except PlatformTimeout:
+        _invalidate(patient)
+        if request_id:
+            _finish_save_later(patient, text, category, source_text, request_id)
+            return {"line_id": f"mem:pending-{request_id}", "category": category or "about", "pending": True,
+                    "saving": True}
+        raise _unavailable() from None
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:
@@ -307,7 +363,7 @@ async def remember_line(patient: str, text: str, category: str | None, source_te
 async def forget_line(patient: str, line_id: str | None, text: str | None = None) -> dict:
     """Forget a line and publish its event."""
     try:
-        r = await _platform(_adapter().forget(patient, line_id, text))
+        r = await _platform(_adapter().forget(patient, line_id, text), _write_timeout())
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:
@@ -322,7 +378,7 @@ async def forget_line(patient: str, line_id: str | None, text: str | None = None
 async def restore_line(patient: str, line_id: str) -> dict:
     """Page action: restore a forgotten line."""
     try:
-        return await _platform(_adapter().restore(patient, line_id))
+        return await _platform(_adapter().restore(patient, line_id), _write_timeout())
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:

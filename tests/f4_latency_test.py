@@ -230,6 +230,17 @@ async def test_memory_tools_bound_platform_awaits(name, args, monkeypatch):
     adapter = SlowMemory()
     monkeypatch.setattr(base, "get_memory", lambda: adapter)
     monkeypatch.setattr(memory, "PLATFORM_TIMEOUT", .02)
+    monkeypatch.setattr(memory, "WRITE_TIMEOUT", .02)
+    monkeypatch.setattr(memory, "SAVE_RETRY_ATTEMPTS", 0)
+    if name == "mem_remember":
+        # A timed-out write may still complete on the platform (idempotent by request id): report "saving", not failure.
+        try:
+            result = await asyncio.wait_for(memory.HANDLERS[name](CTX, args), .5)
+        except ToolError as exc:
+            assert exc.code == "unavailable"
+        else:
+            assert result["data"]["status"] == "saving"
+        return
     with pytest.raises(ToolError) as exc:
         await asyncio.wait_for(memory.HANDLERS[name](CTX, args), .5)
     assert exc.value.code == "unavailable"
