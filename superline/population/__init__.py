@@ -9,7 +9,6 @@ from .prescreen import prescreen as run_prescreen
 from .state import Population
 
 _state = None
-_registered = False
 _waiting_live = set()
 _engine_enabled = False
 _run_lock = None
@@ -23,7 +22,7 @@ def get_state():
 
 
 def init():
-    global _state, _registered, _engine_enabled, _run_lock
+    global _state, _engine_enabled, _run_lock
     if _state is not None:
         return
     settings = config.CONFIG
@@ -36,17 +35,16 @@ def init():
     _waiting_live.clear()
     _engine_enabled = settings.engine
     _run_lock = asyncio.Lock()
-    if not _registered:
-        from superline.app import register_shutdown, register_startup
+    from superline.app import register_shutdown, register_startup
 
-        clock.on_advance(_advance)
-        register_startup(_run)
-        register_shutdown(_shutdown)
-        _registered = True
+    clock.on_advance(_advance, key="population.engine")
+    register_startup(_run)
+    register_shutdown(_shutdown)
 
 
 async def _shutdown():
     global _state
+    clock.off_advance("population.engine")
     try:
         if _task is not None:
             _task.cancel()
@@ -119,7 +117,7 @@ def state_of(patient):
 
 
 def apply_external(event):
-    get_state().apply_external(event)
+    return get_state().apply_external(event)
 
 
 def mark_live(patient):
@@ -133,6 +131,16 @@ def prescreen(criteria):
     state = get_state()
     with state.lock:
         return run_prescreen(state, criteria)
+
+
+def detail_patient_ids():
+    conn = get_state().conn
+    return [row[0] for row in conn.execute(
+        "SELECT DISTINCT patient FROM facts WHERE source_kind='sim' AND source_ref='population.detail' ORDER BY patient")]
+
+
+def count_relevant(criteria):
+    return prescreen(criteria)["eligible"]
 
 
 def snapshot():

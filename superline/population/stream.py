@@ -117,6 +117,14 @@ class Stream:
                 self.released = self.history[-1]["seq"]
                 self.next_release = tick + INTERVAL
 
+    def invalidate(self):
+        """Force connected readers to obtain a fresh snapshot after an operator reset."""
+        self.history.clear()
+        self.pending.clear()
+        self._clear()
+        self.seq += 1
+        self.released = self.seq
+
     def after(self, cursor):
         with self.state.lock:
             oldest = self.history[0]["seq"] if self.history else self.released + 1

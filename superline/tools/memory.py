@@ -4,35 +4,18 @@ Also the in-process functions other packages call:
   `await submit_turn_for(patient, turn)`   POST /app/v1/turns (S1)
   `await memory_view(patient)`             我的记忆 page and operator memory API (S4)
   `await orbit_view(patient)`              star-map orbit view (V2)
-Handlers are registered lazily: when S1's registry exists they are registered at import time,
-otherwise the commander calls `register_all()` after merging.
 """
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
 
 from .. import bus, clock
 from ..integrations import base
 from ..integrations.base import Unavailable
 from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, looks_like_ledger_fact,
-                                   patient_words)
+                                   patient_messages)
 
-try:  # S1 owns the registry; fall back to local stand-ins until it is merged
-    from .registry import ToolContext, ToolError, register  # type: ignore
-except ImportError:  # pragma: no cover - exercised before the S1 merge
-    register = None
-
-    @dataclass
-    class ToolContext:  # type: ignore[no-redef]
-        patient: str
-        request_id: str | None = None
-        reason: str | None = None
-
-    class ToolError(Exception):  # type: ignore[no-redef]
-        def __init__(self, code: str, message: str, retry: bool = False):
-            super().__init__(message)
-            self.code, self.message, self.retry = code, message, retry
+from .registry import ToolContext, ToolError
 
 UNAVAILABLE_MSG = "现在取不到他的记忆，请稍后再试。"
 XIAOYIN = {"type": "xiaoyin", "id": "xiaoyin"}
@@ -173,19 +156,6 @@ HANDLERS = {"mem_open": mem_open, "mem_remember": mem_remember, "mem_recall": me
             "mem_forget": mem_forget, "mem_list": mem_list}
 
 
-def register_all(reg=None) -> None:
-    """Register the five handlers with S1's registry (called at import when it exists)."""
-    reg = reg or register
-    if reg is None:
-        raise RuntimeError("superline.tools.registry is not available yet")
-    for name, fn in HANDLERS.items():
-        reg(name, fn)
-
-
-if register is not None:
-    register_all()
-
-
 # --------------------------------------------------------------------------- in-process API
 
 _CACHE: dict[str, tuple[float, dict]] = {}
@@ -208,13 +178,13 @@ async def _list_cached(patient: str) -> dict:
 async def submit_turn_for(patient: str, turn: list[dict]) -> dict:
     """Forward one finished turn: only the patient's own words go to memory.
     Returns {accepted, job_id?, state?, kept, dropped}. Raises Unavailable when the platform is down."""
-    words = patient_words(turn)
-    dropped = sum(1 for m in turn or [] if m.get("role") == "user") - len(words)
-    if not words:
+    messages = patient_messages(turn)
+    dropped = sum(1 for m in turn or [] if m.get("role") == "user") - len(messages)
+    if not messages:
         return {"accepted": False, "reason": "no_patient_words", "kept": 0, "dropped": max(dropped, 0)}
-    r = await _adapter().submit_turn(patient, turn)
+    r = await _adapter().submit_turn(patient, messages)
     _invalidate(patient)
-    return {**r, "kept": len(words), "dropped": max(dropped, 0)}
+    return {**r, "kept": len(messages), "dropped": max(dropped, 0)}
 
 
 async def memory_view(patient: str) -> dict:

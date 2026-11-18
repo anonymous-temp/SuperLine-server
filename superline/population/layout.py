@@ -1,11 +1,11 @@
 """Deterministic clustered positions and the SLST binary format."""
-import json
 import struct
 from hashlib import blake2s
 
 import numpy as np
 
 from superline import clock, ids, points
+from superline.integrations.trials_catalogue import star_list
 from .generate import DEPTS, REGIMENS, STAGES
 
 MODES = {
@@ -122,17 +122,11 @@ def binary(state, mode, group, offset=0):
 
 def layout(state, mode):
     trials = []
-    rows = state.conn.execute("SELECT trial_id, result_json FROM trial_runs ORDER BY started_at DESC")
-    seen = set()
-    for trial_id, result in rows:
-        if trial_id in seen:
-            continue
-        seen.add(trial_id)
+    for trial in star_list():
+        trial_id = trial["trial_id"]
         key = int.from_bytes(blake2s(trial_id.encode(), digest_size=4).digest())
         phase = key / 2 ** 32 * 2 * np.pi
-        metadata = json.loads(result) if result else None
-        title = metadata.get("title") if isinstance(metadata, dict) else None
-        trials.append({"trial_id": trial_id, "title": title or trial_id,
+        trials.append({**trial,
                        "pos": [float(89 * np.cos(phase)), 41, float(51 * np.sin(phase))]})
     attention = state.beacons(limit=24)
     links = {(row["patient"], state.doctor(state.index(row["patient"]))["id"]) for row in attention}

@@ -115,11 +115,6 @@ async def test_orbit_view_has_categories_and_dates_only(fake):
     assert all(set(x) == {"line_id", "category", "created_at"} for x in o["lines"])
 
 
-async def test_registration_with_a_registry(monkeypatch):
-    seen = {}
-    T.register_all(lambda name, fn: seen.__setitem__(name, fn))
-    assert set(seen) == {"mem_open", "mem_remember", "mem_recall", "mem_forget", "mem_list"}
-
 
 # ---- fake adapter behaviour
 

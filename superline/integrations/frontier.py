@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 
 from .. import bus, clock, db, ids
-from ..config import CONFIG, ROOT
+from ..config import CONFIG
 from .base import Unavailable
 
 log = logging.getLogger("superline.frontier")
@@ -35,26 +35,6 @@ MIN_PUSH_GAP_H = 3
 LESS_DAYS = 14
 POLL_SIM_MIN = 30
 POLL_WALL_MIN = 5
-
-_EXTRA_SCHEMA = """
-CREATE TABLE IF NOT EXISTS frontier_push_meta (
-  patient TEXT NOT NULL, item_id TEXT NOT NULL, card_id TEXT, topic TEXT, score REAL, why TEXT,
-  sentences_json TEXT, PRIMARY KEY (patient, item_id));
-CREATE TABLE IF NOT EXISTS frontier_prefs (
-  id INTEGER PRIMARY KEY, patient TEXT NOT NULL, kind TEXT NOT NULL, topic TEXT, item_id TEXT, created_at TEXT NOT NULL);
-"""
-
-
-_schema_done: set[int] = set()
-
-
-def _conn():
-    conn = db.connect()
-    if id(conn) not in _schema_done:
-        conn.executescript(_EXTRA_SCHEMA)
-        _schema_done.add(id(conn))
-    return conn
-
 
 # --------------------------------------------------------------------------- normalisation
 
@@ -319,38 +299,23 @@ async def llm_chat(messages: list[dict], max_tokens: int = 400) -> str:
 
 # --------------------------------------------------------------------------- patient profile and score
 
-def _short_id(patient: str) -> str:
-    try:
-        return "P%03d" % ids.patient_num(patient)
-    except Exception:
-        return patient
-
-
 def profile_for(patient: str) -> dict:
-    """Disease, drugs, stage, phase from the seed cohort (the live patient's ledger replaces it later)."""
-    prof = {"patient": patient, "disease": "前列腺癌", "drugs": [], "classes": [], "stage": None, "phase": None,
-            "continence": False, "comorbid": [], "interests": []}
-    try:
-        cohort = json.loads((ROOT / "data" / "seed" / "cohort.json").read_text(encoding="utf-8"))["patients"]
-        rec = next((p for p in cohort if p["id"] == _short_id(patient)), None)
-    except (OSError, ValueError, KeyError):
-        rec = None
-    if rec:
-        vals: dict[str, list] = {}
-        for f in rec.get("facts", []):
-            vals.setdefault(f["point"], []).append(str(f["value"]))
-        text = " ".join(vals.get("point_2", []) + vals.get("point_3", []) + vals.get("point_4", []))
-        for d in TERMS["drugs"]:
-            if any(t.lower() in text.lower() for t in d["terms"]) or any(v in vals.get("point_2", []) for v in d["portrait_values"]):
-                prof["drugs"].append(d["key"])
-                if d["class"] not in prof["classes"]:
-                    prof["classes"].append(d["class"])
-        prof["phase"] = (vals.get("point_53") or [None])[-1]
-        prof["stage"] = (vals.get("point_147") or [None])[-1]
-        prof["continence"] = bool(rec.get("groups", {}).get("continence_cohort"))
-        prof["surgery"] = bool(rec.get("groups", {}).get("surgery"))
-        prof["comorbid"] = [c for c in vals.get("point_141", []) if "高血压" in c] and ["高血压"] or []
-    return prof
+    """Use the latest active ledger values for personal relevance."""
+    from .. import ledger
+    latest = {}
+    facts = ledger.facts(patient)
+    for fact in facts:
+        latest.setdefault(fact["point"], fact["value"])
+    drug_text = " ".join(str(f["value"]) for f in facts if f["point"] in ("point_2", "point_3", "point_4")).lower()
+    drugs = [d for d in TERMS["drugs"] if _hits(drug_text, d["terms"] + d["portrait_values"])]
+    if latest.get("point_160") == "否":
+        drugs = []
+    return {"patient": patient, "disease": "前列腺癌", "drugs": [d["key"] for d in drugs],
+            "classes": sorted({d["class"] for d in drugs}), "phase": latest.get("point_53"),
+            "stage": latest.get("point_147"), "age": latest.get("x_age"),
+            "surgery": "point_182" in latest,
+            "continence": any(key in latest for key in ("x_pads", "point_637", "point_639", "point_643")),
+            "comorbid": [c for c in TERMS["comorbid"] if c in str(latest.get("point_141", ""))]}
 
 
 def profile_hash(prof: dict, interests: list[str]) -> str:
@@ -456,7 +421,7 @@ def score_item(item: dict, prof: dict, interests: list[str]) -> dict:
 
 def upsert_items(items: list[dict]) -> list[dict]:
     """Store raw items; returns those that were new."""
-    conn = _conn()
+    conn = db.connect()
     new = []
     for it in items:
         row = conn.execute("SELECT item_id FROM frontier_items WHERE item_id=?", (it["item_id"],)).fetchone()
@@ -469,14 +434,14 @@ def upsert_items(items: list[dict]) -> list[dict]:
 
 
 def get_item(item_id: str) -> dict | None:
-    row = _conn().execute("SELECT raw_json FROM frontier_items WHERE item_id=?", (item_id,)).fetchone()
+    row = db.connect().execute("SELECT raw_json FROM frontier_items WHERE item_id=?", (item_id,)).fetchone()
     return json.loads(row["raw_json"]) if row else None
 
 
 def stored_items(max_age_days: int = 8) -> list[dict]:
     cut = clock.now() - timedelta(days=max_age_days)
     out = []
-    for row in _conn().execute("SELECT raw_json FROM frontier_items"):
+    for row in db.connect().execute("SELECT raw_json FROM frontier_items"):
         it = json.loads(row["raw_json"])
         pub = _parse_dt(it.get("published_at"))
         if pub is None or pub >= cut:
@@ -485,12 +450,12 @@ def stored_items(max_age_days: int = 8) -> list[dict]:
 
 
 def _json_col(item_id: str, col: str) -> dict:
-    row = _conn().execute(f"SELECT {col} FROM frontier_items WHERE item_id=?", (item_id,)).fetchone()
+    row = db.connect().execute(f"SELECT {col} FROM frontier_items WHERE item_id=?", (item_id,)).fetchone()
     return json.loads(row[0]) if row and row[0] else {}
 
 
 def _save_col(item_id: str, col: str, value: dict) -> None:
-    _conn().execute(f"UPDATE frontier_items SET {col}=? WHERE item_id=?", (json.dumps(value, ensure_ascii=False), item_id))
+    db.connect().execute(f"UPDATE frontier_items SET {col}=? WHERE item_id=?", (json.dumps(value, ensure_ascii=False), item_id))
 
 
 # --------------------------------------------------------------------------- LLM check and rewrite
@@ -511,9 +476,9 @@ async def llm_check(item: dict, prof: dict, interests: list[str]) -> dict:
     cache = _json_col(item["item_id"], "relevance_json")
     if key in cache:
         return cache[key]
-    desc = (f"患者：男，68 岁，前列腺癌根治术后，处于{prof.get('phase') or '术后'}阶段，"
-            f"在用药物类别：{'、'.join(prof.get('classes') or []) or '未知'}（具体药：{'、'.join(prof.get('drugs') or [])}），"
-            f"正在恢复控尿，合并{'、'.join(prof.get('comorbid') or []) or '无'}。")
+    desc = (f"病种：{prof['disease']}；年龄：{prof.get('age') or '未知'}；阶段：{prof.get('phase') or '未知'}；"
+            f"分期：{prof.get('stage') or '未知'}；用药：{'、'.join(prof['drugs']) or '未知'}；"
+            f"合并症记录：{'、'.join(prof['comorbid']) or '未提供'}。")
     msgs = [{"role": "system", "content": "你是医学资讯筛选员。只判断这条资讯是否直接涉及这位患者的疾病、用药或康复。只输出一行 JSON，不要任何其他文字，不要思考过程：{\"yes\": true或false, \"why\": \"不超过 30 字的中文理由\"}。"},
             {"role": "user", "content": f"{desc}\n资讯标题：{item['title']}\n导读：{item.get('summary') or ''}"}]
     out = await llm_chat(msgs, 600)
@@ -610,16 +575,16 @@ def in_quiet_hours(now: datetime | None = None) -> bool:
 def daily_cap(patient: str, now: datetime | None = None) -> int:
     n = now or clock.now()
     since = (n - timedelta(days=LESS_DAYS)).isoformat(timespec="seconds")
-    row = _conn().execute("SELECT 1 FROM frontier_prefs WHERE patient=? AND kind='less' AND created_at>=? LIMIT 1", (patient, since)).fetchone()
+    row = db.connect().execute("SELECT 1 FROM frontier_prefs WHERE patient=? AND kind='less' AND created_at>=? LIMIT 1", (patient, since)).fetchone()
     return max(1, DAILY_CAP // 2) if row else DAILY_CAP
 
 
 def blocked_topics(patient: str) -> set[str]:
-    return {r[0] for r in _conn().execute("SELECT topic FROM frontier_prefs WHERE patient=? AND kind='not_this_kind' AND topic IS NOT NULL", (patient,))}
+    return {r[0] for r in db.connect().execute("SELECT topic FROM frontier_prefs WHERE patient=? AND kind='not_this_kind' AND topic IS NOT NULL", (patient,))}
 
 
 def pushes_on(patient: str, day: date) -> list[dict]:
-    rows = _conn().execute(
+    rows = db.connect().execute(
         "SELECT p.item_id, p.pushed_at, p.feedback, m.card_id, m.topic, m.score, m.why, m.sentences_json FROM frontier_pushes p "
         "LEFT JOIN frontier_push_meta m ON m.patient=p.patient AND m.item_id=p.item_id WHERE p.patient=? ORDER BY p.pushed_at", (patient,)).fetchall()
     return [dict(r) for r in rows if (r["pushed_at"] or "")[:10] == day.isoformat()]
@@ -630,9 +595,15 @@ def _make_card(patient: str, title: str, data: dict) -> str:
     return cards.create(patient, "push.news", title, data)
 
 
-def _post_message(patient: str, speak: str, prompt_hint: str, card: str) -> int:
+def _post_message(patient: str, speak: str, prompt_hint: str, card: str, conn) -> int:
     from ..appapi import inbox
-    return inbox.post(patient, "news", speak, prompt_hint, card=card)
+    return inbox.post(patient, "news", speak, prompt_hint, card=card, conn=conn)
+
+
+def _can_push_today(patient, now):
+    todays = pushes_on(patient, now.date())
+    return len(todays) < daily_cap(patient, now) and (
+        not todays or now - _parse_dt(todays[-1]["pushed_at"]) >= timedelta(hours=MIN_PUSH_GAP_H))
 
 
 async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
@@ -640,15 +611,12 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
     n = now or clock.now()
     if is_busy(patient) or in_quiet_hours(n):
         return []
-    todays = pushes_on(patient, n.date())
-    if len(todays) >= daily_cap(patient, n):
-        return []
-    if todays and (n - _parse_dt(todays[-1]["pushed_at"])) < timedelta(hours=MIN_PUSH_GAP_H):
+    if not _can_push_today(patient, n):
         return []
     prof = profile_for(patient)
     interests = await interests_of(patient)
     blocked = blocked_topics(patient)
-    pushed_ids = {r[0] for r in _conn().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
+    pushed_ids = {r[0] for r in db.connect().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
     cands = []
     for it in stored_items():
         if it["item_id"] in pushed_ids:
@@ -668,87 +636,57 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
             return []
         if not rw:
             continue
-        return [await _do_push(patient, it, sc, verdict, rw, n)]
+        if is_busy(patient) or in_quiet_hours(now or clock.now()):
+            return []
+        return _do_push(patient, it, sc, rw, now or clock.now())
     return []
 
 
-async def _do_push(patient: str, it: dict, sc: dict, verdict: dict, rw: dict, n: datetime) -> dict:
+def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[dict]:
     pub = _parse_dt(it.get("published_at"))
     data = {"item_id": it["item_id"], "sentences": rw["sentences"],
             "source": {"name": it.get("source") or "", "url": it.get("url") or "", "date": pub.date().isoformat() if pub else None},
             "disclaimer": DISCLAIMER}
-    card = _make_card(patient, "给你看看一条新进展", data)  # all-or-nothing: no card or message, no push row
-    speak = "我看到一条和你有关的新进展：" + rw["sentences"][0]
-    hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用两三句大白话告诉他，说明出处（" + (it.get("source") or "") +
-            "），不要给用药或治疗建议；他问细节时可以用 news_search 再查。")
-    _post_message(patient, speak, hint, card)
-    conn = _conn()
-    conn.execute("INSERT OR REPLACE INTO frontier_pushes(patient, item_id, pushed_at, feedback) VALUES (?,?,?,NULL)", (patient, it["item_id"], clock.iso(n)))
-    conn.execute("INSERT OR REPLACE INTO frontier_push_meta(patient, item_id, card_id, topic, score, why, sentences_json) VALUES (?,?,?,?,?,?,?)",
-                 (patient, it["item_id"], card, sc["topic"], sc["score"], "；".join(sc["reasons"]), json.dumps(rw["sentences"], ensure_ascii=False)))
+    with db.tx() as conn:
+        sent = conn.execute("SELECT 1 FROM frontier_pushes WHERE patient=? AND item_id=?", (patient, it["item_id"]))
+        if sent.fetchone() or not _can_push_today(patient, n) or sc["topic"] in blocked_topics(patient):
+            return []
+        card = _make_card(patient, "给你看看一条新进展", data)
+        speak = "我看到一条和你有关的新进展：" + rw["sentences"][0]
+        hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用两三句大白话告诉他，说明出处（" + (it.get("source") or "") +
+                "），不要给用药或治疗建议；他问细节时可以用 news_search 再查。")
+        _post_message(patient, speak, hint, card, conn)
+        conn.execute("INSERT OR REPLACE INTO frontier_pushes(patient, item_id, pushed_at, feedback) VALUES (?,?,?,NULL)", (patient, it["item_id"], clock.iso(n)))
+        conn.execute("INSERT OR REPLACE INTO frontier_push_meta(patient, item_id, card_id, topic, score, why, sentences_json) VALUES (?,?,?,?,?,?,?)",
+                     (patient, it["item_id"], card, sc["topic"], sc["score"], "；".join(sc["reasons"]), json.dumps(rw["sentences"], ensure_ascii=False)))
     bus.publish({"kind": "xiaoyin.news_push", "source": "system", "actor": {"type": "frontier", "id": it["item_id"]},
                  "target": {"type": "patient", "id": patient}, "data": {"item_id": it["item_id"], "title": it["title"]},
                  "text": "小茵推送了一条前沿进展", "counts": []})
-    return {"patient": patient, "item_id": it["item_id"], "card": card}
-
-
-# --------------------------------------------------------------------------- population estimate
-
-_shares: dict | None = None
-
-
-def _pop_shares() -> dict:
-    """Shares from the seed portrait and cohort (used when population exposes no count function)."""
-    global _shares
-    if _shares is not None:
-        return _shares
-    sh = {"on_drug": 0.7, "surgery": 0.6, "continence": 0.5, "drug": {}, "total": CONFIG.pop_n}
-    try:
-        port = json.loads((ROOT / "data" / "seed" / "portrait.sample.json").read_text(encoding="utf-8"))
-        total = port["totalPatients"]
-        dist = {d["field"]: d for d in port["distributions"]}
-        p2 = dist["point_2"]
-        sh["on_drug"] = p2["fieldCount"] / total
-        counts = {i["value"]: i["count"] for i in p2["items"]}
-        for d in TERMS["drugs"]:
-            sh["drug"][d["key"]] = sum(counts.get(v, 0) for v in d["portrait_values"]) / total
-        coh = json.loads((ROOT / "data" / "seed" / "cohort.json").read_text(encoding="utf-8"))["patients"]
-        sh["surgery"] = sum(1 for p in coh if p["groups"].get("surgery")) / len(coh)
-        sh["continence"] = sum(1 for p in coh if p["groups"].get("continence_cohort")) / len(coh)
-    except (OSError, ValueError, KeyError) as e:
-        log.warning("portrait shares fallback: %s", e)
-    _shares = sh
-    return sh
+    return [{"patient": patient, "item_id": it["item_id"], "card": card}]
 
 
 def population_relevance(item: dict) -> dict:
-    """How many patients the item concerns. Uses `population.count_relevant` when S2 exposes it, else an
-    estimate = total patients x portrait share of the matching drugs / continence cohort / surgery group."""
-    try:
-        from .. import population
-        fn = getattr(population, "count_relevant", None)
-        if fn:
-            return {"relevant": int(fn(item)), "basis": "population"}
-    except Exception:
-        pass
-    sh = _pop_shares()
+    """Translate an article's explicit disease, regimen, stage and surgery terms to prescreen criteria."""
+    from .. import population
     hay = _hay(item)
-    shares = [0.0]
-    disease = bool(_hits(hay, TERMS["disease"]))
-    drug_hits = [d for d in TERMS["drugs"] if _hits(hay, d["terms"])]
-    if drug_hits:
-        shares.append(min(1.0, sum(sh["drug"].get(d["key"], 0) for d in drug_hits)))
-    for cls, terms in TERMS["classes"].items():
-        if disease and _hits(hay, terms):
-            keys = [d["key"] for d in TERMS["drugs"] if d["class"] == cls or cls == "adt"]
-            shares.append(min(1.0, sum(sh["drug"].get(k, 0) for k in keys)))
-    if _hits(hay, TERMS["continence"]) and disease:
-        shares.append(sh["continence"])
-    if disease:
-        shares.append(sh["surgery"] * 0.5)
-    if not disease and not drug_hits:
-        shares = [0.0]
-    return {"relevant": int(round(sh["total"] * max(shares))), "basis": "portrait_share_estimate"}
+    drugs = [d for d in TERMS["drugs"] if _hits(hay, d["terms"])]
+    criteria = {"condition": "prostate_cancer"}
+    if not drugs and not _hits(hay, TERMS["disease"]):
+        return {"relevant": 0, "basis": "population"}
+    if drugs:
+        criteria["regimen_any"] = sorted({name for drug in drugs for name in drug["portrait_values"] + drug["terms"]})
+    else:
+        classes = [name for name, terms in TERMS["classes"].items() if _hits(hay, terms)]
+        if "adt" in classes:
+            criteria["on_adt"] = True
+        elif classes:
+            criteria["regimen_any"] = [v for d in TERMS["drugs"] if d["class"] in classes for v in d["portrait_values"]]
+    stages = [stage for stage, terms in TERMS["stage"].items() if _hits(hay, terms)]
+    if stages:
+        criteria["stage_in"] = stages
+    if _hits(hay, TERMS["phase"]["辅助治疗"]) or _hits(hay, TERMS["continence"]):
+        criteria["prior_prostatectomy"] = True
+    return {"relevant": population.count_relevant(criteria), "basis": "population"}
 
 
 def publish_event(item: dict, pushed: int) -> dict | None:
@@ -758,7 +696,7 @@ def publish_event(item: dict, pushed: int) -> dict | None:
     return bus.publish({"kind": "frontier.publish", "source": "system", "actor": {"type": "frontier", "id": item["item_id"]},
                         "data": {"item_id": item["item_id"], "title": item["title"], "relevant": rel["relevant"], "pushed": pushed,
                                  "relevant_basis": rel["basis"]},
-                        "text": f"一条新的前沿进展触达了 {rel['relevant']} 位患者" + ("（估计）" if rel["basis"] != "population" else ""),
+                        "text": f"一条新的前沿进展触达了 {rel['relevant']} 位患者",
                         "counts": []})
 
 
@@ -796,32 +734,25 @@ async def poll_once(force: bool = False) -> list[dict]:
 
 async def poll_loop() -> None:
     advanced = asyncio.Event()
-    clock.on_advance(lambda old, new: advanced.set())
-    while True:
-        try:
-            await poll_once()
-            if advanced.is_set():  # time machine jump: pacing may allow pushes now, no extra platform call
-                advanced.clear()
-                for p in LIVE_PATIENTS:
-                    await push_cycle(p)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("frontier poller error")
-        await asyncio.sleep(10)
-
-
-_registered = False
-
-
-def register() -> None:
-    """Register the poller with the app (idempotent)."""
-    global _registered
-    if _registered:
-        return
-    _registered = True
-    from .. import app
-    app.register_startup(poll_loop)
+    unsubscribe = clock.on_advance(lambda old, new: advanced.set(), key="frontier.poll")
+    try:
+        while True:
+            try:
+                await poll_once()
+                if advanced.is_set():  # time machine jump: pacing may allow pushes now, no extra platform call
+                    advanced.clear()
+                    for p in LIVE_PATIENTS:
+                        await push_cycle(p)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("frontier poller error")
+            try:
+                await asyncio.wait_for(advanced.wait(), timeout=10)
+            except TimeoutError:
+                pass
+    finally:
+        unsubscribe()
 
 
 # --------------------------------------------------------------------------- reads used by tools and pages
@@ -877,7 +808,7 @@ def todays_pushes(patient: str) -> list[dict]:
 
 def foryou_view(patient: str, limit: int = 50) -> list[dict]:
     """Pushed items for the 给你看看 page, newest first."""
-    rows = _conn().execute(
+    rows = db.connect().execute(
         "SELECT p.item_id, p.pushed_at, p.feedback, m.card_id, m.topic, m.why, m.sentences_json FROM frontier_pushes p "
         "JOIN frontier_push_meta m ON m.patient=p.patient AND m.item_id=p.item_id WHERE p.patient=? ORDER BY p.pushed_at DESC LIMIT ?",
         (patient, limit)).fetchall()
@@ -893,7 +824,7 @@ def foryou_view(patient: str, limit: int = 50) -> list[dict]:
 
 
 def record_feedback(patient: str, feedback: str, item_id: str | None) -> dict:
-    conn = _conn()
+    conn = db.connect()
     if not item_id:
         row = conn.execute("SELECT item_id FROM frontier_pushes WHERE patient=? ORDER BY pushed_at DESC LIMIT 1", (patient,)).fetchone()
         item_id = row[0] if row else None

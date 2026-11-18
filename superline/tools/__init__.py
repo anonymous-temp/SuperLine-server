@@ -4,7 +4,6 @@ A handler receives (patient, args) and returns data or a tool envelope, synchron
 asynchronously. External packages can register handlers at import with register(name, handler).
 """
 import asyncio
-import importlib
 import inspect
 import json
 import logging
@@ -16,16 +15,16 @@ from starlette.responses import JSONResponse, Response
 
 from .. import clock, db, ids, ledger
 from ..appapi.audit import AuditRoute as Route
-from ..appapi import audit, confirmations
+from ..appapi import activity, audit, confirmations
 from ..appapi.auth import PRIVATE, device_required
 from ..config import ROOT
 from ..integrations.base import Unavailable
-from . import care, knowledge, records, schedule
+from . import care, knowledge, records, schedule, registry
 
 log = logging.getLogger(__name__)
 CATALOGUE = json.loads((ROOT / "contracts/tools.json").read_text(encoding="utf-8"))["tools"]
 SCHEMAS = {tool["name"]: tool for tool in CATALOGUE}
-HANDLERS = {**records.HANDLERS, **care.HANDLERS, **schedule.HANDLERS, **knowledge.HANDLERS}
+HANDLERS = {}
 ATOMIC = {"ledger_add", "ledger_correct", "doc_recognize", "checkin", "scale_submit",
           "booking_propose", "booking_submit", "reminder_set"}
 VERSIONS = ("2025-03-26", "2025-06-18")
@@ -35,7 +34,7 @@ RESULT_FIELDS = {"ok", "data", "say", "card", "warnings", "duplicate", "error", 
 
 
 def register(name, handler):
-    HANDLERS[name] = handler
+    registry.register(name, lambda ctx, args: handler(ctx.patient, args))
     return handler
 
 
@@ -46,16 +45,15 @@ def init():
 
 
 def _import_extensions():
-    for suffix in ("memory", "news", "trials"):
-        target = f"{__name__}.{suffix}"
-        try:
-            module = importlib.import_module(target)
-        except ModuleNotFoundError as exc:
-            if exc.name != target:
-                raise
-        else:
-            for name, handler in getattr(module, "HANDLERS", {}).items():
-                register(name, handler)
+    from . import memory, news, trials
+    for group in (records, care, schedule, knowledge):
+        for name, handler in group.HANDLERS.items():
+            register(name, handler)
+    for group in (memory, news, trials):
+        for name, handler in group.HANDLERS.items():
+            registry.register(name, handler)
+    if HANDLERS.keys() != SCHEMAS.keys():
+        raise RuntimeError("MCP handler names do not match the tool catalogue")
 
 
 def _json(value):
@@ -190,15 +188,14 @@ def request_lock(request, patient, req):
     return locks.setdefault((patient, req), asyncio.Lock())
 
 
-async def run_handler(request, name, args, spec):
+async def run_handler(request, name, args, spec, reason=None):
     patient = request.state.patient
-    handler = HANDLERS.get(name)
+    ctx = registry.ToolContext(patient, args.get("request_id"), reason)
+    handler = HANDLERS[name]
     schema = spec["inputSchema"]
     if spec["annotations"]["readOnlyHint"]:
         _validate(args, schema, "arguments")
-        if handler is None:
-            raise ledger.RuleError("unavailable", "这项功能还没接上")
-        result = handler(patient, args)
+        result = handler(ctx, args)
         return await result if inspect.isawaitable(result) else result
 
     req = args.get("request_id")
@@ -214,15 +211,7 @@ async def run_handler(request, name, args, spec):
         if spec["annotations"].get("x-superline-confirm") and "confirm_token" in args and not isinstance(args["confirm_token"], str):
             raise ledger.RuleError("confirm_invalid", "确认凭证无效")
         _validate(args, schema, "arguments")
-        if name == "trial_match_start":
-            ref = args["trial_id"]
-            confirmations.reference("trial", ref)
-            with db.tx() as tx:
-                confirmations.consume(tx, patient, "trial", ref, args.pop("confirm_token", None),
-                                      validate_only=handler is None)
-        if handler is None:
-            raise ledger.RuleError("unavailable", "这项功能还没接上")
-        result = handler(patient, args)
+        result = handler(ctx, args)
         if inspect.isawaitable(result):
             result = await result
         if name not in ATOMIC and not (isinstance(result, dict) and (result.get("ok") is False or "error" in result)):
@@ -276,7 +265,8 @@ async def call_tool(request, params):
         warnings = [f"已忽略参数 {key}" for key in extra[:9]]
         if len(extra) > 9:
             warnings.append(f"其余忽略参数共 {len(extra) - 9} 项")
-        result = await run_handler(request, name, args, spec)
+        with activity.tool_call(request.state.patient):
+            result = await run_handler(request, name, args, spec, reason)
         body = _envelope(result, warnings)
         _json(body)
     except ledger.RuleError as exc:

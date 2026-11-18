@@ -21,7 +21,7 @@
 
 | Field | Rule |
 |---|---|
-| `id` | assigned by `bus.publish`, strictly increasing |
+| `id` | allocated monotonically by the bus. A transactional producer uses `bus.reserve_id()` before commit and publishes that ID afterwards. A rollback may leave a gap |
 | `sim_time` / `wall_ms` | simulated time of the happening / wall clock when published |
 | `kind` | one of the table below |
 | `source` | `sim` (population engine), `app` (周叔's phone through tools), `replay` (future real data), `system` |
@@ -55,6 +55,11 @@
 | `trial.match_result` | trial → patient | `{trial_id, verdict: "eligible"\|"ineligible"\|"uncertain"}` |
 | `system.clock` | system | `{from, to, rate}` (time-machine jumps and rate changes) |
 | `system.forecast` | system → patient | `{reason}` — a forecast for this patient was recomputed |
+
+Ledger-originated patient events include `data.observed_at`, the observation date or timestamp.
+S1 commits pending effects with the facts. S2 journals the live projection under the reserved ID
+before publishing its counts and level changes. Undelivered effects are retried on startup and
+by the scheduler. SSE reconnection uses the batch sequence.
 
 Simulated patient events must keep per-person consistency (no lab result before diagnosis, no pads
 for patients without surgery, etc.); S2 owns the rules.

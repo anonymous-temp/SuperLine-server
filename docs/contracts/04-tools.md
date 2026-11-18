@@ -136,7 +136,18 @@ def register(name: str, handler) -> None
 #   adds server_time/today, enforces request-id idempotency for writes and truncation.
 ```
 
-C1 registers `mem_*` in `superline/tools/memory.py`, C2 `news_*` in `superline/tools/news.py`, C3
-`trial_*` in `superline/tools/trials.py`; S1's transport imports those three modules at startup if present.
-Cards are created with `superline.appapi.cards.create(patient, type, title, data) -> card_id` (S1).
-Inbox messages with `superline.appapi.inbox.post(patient, kind, speak, prompt_hint, card=None, priority="normal", due_at=None) -> id` (S1).
+Each group exports a `HANDLERS` mapping. During route assembly the transport imports
+`tools.memory`, `tools.news` and `tools.trials`, registers every mapping with
+`registry.register`, and checks the complete handler set against the catalogue.
+The transport continues to support S1's `tools.register(name, handler)` with a patient ID
+as its first handler argument.
+
+Both gated handlers call `superline.appapi.confirmations.consume(patient, kind, ref, token, *, conn=None)`.
+A successful call consumes the token once. A rejection raises a structured error with code
+`confirm_required`, `confirm_invalid` or `confirm_expired`. Booking passes its open SQLite
+transaction. Trial matching consumes the credential before starting a job. The transport checks
+the request-id cache before invoking a write handler.
+
+Cards are created with `superline.appapi.cards.create(patient, type, title, data) -> card_id`.
+Inbox messages use `superline.appapi.inbox.post(patient, kind, speak, prompt_hint, *, card=None,
+priority="normal", due_at=None) -> id`. Both accept a keyword-only `conn` for transactional delivery.

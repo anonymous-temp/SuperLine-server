@@ -23,7 +23,7 @@ SQLite file (WAL mode). No other services.
 | MCP `/mcp` and app API `/app/v1/*` | `Authorization: Bearer <device token>` | `secrets/devices.json` maps token → patient id. 周叔's phone has one device token. |
 | Model proxy `/v1/*` | same device token | see `08-app-and-web.md` |
 | Patient pages `/m/*` | `?t=<page token>` once, then cookie `sl_page` | page token = HMAC(device token, patient, expiry 12 h); minted by `GET /app/v1/page-link` |
-| Line 星图 `/line/`, admin `/admin/*`, operator APIs `/api/v1/*` | `?k=<operator token>` once, then cookie `sl_op` | operator token in `secrets/operator.token` |
+| Line 星图 `/line/`, admin `/admin/*`, operator APIs `/api/v1/*`, `/wm/v1/*` and star-map assets `/static/vendor/*` | `?k=<operator token>` once, then cookie `sl_op` | operator token in `secrets/operator.token` |
 | Hospital `/hospital/*` | none for browsing; booking needs 就诊卡号 + 姓名 on the site | final submission additionally needs a confirm token (see `04-tools.md`) |
 | `/healthz` | none | returns `{"ok":true,"server_time":…}` |
 
@@ -60,12 +60,13 @@ clock.today() -> date
 clock.rate() -> float              # sim seconds per wall second (1, 30, 300)
 clock.set_rate(rate: float)
 await clock.advance(days: float)   # time machine: jumps sim time; listeners run the skipped span
-clock.on_advance(callback)         # callback(old, new), sync or async — engines replay the span
+clock.on_advance(callback, *, key=None) -> unsubscribe  # same key replaces the earlier listener
 clock.on_rate(callback)            # callback(rate)
 clock.save(conn) / clock.restore(conn, default_start)
 clock.iso(dt=None) -> str          # ISO with +08:00
 
 # superline/bus.py — in-process pub/sub of events (02-events.md envelope)
+bus.reserve_id() -> int            # reserve before commit and publish with this id afterwards
 bus.publish(event: dict) -> dict   # assigns id, sim_time, wall_ms if missing; returns the stored event
 bus.subscribe(fn) -> unsubscribe   # fn(event) called synchronously, must be cheap
 bus.recent(n) -> list[dict]
@@ -92,7 +93,7 @@ timeline(patient, since=None, until=None) -> list[dict]
 
 # superline/population/__init__.py  (S2)
 state_of(patient) -> dict          # current point values + continence level + hidden vars (for wm)
-apply_external(event) -> None      # app/ledger-driven change for a live patient (no simulation for live patients)
+apply_external(event)             # True when the live projection owns delivery, otherwise the caller publishes
 mark_live(patient) -> None
 prescreen(criteria: dict) -> dict  # 07-integrations.md, C3 calls it; must run < 5 s on 400k
 snapshot() -> dict                 # 02-events.md snapshot payload

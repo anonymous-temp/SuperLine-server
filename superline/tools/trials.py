@@ -1,11 +1,6 @@
 """Trial tools (C3): `trial_prescreen`, `trial_match_start`, `trial_match_result`, plus the data the
 给你看看 page (`trials_view`) and the star-map orbit (`orbit_trials`) need.
 
-Handlers follow the S1 registry contract (docs/contracts/04-tools.md "Handler registry"):
-`async def handler(ctx, args) -> {"data", "say"?, "card"?, "as_of"?, "warnings"?}`, errors as `ToolError`.
-S1's registry, cards and inbox are imported defensively: until they are merged the module still imports
-(tests supply fakes by monkeypatching `cards_mod` / `inbox_mod`), and `register_all()` is what S1's transport
-or the commander calls once the registry exists. Importing this module registers when possible.
 """
 from __future__ import annotations
 
@@ -18,30 +13,9 @@ from ..integrations.base import Unavailable
 
 log = logging.getLogger("superline.trials")
 
-try:                                    # S1 provides these; fall back to local equivalents until merged
-    from .registry import ToolContext, ToolError, register
-    HAVE_REGISTRY = True
-except ImportError:
-    HAVE_REGISTRY = False
-
-    class ToolError(Exception):         # same signature as the contract's ToolError
-        def __init__(self, code: str, message: str, retry: bool = False):
-            super().__init__(message)
-            self.code, self.message, self.retry = code, message, retry
-
-    ToolContext = None
-
-    def register(name, handler):        # no registry yet
-        return None
-
-try:
-    from ..appapi import cards as cards_mod
-except ImportError:
-    cards_mod = None
-try:
-    from ..appapi import inbox as inbox_mod
-except ImportError:
-    inbox_mod = None
+from ..appapi import confirmations, cards as cards_mod
+from ..appapi import inbox as inbox_mod
+from .registry import ToolError
 
 NOTICE = cat.NOTICE
 VERDICT_ZH = {"eligible": "看起来符合", "ineligible": "看起来不符合", "uncertain": "还不能确定"}
@@ -56,28 +30,6 @@ def adapter():
 
 # ---------------------------------------------------------------- confirm gate
 
-def _confirm_helper():
-    """S1's one-time-token check, if the appapi package has it. Contract: tokens are one-time, bound to
-    (patient, trial_id), valid 10 minutes; the transport/registry also checks them for x-superline-confirm tools."""
-    try:
-        from ..appapi import confirm
-    except ImportError:
-        return None
-    for name in ("consume", "check", "verify"):
-        fn = getattr(confirm, name, None)
-        if callable(fn):
-            return fn
-    return None
-
-
-def _gate(ctx, trial_id: str, token: str | None) -> None:
-    if not token:
-        raise ToolError("confirm_required", "请先在 Super-Line 里点确认")
-    fn = _confirm_helper()
-    if fn is not None:
-        fn(patient=ctx.patient, kind="trial", ref=trial_id, token=token)     # raises ToolError(confirm_invalid | confirm_expired)
-
-
 # ---------------------------------------------------------------- helpers
 
 def _short(s: str, n: int) -> str:
@@ -86,8 +38,6 @@ def _short(s: str, n: int) -> str:
 
 
 def _make_card(patient: str, type_: str, title: str, data: dict) -> str | None:
-    if cards_mod is None:
-        return None
     try:
         return cards_mod.create(patient, type_, title, data)
     except Exception:                    # noqa: BLE001 - a missing card must not break the answer
@@ -197,7 +147,7 @@ async def trial_match_start(ctx, args: dict) -> dict:
     trial = cat.get(trial_id)
     if trial is None:
         raise ToolError("not_found", "没有找到这个试验")
-    _gate(ctx, trial_id, args.get("confirm_token"))
+    confirmations.consume(ctx.patient, "trial", trial_id, args.get("confirm_token"))
     ad = adapter()
     store = _store(ad)
     if store is not None:
@@ -285,9 +235,6 @@ def notify_done(job: dict) -> None:
 
 
 def _post(patient: str, speak: str, hint: str, card: str | None) -> None:
-    if inbox_mod is None:
-        log.warning("inbox not available; trial message not posted")
-        return
     inbox_mod.post(patient, "trial", speak, hint, card=card, priority="normal")
 
 
@@ -362,12 +309,6 @@ def install_hooks() -> None:
         _hooked = True
 
 
-def register_all() -> None:
-    install_hooks()
-    for name, fn in HANDLERS.items():
-        register(name, fn)
-
-
 async def startup() -> None:
     """Resume unfinished matches after a restart (registered with `superline.app.register_startup`)."""
     install_hooks()
@@ -377,11 +318,3 @@ async def startup() -> None:
         n = await fn()
         if n:
             log.info("resumed %s unfinished trial match job(s)", n)
-
-
-register_all()
-try:
-    from ..app import register_startup
-    register_startup(startup)
-except Exception:                         # noqa: BLE001 - app import problems must not hide the tools
-    pass

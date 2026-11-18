@@ -1,4 +1,4 @@
-"""C2 · news_* tool handlers (docs/contracts/04-tools.md). Registered lazily with S1's registry."""
+"""C2 · news_* tool handlers (docs/contracts/04-tools.md). Registered by the MCP transport."""
 from __future__ import annotations
 
 import logging
@@ -7,15 +7,7 @@ from .. import clock
 from ..integrations import frontier
 from ..integrations.base import Unavailable
 
-try:  # S1 provides these; until it is merged the handlers are still importable and testable
-    from .registry import ToolError, register
-except ImportError:  # pragma: no cover
-    class ToolError(Exception):
-        def __init__(self, code: str, message: str, retry: bool = False):
-            super().__init__(message)
-            self.code, self.message, self.retry = code, message, retry
-
-    register = None
+from .registry import ToolError
 
 log = logging.getLogger("superline.news")
 NOT_ADVICE = "这些是公开的研究进展，不是治疗建议；不要替他下结论。"
@@ -62,8 +54,3 @@ async def news_feedback(ctx, args: dict) -> dict:
 
 
 HANDLERS = {"news_search": news_search, "news_for_me": news_for_me, "news_feedback": news_feedback}
-
-if register is not None:
-    for _name, _fn in HANDLERS.items():
-        register(_name, _fn)
-    frontier.register()

@@ -496,16 +496,14 @@ class PlatformAdapter:
                 "last_change": last}
 
 
+def patient_messages(turn: list[dict]) -> list[dict]:
+    """Retain the patient's non-ledger statements and their original timestamps."""
+    return [message for message in turn or [] if message.get("role") == "user"
+            and (text := (message.get("text") or "").strip()) and not looks_like_ledger_fact(text)]
+
+
 def patient_words(turn: list[dict]) -> list[str]:
-    """Only the patient's own words; ledger-looking messages are dropped (they belong in the ledger)."""
-    out = []
-    for m in turn or []:
-        if (m.get("role") or "") != "user":
-            continue
-        t = (m.get("text") or "").strip()
-        if t and not looks_like_ledger_fact(t):
-            out.append(t)
-    return out
+    return [message["text"].strip() for message in patient_messages(turn)]
 
 
 # --------------------------------------------------------------------------- fake adapter

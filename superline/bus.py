@@ -18,13 +18,21 @@ _subs: list = []
 _recent: collections.deque = collections.deque(maxlen=2000)
 
 
-def publish(event: dict) -> dict:
+def reserve_id() -> int:
+    """Allocate an ID before a write commits. Rolled-back writes may leave gaps."""
     global _next_id
     with _lock:
-        if "id" not in event:
-            event["id"] = _next_id
-            _next_id += 1
-        else:
+        value = _next_id
+        _next_id += 1
+        return value
+
+
+def publish(event: dict) -> dict:
+    global _next_id
+    if "id" not in event:
+        event["id"] = reserve_id()
+    else:
+        with _lock:
             _next_id = max(_next_id, int(event["id"]) + 1)
     event.setdefault("sim_time", clock.iso())
     event.setdefault("wall_ms", int(time.time() * 1000))

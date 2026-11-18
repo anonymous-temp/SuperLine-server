@@ -69,6 +69,14 @@ them from the old to the new position.
 | `GET /api/v1/attention` | beacons list (≤ 200, newest first) |
 | `POST /api/v1/clock` | `{advance_days?: number, rate?: 1\|30\|300}` — time machine (S1 owns the route, S2 reacts through `clock.on_advance`) |
 
+The person card and orbit both expose `memory`, `pushes`, `trials`, `drugs` and `bookings`.
+Card memory contains C1's grouped lines and provenance. Card trials contain C3's counts and
+match summaries. Orbit memory contains active lines, and orbit trials contain categorized entries.
+Drugs include recorded generic names and the most recent injection when known. Bookings come from
+the hospital service. A failed section returns `[]`, sets the top-level `unavailable` to true and
+adds its name to `unavailable_fields`. Successful empty results stay empty. The operator endpoint
+`GET /api/v1/patients/{id}/memory` returns the grouped memory view.
+
 ## Prescreen kernel (S2 provides, C3 uses)
 
 `population.prescreen(criteria)` with criteria

@@ -1,19 +1,13 @@
 """Device, operator, and signed patient-page credentials."""
-import base64
 import functools
-import hashlib
-import hmac
-import json
-import time
 from urllib.parse import urlencode
 
 from starlette.responses import JSONResponse, RedirectResponse
 
-from .. import clock, ids
-from ..config import CONFIG
+from .. import auth, clock
 
 PAGES = {"trajectory": "我的轨迹", "memory": "我的记忆", "foryou": "给你看看"}
-PAGE_TTL = 12 * 3600
+PAGE_TTL = auth.PAGE_TTL_S
 PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 
@@ -23,49 +17,21 @@ def respond(data=None, status=200, *, headers=None):
                         status_code=status, headers={**PRIVATE, **(headers or {})})
 
 
-def devices():
-    try:
-        values = json.loads(CONFIG.secret("devices.json") or "{}")
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(values, dict):
-        return {}
-    return {token: pid for token, pid in values.items()
-            if token and isinstance(pid, str) and ids.PATIENT_RE.fullmatch(pid)}
-
-
-def device(request):
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        return None, None
-    patient = devices().get(token)
-    return (patient, token) if patient else (None, None)
-
-
 def device_required(endpoint):
     @functools.wraps(endpoint)
     async def authenticated(request):
-        patient, token = device(request)
+        header = request.headers.get("authorization", "")
+        patient = auth.device_patient(header)
         if not patient:
             return respond({"error": "设备凭证无效"}, 401, headers={"WWW-Authenticate": "Bearer"})
         request.state.patient = patient
-        request.state.device_token = token
+        request.state.device_token = header.partition(" ")[2]
         return await endpoint(request)
     return authenticated
 
 
 def operator(request):
-    try:
-        expected = CONFIG.secret("operator.token")
-    except OSError:
-        expected = None
-    if not expected:
-        return None, False
-    query = request.query_params.get("k", "")
-    if hmac.compare_digest(query.encode(), expected.encode()):
-        return expected, True
-    cookie = request.cookies.get("sl_op", "")
-    return (expected, False) if hmac.compare_digest(cookie.encode(), expected.encode()) else (None, False)
+    return auth.operator_ok(request), bool(request.query_params.get("k"))
 
 
 def with_operator_cookie(request, response, fresh, *, redirect=False):
@@ -89,39 +55,10 @@ def operator_required(endpoint):
     return authenticated
 
 
-def _signature(secret, payload):
-    digest = hmac.digest(secret.encode(), payload.encode(), hashlib.sha256)
-    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
-
-
-def mint_page_token(patient, token):
-    payload = f"{patient}.{int(time.time()) + PAGE_TTL}"
-    return f"{payload}.{_signature(token, payload)}"
-
-
-def verify_page_token(signed):
-    if not signed or len(signed) > 120:
-        return None
-    patient, _, remainder = signed.partition(".")
-    expires, _, signature = remainder.partition(".")
-    if not ids.PATIENT_RE.fullmatch(patient) or not expires.isascii() or not expires.isdecimal() or int(expires) <= time.time():
-        return None
-    for device_token, owner in devices().items():
-        if owner == patient and hmac.compare_digest(signature.encode(), _signature(device_token, f"{patient}.{expires}").encode()):
-            return patient
-    return None
-
-
-def page_patient(request):
-    """Resolve either the page-link credential or the scoped page cookie."""
-    signed = request.query_params.get("t")
-    return verify_page_token(signed or request.cookies.get("sl_page"))
-
-
 def page_required(endpoint):
     @functools.wraps(endpoint)
     async def authenticated(request):
-        patient = page_patient(request)
+        patient = auth.page_patient(request)
         if patient is None:
             return respond({"error": "请从 Super-Line 打开这个页面"}, 401)
         request.state.patient = patient

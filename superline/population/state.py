@@ -166,14 +166,6 @@ class Population:
                 self._event_changes = None
                 self._annotations = None
 
-    @staticmethod
-    def _reserve_event_id():
-        # The P0 bus accepts preassigned ids but has no reservation API.
-        with bus._lock:
-            event_id = bus._next_id
-            bus._next_id += 1
-        return event_id
-
     def _assign(self, i, event, field, value):
         old = self._read(i, field)
         if old == value:
@@ -257,7 +249,7 @@ class Population:
                 values.setdefault(field, values[extension])
         if "point_637" in values:
             leak = values["point_637"]
-            grade = 0 if leak < 2 else 1 if leak < 10 else 2 if leak <= 50 else 3
+            grade = 0 if leak < 2 else 1 if leak <= 10 else 2 if leak <= 50 else 3
             values.setdefault("point_638", PAD_GRADES[grade])
             before = values.get("point_635", self.value(i, "point_635"))
             if before is not None:
@@ -265,8 +257,8 @@ class Population:
         return values
 
     def _apply(self, i, event, values, internal, *, stamp=None, already_published=False):
-        if not already_published:
-            event["id"] = self._reserve_event_id()
+        if "id" not in event:
+            event["id"] = bus.reserve_id()
         event.setdefault("sim_time", clock.iso())
         counts, current, fields = {}, {}, {}
         values = self._derive_values(i, values)
@@ -333,6 +325,7 @@ class Population:
             return self._apply(i, event, read_event_values(data) if values is None else values, internal or {})
 
     def apply_external(self, event):
+        """Return True once a live event has been journaled and published."""
         actor, target = event.get("actor") or {}, event.get("target") or {}
         patient = actor.get("id") if actor.get("type") == "patient" else target.get("id")
         try:
@@ -346,12 +339,15 @@ class Population:
                   and value != []}
         existing = "id" in event and "wall_ms" in event
         with self.transaction():
-            if not self.arrays["live"][i] or (existing and self.conn.execute(
+            if not self.arrays["live"][i]:
+                return False
+            if "id" in event and self.conn.execute(
                 "SELECT 1 FROM transitions WHERE event_id=? AND field='@external'", (event["id"],)
-            ).fetchone()):
-                return
+            ).fetchone():
+                return True
             original = event
             event = event.copy() if existing else event
+            event.pop("level", None)  # Calculate migration against the star-map state.
             event.setdefault("source", "app")
             event.setdefault("sim_time", clock.iso())
             mark = data.get("observed_at") or (data.get("fact") or {}).get("observed_at") or event["sim_time"]
@@ -375,13 +371,24 @@ class Population:
             self._journal.append((result["id"], i, patient, "@external", None, True, result["sim_time"]))
             if existing:
                 self._annotations.append((original, result))
+        return True
 
     def mark_live(self, patient):
         i = self.index(patient)
         with self.transaction():
             if not self.arrays["live"][i]:
-                event = {"id": self._reserve_event_id(), "sim_time": clock.iso()}
+                event = {"id": bus.reserve_id(), "sim_time": clock.iso()}
                 self._assign(i, event, "live", True)
+
+    def restore_patient(self, patient, changes):
+        """Restore pre-journal values after the patient reset transaction commits."""
+        with self.lock:
+            index = self.index(patient)
+            for field, old in changes:
+                self._write(index, field, json.loads(old))
+            refresh_traits(self.arrays, index)
+            self.counters = Counters(self.arrays)
+            self.stream.invalidate()
 
     def state_of(self, patient):
         i = self.index(patient)

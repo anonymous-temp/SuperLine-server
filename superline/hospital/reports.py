@@ -76,6 +76,7 @@ def settle(conn, effects, now):
         conn.execute("UPDATE bookings SET status='attended' WHERE id=?", (row["id"],))
         details = {"type": "attended", "dept": row["dept"], "date": row["date"]}
         extra = {"target": {"type": "doctor", "id": row["dept"]}} if row["service"] == "clinic" else {}
+        details["observed_at"] = row["date"]
         effects.append(ledger.patient_event(row["patient"], "visit", details, "临江医院已有一条就诊记录。", **extra))
 
 

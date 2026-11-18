@@ -693,6 +693,11 @@ class PlatformAdapter:
     async def resume(self) -> int:
         return await self.service.resume()
 
+    async def aclose(self):
+        await self.service.shutdown()
+        if self.client is not None:
+            await self.client.aclose()
+
 
 def _creds_from_secret() -> dict:
     raw = CONFIG.secret("platform-account.json")

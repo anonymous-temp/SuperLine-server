@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import jsonschema
 import pytest
 
-from superline import bus, clock
+from superline import bus, clock, db
+from superline.appapi import confirmations
 from superline.integrations import matching as m
 from superline.integrations import trials_catalogue as cat
 from superline.tools import trials as T
@@ -68,24 +69,26 @@ async def test_match_start_requires_confirm_token(env):
     assert e.value.code == "not_found"
 
 
-async def test_match_start_uses_s1_confirm_helper_when_present(env, monkeypatch):
-    calls = []
+def token():
+    with db.tx() as conn:
+        return confirmations.mint(conn, ZHOU, "trial", "NCT04972669")
 
-    def helper(**kw):
-        calls.append(kw)
-        if kw["token"] == "cfm_bad":
-            raise T.ToolError("confirm_invalid", "请先在 Super-Line 里点确认")
-    monkeypatch.setattr(T, "_confirm_helper", lambda: helper)
-    with pytest.raises(T.ToolError) as e:
-        await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": "cfm_bad", "request_id": "r-0000001"})
-    assert e.value.code == "confirm_invalid"
-    await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": "cfm_good", "request_id": "r-0000002"})
-    assert calls[-1] == {"patient": ZHOU, "kind": "trial", "ref": "NCT04972669", "token": "cfm_good"}
+
+async def test_match_start_consumes_real_token(env):
+    valid = token()
+    for offered, ok in (("cfm_bad", False), (valid, True), (valid, False)):
+        args = {"trial_id": "NCT04972669", "confirm_token": offered}
+        if ok:
+            assert (await T.trial_match_start(CTX, args))["data"]["job_id"]
+        else:
+            with pytest.raises(T.ToolError) as err:
+                await T.trial_match_start(CTX, args)
+            assert err.value.code == "confirm_invalid"
     await env.ad.service.wait_idle(5)
 
 
 async def test_full_flow_start_result_notify(env):
-    res = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": "cfm_ok", "request_id": "r-0000001"})
+    res = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     d = res["data"]
     assert d["status"] == "queued" and d["eta_min"] == [15, 40] and NOTICE in res["say"]
     # while running
@@ -115,12 +118,12 @@ async def test_full_flow_start_result_notify(env):
 
 
 async def test_second_start_for_same_trial_is_not_a_second_run(env):
-    args = {"trial_id": "NCT04972669", "confirm_token": "cfm_ok", "request_id": "r-0000001"}
+    args = {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"}
     a = await T.trial_match_start(CTX, args)
-    b = await T.trial_match_start(CTX, dict(args, request_id="r-0000002"))
+    b = await T.trial_match_start(CTX, dict(args, confirm_token=token(), request_id="r-0000002"))
     assert b["data"]["already"] and b["data"]["job_id"] == a["data"]["job_id"]
     await env.ad.service.wait_idle(5)
-    c = await T.trial_match_start(CTX, dict(args, request_id="r-0000003"))
+    c = await T.trial_match_start(CTX, dict(args, confirm_token=token(), request_id="r-0000003"))
     assert c["data"]["already"] and c["data"]["status"] == "done"
     assert len(env.ad.service.store.for_patient(ZHOU)) == 1
 
@@ -130,7 +133,7 @@ async def test_failure_posts_a_plain_message_and_no_card(env):
         async def execute(self, ctx):
             raise m.MatchFailed("follow_run", "run ended as 'failed'", "run_failed")
     env.ad.service.executor = Boom()
-    await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": "cfm_ok", "request_id": "r-0000001"})
+    await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     await env.ad.service.wait_idle(5)
     assert len(env.inbox.messages) == 1 and env.inbox.messages[0]["card"] is None and "没能完成" in env.inbox.messages[0]["speak"]
     assert not [e for e in bus.recent(10) if e["kind"] == "trial.match_result"]
@@ -138,7 +141,7 @@ async def test_failure_posts_a_plain_message_and_no_card(env):
     assert r["data"]["runs"][0]["status"] == "failed" and "没有完成" in r["say"]
     # a failed run may be retried
     env.ad.service.executor = m.FakeExecutor(0.01)
-    again = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": "cfm_ok", "request_id": "r-0000009"})
+    again = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000009"})
     assert not again["data"].get("already")
     await env.ad.service.wait_idle(5)
 
@@ -152,7 +155,7 @@ async def test_start_when_platform_is_unavailable_is_unavailable(env, monkeypatc
             raise Unavailable("现在取不到平台")
     monkeypatch.setattr(T, "adapter", lambda: Down())
     with pytest.raises(T.ToolError) as e:
-        await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": "cfm_ok", "request_id": "r-0000001"})
+        await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     assert e.value.code == "unavailable" and e.value.retry
 
 
@@ -178,7 +181,7 @@ async def test_views(env):
     assert NOTICE in v["notice"]
     o = T.orbit_trials(ZHOU)
     assert o and all(x["category"] == "trial" for x in o) and len(o) <= 8
-    await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": "cfm_ok", "request_id": "r-0000001"})
+    await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     await env.ad.service.wait_idle(5)
     v2 = T.trials_view(ZHOU)
     mine = next(t for t in v2["trials"] if t["trial_id"] == "NCT04972669")          # ineligible but matched: shown with its result
@@ -192,7 +195,7 @@ async def test_user_visible_strings_follow_the_names_rule(env):
     r = await T.trial_prescreen(CTX, {"limit": 10})
     texts.append(json.dumps(r, ensure_ascii=False))
     texts.append(json.dumps(T.trials_view(ZHOU), ensure_ascii=False))
-    await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": "cfm_ok", "request_id": "r-0000001"})
+    await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     await env.ad.service.wait_idle(5)
     texts.append(json.dumps(await T.trial_match_result(CTX, {}), ensure_ascii=False))
     texts.append(json.dumps(env.inbox.messages, ensure_ascii=False))
@@ -204,13 +207,6 @@ async def test_user_visible_strings_follow_the_names_rule(env):
 def test_tool_names_match_catalogue_and_are_short():
     cat_tools = {t["name"] for t in json.loads((ROOT / "contracts/tools.json").read_text(encoding="utf-8"))["tools"] if t["group"] == "trials"}
     assert set(T.HANDLERS) == cat_tools and all(len(n) <= 22 for n in T.HANDLERS)
-
-
-def test_register_all_registers_each_handler(monkeypatch):
-    got = {}
-    monkeypatch.setattr(T, "register", lambda n, f: got.__setitem__(n, f))
-    T.register_all()
-    assert got == T.HANDLERS
 
 
 async def test_startup_resumes_open_jobs(env):

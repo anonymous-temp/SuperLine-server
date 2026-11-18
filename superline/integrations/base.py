@@ -56,3 +56,11 @@ def get_frontier() -> FrontierAdapter:
 
 def get_matching() -> MatchingAdapter:
     return _get("matching", CONFIG.matching)
+
+
+async def close_adapters():
+    for adapter in _cache.values():
+        close = getattr(adapter, "aclose", None)
+        if close:
+            await close()
+    _cache.clear()

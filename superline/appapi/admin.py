@@ -6,7 +6,7 @@ from datetime import timedelta
 from html import escape
 
 
-from .. import bus, clock, db, ids, ledger
+from .. import bus, clock, db, ids, ledger, population
 from ..config import CONFIG
 from ..hospital import page
 from ..ledger.seed import restore_zhou
@@ -135,12 +135,17 @@ async def mint(request):
 
 def _reset():
     patient = ids.ZHOU
-    with db.tx() as conn:
-        docs = [row[0] for row in conn.execute("SELECT id FROM uploads WHERE patient=?", (patient,))]
-        for table in ("facts", "bookings", "proposals", "confirm_tokens", "inbox", "cards", "reminders",
-                      "uploads", "hospital_reports", "hospital_sessions", "write_results", "tool_calls"):
-            conn.execute(f"DELETE FROM {table} WHERE patient=?", (patient,))
-        restore_zhou(conn)
+    state = population.get_state()
+    with state.lock:
+        with db.tx() as conn:
+            changes = conn.execute("SELECT field,old FROM transitions WHERE patient=? ORDER BY rowid DESC", (patient,)).fetchall()
+            docs = [row[0] for row in conn.execute("SELECT id FROM uploads WHERE patient=?", (patient,))]
+            for table in ("facts", "bookings", "proposals", "confirm_tokens", "inbox", "cards", "reminders",
+                          "uploads", "hospital_reports", "hospital_sessions", "write_results", "tool_calls",
+                          "transitions", "ledger_events", "frontier_pushes", "frontier_push_meta"):
+                conn.execute(f"DELETE FROM {table} WHERE patient=?", (patient,))
+            restore_zhou(conn)
+        state.restore_patient(patient, changes)
     for doc in docs:
         if re.fullmatch(r"doc_[0-9a-f]{32}", doc):
             (CONFIG.home / "uploads" / doc).unlink(missing_ok=True)

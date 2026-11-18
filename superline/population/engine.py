@@ -5,7 +5,7 @@ import numpy as np
 
 from superline import clock
 from .generate import CHOICES, DEPTS, LEAK_AMOUNTS, PAD_COUNTS, iso_day
-from .transition import weekly_transition
+from superline.wm import weekly_transition_vec
 
 DAY_SECONDS = 86_400
 EVENT_RATE = .5 / DAY_SECONDS
@@ -141,7 +141,7 @@ class Engine:
         a = self.state.arrays
         indices = np.flatnonzero(~a["live"] & (a["level"] >= 0)
                                  & (a["surgery_day"] > 0) & (a["surgery_day"] < at.date().toordinal()))
-        new = weekly_transition(a["level"][indices], a["k_recovery"][indices], a["adherence"][indices], self.rng)
+        new = weekly_transition_vec(a["level"][indices], a["k_recovery"][indices], a["adherence"][indices], self.rng)
         moved = new != a["level"][indices]
         moves = list(zip(indices[moved], new[moved]))
         for start in range(0, len(moves), CHUNK_SIZE):
