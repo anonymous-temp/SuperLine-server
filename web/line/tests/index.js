@@ -5,3 +5,4 @@ import './flat-canvas.test.mjs';
 import './population.test.mjs';
 import './space.test.mjs';
 import './forecast.test.mjs';
+import './capture.test.mjs';

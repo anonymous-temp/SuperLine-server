@@ -44,6 +44,8 @@ export function patientPosition(number, cluster) {
 export class FlatCanvas {
   constructor(options = {}) {
     this.canvas = options.canvas || null;
+    this.capture = options.capture;
+    this.now = this.capture?.now ?? (() => performance.now());
     this.ctx = this.canvas?.getContext('2d', { alpha: false });
     this.onSelect = options.onSelect || (() => {});
     this.onFrame = options.onFrame || (() => {});
@@ -80,7 +82,7 @@ export class FlatCanvas {
     if (!this.baseCtx) return;
     const { width, height } = this.canvas.getBoundingClientRect();
     if (!width || !height) return;
-    this.pixelRatio = Math.min(globalThis.devicePixelRatio || 1, 1.5);
+    this.pixelRatio = this.capture ? 1 : Math.min(globalThis.devicePixelRatio || 1, 1.5);
     const pixelWidth = Math.max(1, Math.floor(width * this.pixelRatio));
     const pixelHeight = Math.max(1, Math.floor(height * this.pixelRatio));
     if (this.bitmap && this.width === pixelWidth && this.height === pixelHeight) return;
@@ -250,7 +252,7 @@ export class FlatCanvas {
   }
 
   addEvents(events, migrate = true) {
-    const now = performance.now();
+    const now = this.now();
     const dirty = new Set();
     for (const event of events) {
       const id = eventPatient(event);
@@ -312,11 +314,11 @@ export class FlatCanvas {
 
   setEffects(rings, flows) {
     this.rings = rings.slice(-this.maxRings);
-    const now = performance.now();
+    const now = this.now();
     this.flows = flows.slice(0, this.maxBeams).map(([from, to, amount]) => ({ from, to, amount, born: now }));
   }
 
-  setFlows(flows, levels = this.levels, now = performance.now()) {
+  setFlows(flows, levels = this.levels, now = this.now()) {
     this.levels = levels;
     const active = new Map(this.flows.filter((item) => now - item.born < FLOW_DURATION)
       .map((item) => [`${item.from}:${item.to}`, item]));
@@ -368,7 +370,7 @@ export class FlatCanvas {
   }
 
   start() {
-    if (this.running || !this.ctx) return;
+    if (this.capture || this.running || !this.ctx) return;
     this.running = true;
     const frame = (time) => {
       this.draw(time);
@@ -382,10 +384,11 @@ export class FlatCanvas {
     if (this.frameHandle != null) cancelAnimationFrame(this.frameHandle);
   }
 
-  draw(time = performance.now()) {
+  draw(time = this.now()) {
     if (!this.ctx || !this.base) return;
     this.onFrame(time);
     this.ctx.drawImage(this.base, 0, 0);
+    if (this.capture) this.flows = this.flows.filter(({ born }) => time - born < FLOW_DURATION);
     if (this.mode === 'level') this.drawBeams(time);
     if (this.frontierHighlighted) this.drawFrontierBand(this.ctx, 0.8);
     if (this.selectedTrial) this.drawTrial();

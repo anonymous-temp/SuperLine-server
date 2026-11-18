@@ -89,6 +89,12 @@ export class Panels {
   constructor(store, options) {
     this.store = store;
     this.options = options;
+    this.capture = options.capture;
+    this.now = this.capture?.now ?? (() => performance.now());
+    this.requestFrame = this.capture?.requestFrame ?? ((callback) => requestAnimationFrame(callback));
+    this.cancelFrame = this.capture?.cancelFrame ?? ((id) => cancelAnimationFrame(id));
+    this.track = (promise) => this.capture?.track(promise) ?? promise;
+    this.nextRefresh = 0;
     this.overview = document.getElementById('overview-panel');
     this.person = document.getElementById('person-panel');
     this.selected = null;
@@ -138,14 +144,18 @@ export class Panels {
       if (button) this.options.onGroup(button.dataset.mode, button);
     });
     this.clockButtons = [...document.querySelectorAll('[data-days], [data-rate]')];
-    this.eventTimer = setInterval(() => {
-      this.refreshFeeds();
-      if (!this.eventsDirty) return;
-      this.renderAttention();
-      if (!this.selected) this.renderEvents();
-      this.eventsDirty = false;
-    }, 1000);
+    if (!this.capture) this.eventTimer = setInterval(() => this.refresh(), 1000);
     this.renderOverview();
+  }
+
+  refresh(time = this.now()) {
+    if (this.capture && time < this.nextRefresh) return;
+    this.nextRefresh = time + 1000;
+    this.refreshFeeds();
+    if (!this.eventsDirty) return;
+    this.renderAttention();
+    if (!this.selected) this.renderEvents();
+    this.eventsDirty = false;
   }
 
   buildLevels() {
@@ -176,25 +186,46 @@ export class Panels {
   animateNumber(element, value) {
     if (Number(element.dataset.target) === value) return;
     element.dataset.target = String(value);
-    const previousFrame = this.counterFrames.get(element);
-    if (previousFrame != null) cancelAnimationFrame(previousFrame);
-    this.counterFrames.delete(element);
     const start = Number(element.dataset.display || 0);
-    if (start === value || this.reducedMotion?.matches) {
-      element.dataset.display = String(value);
-      element.textContent = numberFormat.format(value);
+    const display = (value) => {
+      const rounded = Math.round(value);
+      element.dataset.display = String(rounded);
+      element.textContent = numberFormat.format(rounded);
+    };
+    this.animateValue(element, start, value, start === value || (!this.capture && this.reducedMotion?.matches) ? 0 : 360, display);
+  }
+
+  setBarWidth(element, percent, duration) {
+    if (!this.capture) {
+      element.style.width = `${percent}%`;
       return;
     }
-    const started = performance.now();
+    if (Number(element.dataset.target) === percent) return;
+    element.dataset.target = String(percent);
+    const start = parseFloat(element.style.width) || 0;
+    this.animateValue(element, start, percent, duration, (width) => { element.style.width = `${width}%`; });
+  }
+
+  animateValue(element, start, value, duration, display) {
+    this.cancelAnimation(element);
+    if (!duration) {
+      display(value);
+      return;
+    }
+    const started = this.now();
     const tick = (time) => {
-      const progress = Math.min(1, (time - started) / 360);
-      const display = Math.round(start + (value - start) * (1 - (1 - progress) ** 3));
-      element.dataset.display = String(display);
-      element.textContent = numberFormat.format(display);
-      if (progress < 1) this.counterFrames.set(element, requestAnimationFrame(tick));
+      const progress = Math.min(1, (time - started) / duration);
+      display(start + (value - start) * (1 - (1 - progress) ** 3));
+      if (progress < 1) this.counterFrames.set(element, this.requestFrame(tick));
       else this.counterFrames.delete(element);
     };
-    this.counterFrames.set(element, requestAnimationFrame(tick));
+    this.counterFrames.set(element, this.requestFrame(tick));
+  }
+
+  cancelAnimation(element) {
+    const id = this.counterFrames.get(element);
+    if (id != null) this.cancelFrame(id);
+    this.counterFrames.delete(element);
   }
 
   renderOverview() {
@@ -214,7 +245,7 @@ export class Panels {
       const { count, percent } = levels[index];
       this.animateNumber(row.querySelector('.level-value b'), count);
       row.querySelector('.level-value small').textContent = `${percent.toFixed(2)}%`;
-      row.querySelector('.level-track i').style.width = `${percent}%`;
+      this.setBarWidth(row.querySelector('.level-track i'), percent, 500);
     });
     this.renderPortrait(current);
   }
@@ -234,14 +265,13 @@ export class Panels {
           rows.set(option, row);
         }
         const row = rows.get(option);
-        row.querySelector('i').style.width = `${count / maximum * 100}%`;
+        this.setBarWidth(row.querySelector('i'), count / maximum * 100, 600);
         this.animateNumber(row.querySelector('b'), count);
       }
       for (const [option, row] of rows) {
         if (Object.hasOwn(distribution, option)) continue;
-        const counter = row.querySelector('b');
-        cancelAnimationFrame(this.counterFrames.get(counter));
-        this.counterFrames.delete(counter);
+        this.cancelAnimation(row.querySelector('b'));
+        this.cancelAnimation(row.querySelector('i'));
         row.remove();
         rows.delete(option);
       }
@@ -260,9 +290,9 @@ export class Panels {
 
   refreshFeeds() {
     if (!this.feedsReady) return;
-    const now = performance.now();
+    const now = this.now();
     for (const [kind, feed] of Object.entries(this.feeds)) {
-      if (!feed.pending && now >= feed.next) void this.refreshFeed(kind, feed, now);
+      if (!feed.pending && now >= feed.next) void this.track(this.refreshFeed(kind, feed, now));
     }
   }
 
@@ -284,7 +314,7 @@ export class Panels {
         .find((button) => button.dataset.trial === previous)?.focus({ preventScroll: true });
     } catch {
       if (signal.aborted) return;
-      feed.next = performance.now() + 5_000;
+      feed.next = this.now() + 5_000;
       if (!feed.rows) feed.element.innerHTML = '<div class="empty-state">暂时取不到，正在重试</div>';
     } finally {
       feed.pending = false;
@@ -338,10 +368,10 @@ export class Panels {
     this.person.innerHTML = `<div class="person-header"><button type="button" id="back-overview">返回现状</button><strong>${escapeHtml(patient === 'P000043' ? '周叔 ' : '')}${escapeHtml(patient)}</strong></div><div class="empty-state">正在读取人物卡</div>`;
     document.getElementById('back-overview').addEventListener('click', () => this.showOverview());
     try {
-      const card = await this.options.fetchPatient(patient, { signal: request.signal });
+      const card = await this.track(this.options.fetchPatient(patient, { signal: request.signal }));
       if (request.signal.aborted) return;
       this.renderPerson(card);
-      void this.startForecast(patient, request);
+      void this.track(this.startForecast(patient, request));
     } catch {
       if (!request.signal.aborted) this.person.querySelector('.empty-state').textContent = '人物卡暂时不可用，请返回后重新选择';
     }
@@ -354,12 +384,12 @@ export class Panels {
     this.forecastAbort = request;
     const canvas = this.chart.canvas;
     this.chart.destroy();
-    this.chart = new ForecastChart(canvas);
+    this.chart = new ForecastChart(canvas, this.capture);
     const progress = document.getElementById('forecast-progress');
     progress.textContent = '正在接收推演路径';
     document.getElementById('forecast-summary').textContent = '';
     progress.closest('section').scrollIntoView({ block: 'nearest' });
-    void this.startForecast(this.selected, request);
+    void this.track(this.startForecast(this.selected, request));
   }
 
   renderPerson(card) {
@@ -377,7 +407,7 @@ export class Panels {
       <section class="panel-section"><div class="section-heading"><h2>推送</h2></div><ul class="card-list">${pushes.map((item) => `<li><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.source?.name || (typeof item.source === 'string' ? item.source : ''))}</small></li>`).join('') || empty('pushes', '暂无推送')}</ul></section>
       <section class="panel-section"><div class="section-heading"><h2>试验</h2></div>${prescreen}<ul class="card-list">${trials.map((item) => `<li><strong>${escapeHtml(item.title || item.trial_id)}</strong><small>${escapeHtml(VERDICTS[item.verdict] || '等待逐条核对')}</small></li>`).join('') || empty('trials', '暂无逐项核对记录')}</ul></section>`;
     document.getElementById('back-overview').addEventListener('click', () => this.showOverview());
-    this.chart = new ForecastChart(document.getElementById('forecast-canvas'));
+    this.chart = new ForecastChart(document.getElementById('forecast-canvas'), this.capture);
   }
 
   async startForecast(patient, request) {
@@ -423,7 +453,7 @@ export class Panels {
   destroy() {
     clearInterval(this.eventTimer);
     this.feedLifetime.abort();
-    for (const frame of this.counterFrames.values()) cancelAnimationFrame(frame);
+    for (const frame of this.counterFrames.values()) this.cancelFrame(frame);
     this.forecastAbort?.abort();
     this.chart?.destroy();
   }

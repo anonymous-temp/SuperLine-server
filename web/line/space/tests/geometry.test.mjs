@@ -168,3 +168,19 @@ test('production camera flight arrives at the target and screen picker ignores i
   picker.rebuild(camera, new THREE.Matrix4(), 600, 300);
   assert.equal(picker.pick(300, 150), 0);
 });
+
+
+test('orbit animates memory events stamped at capture time zero without replaying snapshot additions', () => {
+  const orbit = new OrbitScene(new THREE.Scene(), [0, 0, 0], { patient: patient.id }, { memory: [] }, unit, 'hardware');
+  const motion = new SpaceMotion();
+  const event = (id, kind, key) => ({ id, kind, target: patient, data: { line_id: key } });
+  motion.reset({ seq: 1, recent_events: [event(1, 'xiaoyin.memory_add', 'mem:old')] });
+  assert.equal(orbit.nodes(motion, 0), false);
+  motion.batch({ seq: 2, events: [event(2, 'xiaoyin.memory_forget', 'mem:old'),
+    event(3, 'xiaoyin.memory_add', 'mem:new')] }, 0);
+  assert.equal(orbit.nodes(motion, 500), true);
+  const opacity = (key) => orbit.nodeStars.find(({ row }) => row.line_id === key).star.object.material.uniforms.opacity.value;
+  assert.ok(opacity('mem:old') < 0.96);
+  assert.ok(opacity('mem:new') > 0.96);
+  orbit.dispose();
+});
