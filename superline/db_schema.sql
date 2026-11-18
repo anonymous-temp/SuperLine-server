@@ -21,6 +21,7 @@ CREATE INDEX IF NOT EXISTS facts_patient_point ON facts(patient, point, observed
 
 CREATE TABLE IF NOT EXISTS write_results (      -- idempotency: the first result of every request id
   patient TEXT NOT NULL, request_id TEXT NOT NULL, tool TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL,
+  args_hash TEXT,
   PRIMARY KEY (patient, request_id)
 );
 
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS inbox (
 CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, patient TEXT NOT NULL, type TEXT NOT NULL, title TEXT, data_json TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY, patient TEXT NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, fired_at TEXT);
 CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, patient TEXT NOT NULL, path TEXT NOT NULL, mime TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS committed_uploads (doc_id TEXT PRIMARY KEY REFERENCES uploads(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS tool_calls (id INTEGER PRIMARY KEY, patient TEXT, tool TEXT NOT NULL, request_id TEXT, ok INTEGER NOT NULL, ms REAL NOT NULL, sim_time TEXT NOT NULL, wall_ms INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS model_calls (id INTEGER PRIMARY KEY, model TEXT NOT NULL, prompt_tokens INTEGER, completion_tokens INTEGER, cached_tokens INTEGER, ms REAL, status INTEGER, wall_ms INTEGER NOT NULL);
 

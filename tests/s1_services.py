@@ -61,7 +61,8 @@ def test_proxy_json_sse_errors_usage_and_auth(client, s1_home, monkeypatch):
     assert all(req["model"] == "deepseek-flash" and req["tools"] == payload["tools"] and req["tool_choice"] == "auto"
                for req in seen)
     response = client.post("/v1/chat/completions", headers=DEVICE, json={**payload, "max_tokens": 0})
-    assert response.status_code == 429 and response.json() == {"error": {"message": "limited"}}
+    assert response.status_code == 429
+    assert response.json()["error"] == {"message": "模型服务请求过多，请稍后再试", "type": "invalid_request_error"}
     assert response.headers["Retry-After"] == "3"
     assert client.post("/v1/chat/completions", headers=DEVICE, content=b"x" * (2 * 1024 * 1024 + 1)).status_code == 413
     assert client.get("/api/v1/usage").status_code == 401

@@ -31,19 +31,27 @@ tables (transitions, meta) are defined in the same file; see `08-app-and-web.md`
 
 ## Write rules (enforced in `superline.ledger.add_fact`, not only in tools)
 
-1. **Request id.** Every write from a tool carries `request_id`. A second write with the same
-   `(patient, request_id)` returns the first result with `"duplicate": true` and inserts nothing.
-2. **Natural-key guard for check-ins and scales.** A `checkin`/`scale` fact whose
-   `(patient, point, observed_at date)` already has an active row from the same `source_kind` is not
-   inserted; the call returns `{"status": "already_recorded", "existing": {…}}`. To change it the
-   caller must use the correction path (`ledger_correct`), which inserts a new row with
-   `supersedes = old.id` and marks the old row `superseded`.
+1. **Request id.** Every write from a tool carries `request_id`. Matching tool and arguments
+   under the same `(patient, request_id)` replay the first result with `"duplicate": true`.
+   A different tool or argument hash returns `invalid_argument` ("请求编号已用于另一项操作").
+   A successful write and its replay entry are stored together for local ledger mutations.
+   Older replay entries without hashes reserve their IDs and return this error on reuse.
+2. **Natural-key guard.** Check-ins, scales and lab results deduplicate by patient, point,
+   local observation day, and original source group. Check-in points include matching seed rows.
+   Lab points include prior lab and legacy `doc` rows. Active corrections keep the original
+   source group. A batch with a conflicting point returns `{"status": "already_recorded",
+   "existing": {…}, "observed_at": "YYYY-MM-DD"}` without inserting new facts. Use
+   `ledger_correct` to append a correction with `supersedes = old.id` and mark the old row
+   `superseded`. An upload can be committed once by its `doc_id`. Retry the successful commit
+   with the original arguments and request ID to replay its receipt.
 3. **No future facts.** `observed_at` later than `clock.now()` is rejected (`future_observation`).
 4. **Known points only.** `point` must be in `superline.points.ALL`; values must fit the point
    (option list for choice points, numeric range for numeric points). Unknown → `invalid_point` /
    `invalid_value` with the allowed options in the error.
 5. Every successful write publishes an event (`02-events.md`) with `source: "app"` for P000043 and
    calls `population.apply_external(event)` so the population state, the portrait and the star map move.
+   Patient-reported lab values use the `lab` source and publish `patient.lab`, including the same
+   portrait point mappings as uploaded lab results.
 
 ## Extension points (`x_*`, defined in `superline/points.py`)
 

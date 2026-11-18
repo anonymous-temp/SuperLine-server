@@ -29,7 +29,7 @@ import httpx
 
 from .. import clock, db
 from ..config import CONFIG
-from .base import Unavailable
+from .base import Unavailable, response_object
 
 log = logging.getLogger("superline.matching")
 
@@ -40,6 +40,14 @@ TERMINAL_OK = {"completed", "complete", "succeeded", "success", "done", "finishe
 TERMINAL_BAD = {"failed", "error", "errored", "cancelled", "canceled", "stopped", "timeout", "timed_out", "needs-attention", "aborted", "interrupted"}
 VERDICTS = {"eligible": "eligible", "ineligible": "ineligible", "uncertain": "uncertain", "not-assessed": "uncertain"}
 CRIT = {"satisfied": "met", "not-satisfied": "not_met", "unknown": "uncertain"}
+FAILURE_MESSAGES = {
+    "vcr_not_enabled": "试验核对服务暂时未开通。",
+    "unavailable": "现在取不到试验核对服务，请稍后再试。",
+    "runtime_limit_exceeded": "试验核对服务正忙，请稍后再试。",
+    "agent_run_active": "试验核对服务正忙，请稍后再试。",
+    "run_timeout": "试验核对超时，请稍后再试。",
+    "report_missing": "这次核对没有生成报告，可以重新核对。",
+}
 
 DONE_HOOKS: list[Callable[[dict], Any]] = []     # called with the finished job dict (done or failed)
 
@@ -259,6 +267,8 @@ class MatchService:
             self.current = None
 
     def _fail(self, ctx: JobContext, err: dict) -> None:
+        log.warning("match job %s failed at %s (%s): %s", ctx.job_id, err["where"], err.get("code"), err["message"])
+        err = {"where": err["where"], "code": err.get("code"), "message": failure_message(err.get("code"))}
         res = {"status": "failed", "error": err, "finished_at": clock.iso()}
         self.store.update(ctx.job_id, status="failed", result=res, finished=True, phase="failed", error=err)
         self._hooks(ctx.job_id)
@@ -295,25 +305,52 @@ def _first(d: dict, *keys, default=None):
     return default
 
 
+def failure_message(code):
+    return FAILURE_MESSAGES.get(code, "这次试验核对没能完成，请稍后再试。")
+
+
+def criterion_needs(trial, criterion_id, text, kind):
+    from .trials_catalogue import ATTR_NEEDS
+
+    criteria = (trial or {}).get("checks", []) + (trial or {}).get("unresolved", [])
+    normalized = re.sub(r"[^\w]", "", text.casefold())
+    needs = []
+    for criterion in criteria:
+        source = re.sub(r"[^\w]", "", (criterion.get("source") or "").casefold())
+        if criterion_id == criterion.get("id") or (normalized and normalized in source and criterion["kind"] == kind):
+            need = criterion.get("needs_zh") or ATTR_NEEDS.get(criterion.get("attr"))
+            if need and need not in needs:
+                needs.append(need)
+    return "、".join(needs) or "请研究医生核对这条标准所需的资料"
+
+
 def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:
     """match_report JSON → {verdict, criteria[], counts, open_questions[]}.
 
     Per criterion: verdict met | not_met | uncertain (the statement as written); effect pass | blocks |
     unknown (what it means for joining: an exclusion that is met blocks). `needs` = the missing fact."""
-    rows = report.get("rows") or []
-    row = next((r for r in rows if r.get("trialId") == trial_id), rows[0] if rows else None)
+    rows = report.get("rows") if isinstance(report, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise Unavailable("matching report has an invalid rows list")
+    row = next((r for r in rows if r.get("trialId") == trial_id), None)
     if row is None:
-        raise MatchFailed("map_report", "the match_report has no rows")
+        raise MatchFailed("map_report", "the match_report has no row for this trial", "report_missing")
+    criteria = row.get("criteria")
+    eligibility = row.get("clinicalEligibility")
+    if not isinstance(eligibility, str) or eligibility not in VERDICTS or not isinstance(criteria, list):
+        raise Unavailable("matching report has invalid verdicts or criteria")
     texts = {}
-    for k, c in enumerate((trial or {}).get("checks", []) + (trial or {}).get("unresolved", [])):
+    for c in (trial or {}).get("checks", []) + (trial or {}).get("unresolved", []):
         texts[str(c.get("id"))] = c.get("source")
     out, na = [], 0
-    for i, c in enumerate(row.get("criteria") or [], 1):
-        v = c.get("verdict")
+    for i, c in enumerate(criteria, 1):
+        v = c.get("verdict") if isinstance(c, dict) else None
         if v == "not-applicable":
             na += 1
             continue
-        verdict = CRIT.get(v, "uncertain")
+        if not isinstance(v, str) or v not in CRIT:
+            raise Unavailable("matching report has an invalid criterion verdict")
+        verdict = CRIT[v]
         kind = c.get("kind") if c.get("kind") in ("inclusion", "exclusion") else "inclusion"
         text = _first(c, "text", "criterionText", "criterion", "statement", "label", "title", default=None)
         if isinstance(text, dict):
@@ -321,15 +358,23 @@ def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:
         # the live report carries no criterion text (only criterionId + reason), so name it by position and kind
         text = text or texts.get(str(c.get("criterionId"))) or f"第 {i} 条{'入选' if kind == 'inclusion' else '排除'}标准"
         needs = _first(c, "missingFact", "missing_fact", "needs")
+        if verdict == "uncertain" and (not isinstance(needs, str) or not needs.strip()):
+            needs = criterion_needs(trial, c.get("criterionId"), str(text), kind)
         effect = "unknown" if verdict == "uncertain" else ("pass" if (verdict == "met") == (kind == "inclusion") else "blocks")
         out.append({"id": str(c.get("criterionId") or f"criterion:{i}"), "text": str(text), "kind": kind, "verdict": verdict, "effect": effect,
                     "evidence": str(_first(c, "reason", "evidence", default="")), "needs": needs,
                     "basis": c.get("basis")})
     counts = {"met": sum(1 for c in out if c["verdict"] == "met"), "not_met": sum(1 for c in out if c["verdict"] == "not_met"),
               "uncertain": sum(1 for c in out if c["verdict"] == "uncertain"), "not_applicable": na, "total": len(out)}
-    verdict = VERDICTS.get(row.get("clinicalEligibility"), "uncertain")
-    oq = [q.get("fact") if isinstance(q, dict) else str(q) for q in (report.get("openQuestions") or [])] or list(row.get("unresolvedFacts") or [])
+    verdict = VERDICTS[eligibility]
+    questions = report.get("openQuestions", [])
+    unresolved = row.get("unresolvedFacts", [])
+    if not isinstance(questions, list) or not isinstance(unresolved, list):
+        raise Unavailable("matching report has invalid open questions")
+    oq = [q.get("fact") if isinstance(q, dict) else str(q) for q in questions] or unresolved
     rec = row.get("recommendation") or {}
+    if not isinstance(rec, dict):
+        raise Unavailable("matching report has an invalid recommendation")
     return {"verdict": verdict, "criteria": out, "counts": counts, "open_questions": oq,
             "recommendation": {"priority": rec.get("priority"), "rationale": rec.get("rationale")} if rec else None,
             "report_state": row.get("state")}
@@ -365,13 +410,18 @@ class PlatformClient:
         try:
             r = await self._http.post("/api/auth/login", json={"username": c["username"], "password": c["password"]},
                                       headers={"X-Request-Id": _rid()})
+            if r.status_code != 200:
+                raise MatchFailed("login", f"HTTP {r.status_code} {_code(r)}", _code(r))
+            token = response_object(r).get("csrfToken")
+            if not isinstance(token, str) or not token:
+                raise Unavailable("matching login response is missing a CSRF token")
         except httpx.HTTPError as e:
+            await self.aclose()
             raise Unavailable(f"平台连不上（{type(e).__name__}）") from None
-        if r.status_code != 200:
-            raise MatchFailed("login", f"HTTP {r.status_code} {_code(r)}", _code(r))
-        self.csrf = (r.json().get("data") or {}).get("csrfToken")
-        if not self.csrf:
-            raise MatchFailed("login", "no csrfToken in the login answer")
+        except (Unavailable, MatchFailed):
+            await self.aclose()
+            raise
+        self.csrf = token
 
     async def request(self, method: str, path: str, *, where: str, json_body=None, params=None, headers=None,
                       ok: tuple[int, ...] = (200, 201, 202), stream_seconds: float | None = None) -> httpx.Response:
@@ -424,9 +474,11 @@ def _msg(r: httpx.Response) -> str:
     return str(m)[:160] if isinstance(m, str) else ""
 
 
-def _data(r: httpx.Response):
-    j = _json(r)
-    return j.get("data") if isinstance(j, dict) and "data" in j else j
+def _response_id(data):
+    value = data.get("id")
+    if type(value) not in (str, int) or value == "":
+        raise Unavailable("matching platform response is missing its id")
+    return str(value)
 
 
 # ---------------------------------------------------------------- the platform conversation
@@ -469,8 +521,11 @@ class PlatformExecutor:
         c = self.client
         project_id = ctx.job.get("project_id")
         if not project_id:
-            me = _data(await c.request("GET", "/api/me", where="check_features"))
-            if not ((me or {}).get("features") or {}).get("vcr"):
+            me = response_object(await c.request("GET", "/api/me", where="check_features"))
+            features = me.get("features")
+            if not isinstance(features, dict):
+                raise Unavailable("matching platform response is missing feature flags")
+            if not features.get("vcr"):
                 raise MatchFailed("check_features", "this account has no patient-matching (vcr) feature on the platform", "vcr_not_enabled")
             project_id = await self._project(ctx)
         c.project = project_id
@@ -486,11 +541,13 @@ class PlatformExecutor:
 
     async def _project(self, ctx: JobContext) -> str:
         c = self.client
-        rows = _data(await c.request("GET", "/api/projects", where="find_project")) or []
+        rows = response_object(await c.request("GET", "/api/projects", where="find_project"), list)
+        if not all(isinstance(p, dict) and isinstance(p.get("name"), str) for p in rows):
+            raise Unavailable("matching platform returned invalid projects")
         found = next((p for p in rows if p.get("name") == PROJECT_NAME and not p.get("archivedAt")), None)
         if found is None:
-            found = _data(await c.request("POST", "/api/projects", where="create_project", json_body={"name": PROJECT_NAME}))
-        pid = found["id"]
+            found = response_object(await c.request("POST", "/api/projects", where="create_project", json_body={"name": PROJECT_NAME}))
+        pid = _response_id(found)
         ctx.save(project_id=pid, phase="project")
         return pid
 
@@ -506,10 +563,10 @@ class PlatformExecutor:
                 await self.sleep(self.session_retry_s)
         else:
             raise MatchFailed("create_session", "the platform has no free runtime slot after 5 minutes", "runtime_limit_exceeded")
-        sid = _data(r)["id"]
+        sid = _response_id(response_object(r))
         ctx.save(session_id=sid, phase="session")
-        await c.request("PUT", f"/api/research-sessions/{sid}", where="set_open_domain", json_body={"mode": "open-domain"},
-                        headers={"X-Open-Science-Project": project_id})
+        response_object(await c.request("PUT", f"/api/research-sessions/{sid}", where="set_open_domain",
+                                        json_body={"mode": "open-domain"}, headers={"X-Open-Science-Project": project_id}))
         return sid
 
     async def _plugin(self, ctx: JobContext, project_id: str, session_id: str) -> None:
@@ -517,18 +574,22 @@ class PlatformExecutor:
         waited, installed, warmed = 0.0, False, bool(ctx.job["progress"].get("warmup"))
         last = None
         while waited <= self.plugin_timeout_s:
-            d = _data(await c.request("GET", "/api/patient-matching", where="plugin_state", params={"projectId": project_id})) or {}
+            d = response_object(await c.request("GET", "/api/patient-matching", where="plugin_state", params={"projectId": project_id}))
             state = d.get("state")
+            releases = d.get("releases", [])
+            if not isinstance(state, str) or not isinstance(releases, list) or not all(isinstance(r, dict) for r in releases):
+                raise Unavailable("matching platform returned invalid plugin status")
             if state != last:
                 last = state
                 ctx.save(progress={**ctx.job["progress"], "plugin_state": state})
             if state == "effective" and d.get("effective"):
                 ctx.save(phase="plugin")
                 return
-            rel = (d.get("releases") or [{}])[0].get("releaseId")
+            rel = releases[0].get("releaseId") if releases else None
             if not installed and state in ("disabled", "uninstalled", "rolled-back", "failed") and rel:
-                await c.request("POST", "/api/patient-matching", where="plugin_install", params={"projectId": project_id},
-                                json_body={"action": "install", "releaseId": rel, "expectedRevision": d.get("revision")})
+                response_object(await c.request("POST", "/api/patient-matching", where="plugin_install",
+                                                params={"projectId": project_id},
+                                                json_body={"action": "install", "releaseId": rel, "expectedRevision": d.get("revision")}))
                 installed = True
             elif not warmed and waited >= min(60, self.plugin_timeout_s / 4) and state in ("waiting", None):
                 # the plugin only takes effect after the first normal turn of an idle project
@@ -564,7 +625,7 @@ class PlatformExecutor:
                 raise
         else:
             raise MatchFailed("dispatch", "the session stayed busy", "agent_run_active")
-        run_id = str(_data(r)["id"])
+        run_id = _response_id(response_object(r))
         if save:
             ctx.save(run_id=run_id, dispatch_id=dispatch_id, round=1, phase="dispatched")
         return run_id
@@ -573,10 +634,14 @@ class PlatformExecutor:
         await self._dispatch_text(ctx, session_id, f"sl-{ctx.job_id}-1", dispatch_text(ctx.summary, ctx.trial))
 
     async def _runs(self, session_id: str) -> list[dict]:
-        rows = _data(await self.client.request("GET", "/api/agent-runs", where="poll_runs")) or []
+        rows = response_object(await self.client.request("GET", "/api/agent-runs", where="poll_runs"), (dict, list))
         if isinstance(rows, dict):
-            rows = rows.get("runs") or rows.get("items") or []
-        return [r for r in rows if isinstance(r, dict) and (r.get("sessionId") in (session_id, None))]
+            rows = rows.get("runs", rows.get("items"))
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise Unavailable("matching platform returned an invalid run list")
+        for row in rows:
+            _response_id(row)
+        return [r for r in rows if r.get("sessionId") in (session_id, None)]
 
     async def _follow(self, ctx: JobContext, session_id: str) -> None:
         """Wait for our run AND the automatic continuation rounds (`pm_…` dispatch ids) to end."""
@@ -589,9 +654,9 @@ class PlatformExecutor:
             mine = [r for r in runs if str(r.get("id")) == str(ctx.job["run_id"])]
             if not mine:                                      # not in the list: ask for the run itself
                 try:
-                    one = _data(await self.client.request("GET", f"/api/runs/{ctx.job['run_id']}", where="poll_run"))
-                    if isinstance(one, dict) and one:
-                        mine = [one]
+                    one = response_object(await self.client.request("GET", f"/api/runs/{ctx.job['run_id']}", where="poll_run"))
+                    _response_id(one)
+                    mine = [one]
                 except MatchFailed:
                     pass
             cont = [r for r in runs if str(_first(r, "dispatchId", default="")).startswith("pm_")]
@@ -668,9 +733,9 @@ class PlatformExecutor:
             ctx.save(progress={**ctx.job["progress"], "artifact": artifact})
         rep = await c.request("GET", artifact, where="read_report")
         report = _json(rep)
+        res = map_report(report, ctx.job["trial_id"], ctx.trial)
         if self.on_report:
             self.on_report(report)
-        res = map_report(report, ctx.job["trial_id"], ctx.trial)
         res["rounds"] = ctx.job.get("round") or 1
         res["report_artifact"] = artifact
         return res

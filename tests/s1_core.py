@@ -44,9 +44,11 @@ def test_ledger_write_guards_correction_and_events(client, monkeypatch):
     monkeypatch.setattr(population, "apply_external", emitted.append)
     request = {"pads": 2, "pfmt_sets": 3, "request_id": "checkin-001"}
     first = call(client, "checkin", request)
-    again = call(client, "checkin", {**request, "pads": 8})
+    again = call(client, "checkin", request)
+    mismatch = call(client, "checkin", {**request, "pads": 8})
     natural = call(client, "checkin", {**request, "request_id": "checkin-002"})
     assert first["data"]["recorded"] == again["data"]["recorded"] and again["duplicate"] is True
+    assert mismatch["error"]["code"] == "invalid_argument"
     assert natural["data"]["status"] == "already_recorded"
     assert len(ledger.facts(PATIENT, "x_pads", since="2026-11-18")) == 1
     assert call(client, "checkin", {**request, "observed_at": "2026-11-19", "request_id": "checkin-003"})["error"]["code"] == "future_observation"
@@ -103,7 +105,7 @@ def test_confirmation_failures_and_hospital_gate(client, monkeypatch):
     assert submit("missing-token")["error"]["code"] == "confirm_required"
     other = client.post("/admin/confirm", headers=OPERATOR, json={"patient": "P000044", "kind": "proposal", "ref": ref}).json()["confirm_token"]
     assert submit("foreign-token", other)["error"]["code"] == "confirm_invalid"
-    wrong_ref = confirm(client, "NCT05123456", "trial").json()["confirm_token"]
+    wrong_ref = confirm(client, "NCT04972669", "trial").json()["confirm_token"]
     assert submit("wrong-reference", wrong_ref)["error"]["code"] == "confirm_invalid"
     with monkeypatch.context() as patch:
         patch.setattr(confirmations, "wall_now", lambda: 1000)
@@ -141,9 +143,11 @@ def test_public_ledger_api_validates_and_replays(client, monkeypatch):
     monkeypatch.setattr(population, "apply_external", emitted.append)
     before = db.connect().execute("SELECT count(*) FROM facts").fetchone()[0]
     fact = ledger.add_fact(PATIENT, "x_pads", 2, "2026-11-18T07:00:00+08:00", "checkin", request_id="direct-001")
-    assert ledger.add_fact(PATIENT, "unknown", "anything", "2027-01-01", "doc", request_id="direct-001") == {
+    assert ledger.add_fact(PATIENT, "x_pads", 2, "2026-11-18T07:00:00+08:00", "checkin", request_id="direct-001") == {
         **fact, "duplicate": True,
     }
+    with pytest.raises(ledger.RuleError, match="请求编号已用于另一项操作"):
+        ledger.add_fact(PATIENT, "unknown", "anything", "2027-01-01", "doc", request_id="direct-001")
     repeat = ledger.add_fact(PATIENT, "x_pads", 8, "2026-11-17T23:10:00Z", "checkin")
     assert repeat["status"] == "already_recorded" and repeat["existing"]["id"] == fact["id"]
     assert db.connect().execute("SELECT count(*) FROM facts").fetchone()[0] == before + 1

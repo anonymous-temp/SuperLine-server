@@ -109,7 +109,7 @@ def propose(patient, args):
         card = store.create_card(patient, "confirm.booking", "请确认预约", data, conn=conn)
         return {"data": data, "card": card, "say": "时段已保留。请在 Super-Line 里核对后确认。"}
 
-    result = ledger.write(patient, args["request_id"], "booking_propose", operation)
+    result = ledger.write(patient, args["request_id"], "booking_propose", operation, arguments=args)
     activity.refresh(patient)
     return result
 
@@ -146,7 +146,7 @@ def submit(patient, args):
         return {"data": {"proposal_id": ref, "booking_ids": booking_ids, "status": "submitted"},
                 "card": card, "say": "预约已提交，请按时到院。"}
 
-    result = ledger.write(patient, args["request_id"], "booking_submit", operation)
+    result = ledger.write(patient, args["request_id"], "booking_submit", operation, arguments=args)
     activity.refresh(patient)
     return result
 

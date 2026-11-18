@@ -9,7 +9,7 @@
    "name": "ledger_add",
    "title": "记一条",
    "group": "ledger",
-   "description": "把一条病程事实记进账本（化验值、用药、症状、备注等）。只记他说的或单据上的，不要猜。数值类先用 ledger_query 看看是否已经记过。",
+   "description": "把一条病程事实记进账本（化验值、用药、症状、备注等）。只记他说的或单据上的，不要猜。数值类先用 ledger_query 看看是否已经记过，并核对写入结果的日期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -23,7 +23,7 @@
      "observed_at": {
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-      "description": "这件事发生的日期，默认今天"
+      "description": "他说哪天就填哪天；没说就是今天"
      },
      "source_text": {
       "type": "string",
@@ -104,7 +104,8 @@
      "value": {},
      "observed_at": {
       "type": "string",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "要改日期时填他说的那天；没改日期则保留原日期"
      },
      "reason": {
       "type": "string",
@@ -197,7 +198,7 @@
    "name": "checkin",
    "title": "打卡",
    "group": "care",
-   "description": "记录今天的情况：用了几片垫、夜里起几次、练了几组盆底肌、有没有不舒服。同一天重复打卡会返回已记过。返回到期的问卷。",
+   "description": "记录他说的那一天用了几片垫、夜里起几次、练了几组盆底肌、有没有不舒服。同一天重复打卡会返回已记过。结果会说明记录日期和到期的问卷。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -222,7 +223,8 @@
      },
      "observed_at": {
       "type": "string",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "他说哪天就填哪天；没说就是今天"
      },
      "source_text": {
       "type": "string",
@@ -285,7 +287,8 @@
      },
      "observed_at": {
       "type": "string",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "他说哪天就填哪天；没说就是今天"
      },
      "request_id": {
       "type": "string",
@@ -1010,7 +1013,7 @@
    "name": "kb_insurance",
    "title": "查医保",
    "group": "knowledge",
-   "description": "查一个药的医保和报销情况（带来源和更新日期）。",
+   "description": "在 EviMed 的药品说明书索引中查医保类别和支付限制字段，附来源及可用的更新日期。当地报销政策请向医保部门核实。",
    "inputSchema": {
     "type": "object",
     "properties": {

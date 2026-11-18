@@ -7,6 +7,7 @@ import asyncio
 import importlib
 import logging
 from contextlib import asynccontextmanager
+from urllib.parse import urlencode
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -15,6 +16,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import auth, bus, clock, db
+from .appapi.auth import PRIVATE, operator_required
 from .config import CONFIG, ROOT
 
 log = logging.getLogger("superline")
@@ -35,7 +37,9 @@ def register_shutdown(fn) -> None:
 
 
 async def healthz(request):
-    return JSONResponse({"ok": True, "server_time": clock.iso(), "today": clock.today().isoformat(), "rate": clock.rate()})
+    return JSONResponse({"ok": True, "server_time": clock.iso(), "today": clock.today().isoformat(),
+                         "rate": clock.rate(), "integrations": {
+                             kind: getattr(CONFIG, kind) for kind in ("memory", "frontier", "matching")}})
 
 
 class ProtectedAssets(StaticFiles):
@@ -51,14 +55,15 @@ class ProtectedAssets(StaticFiles):
         return await super().get_response(path, scope)
 
 
+@operator_required
 async def line_entry(request):
-    """Line 星图 entry: /line/ (3D with flat fallback) and /line/2d; keeps the query (?k=) so the page can set its cookie."""
+    """Line 星图 entry with operator authentication and a clean redirect."""
     from starlette.responses import RedirectResponse
-    q = request.url.query
-    target = "/static/line/index.html" + (("?" + q) if q else "")
+    params = [(key, value) for key, value in request.query_params.multi_items() if key != "k"]
     if request.url.path.rstrip("/").endswith("/2d"):
-        target = "/static/line/index.html?mode=2d" + (("&" + q) if q else "")
-    return RedirectResponse(target, status_code=302)
+        params = [("mode", "2d"), *((k, v) for k, v in params if k != "mode")]
+    target = "/static/line/index.html"
+    return RedirectResponse(target + ("?" + urlencode(params) if params else ""), status_code=302, headers=PRIVATE)
 
 
 def collect_routes() -> list:

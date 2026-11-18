@@ -1,9 +1,11 @@
 """Patient facts, read queries, and atomic ledger mutations."""
+import hashlib
 import json
 import logging
 import math
+import re
 from threading import Lock
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from .. import bus, clock, db, ids, points, population
 
@@ -17,6 +19,13 @@ GROUPS = {
 }
 FORECAST_GROUPS = {"continence", "pad", "iciq", "epic", "pfmt", "ssrs"}
 LEVEL_POINTS = {"x_pads", "x_leak_g", "point_637", "point_639"}
+CHECKIN_POINTS = {"x_pads", "x_nocturia", "x_pfmt_sets", "x_symptom"}
+LAB_GROUPS = {"lab", "labs"}
+LAB_POINTS = {"x_leak_g", "point_637", "point_638"} | {
+    key for key, point in points.ALL.items() if point.group in LAB_GROUPS
+}
+RELATIVE_DAYS = {"今天": 0, "今早": 0, "昨晚": -1, "昨天": -1, "昨早": -1, "昨日": -1, "前天": -2}
+SPOKEN_DAY = re.compile(r"^\s*(?:我\s*)?(\d{4}-\d{2}-\d{2}|今天|今早|昨晚|昨天|昨早|昨日|前天)")
 log = logging.getLogger(__name__)
 _delivery_lock = Lock()
 
@@ -46,6 +55,19 @@ def observed(value=None, *, allow_future=False):
     if not allow_future and future:
         raise RuleError("future_observation", "只能记录已经发生的事")
     return normalized
+
+
+def observation_date(value, source_text=None):
+    if value is None and (match := SPOKEN_DAY.match(source_text or "")):
+        day = match[1]
+        value = (clock.today() + timedelta(days=RELATIVE_DAYS[day])).isoformat() if day in RELATIVE_DAYS else day
+    return observed(value)
+
+
+def dated_result(data):
+    day = data["observed_at"][5:10]
+    say = f"{day} 已有记录，可用更正功能修改。" if data.get("status") == "already_recorded" else f"已记为 {day}。"
+    return {"data": data, "say": say}
 
 
 def validate(point, value):
@@ -144,31 +166,50 @@ def timeline(patient, since=None, until=None, *, limit=None):
     return result[:limit]
 
 
-def replay(conn, patient, request_id):
+def request_hash(arguments):
+    try:
+        payload = json.dumps({k: v for k, v in arguments.items() if k != "request_id"},
+                             sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+    except ValueError as exc:
+        raise RuleError("invalid_argument", "参数包含无效数值") from exc
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def replay(conn, patient, request_id, tool, args_hash):
     if request_id is None:
         return None
     if not isinstance(request_id, str) or not ids.REQUEST_RE.fullmatch(request_id):
         raise RuleError("invalid_argument", "请求编号格式有误")
-    row = conn.execute("SELECT result_json FROM write_results WHERE patient=? AND request_id=?",
+    row = conn.execute("SELECT tool,args_hash,result_json FROM write_results WHERE patient=? AND request_id=?",
                        (patient, request_id)).fetchone()
-    return {**json.loads(row[0]), "duplicate": True} if row else None
+    if row is None:
+        return None
+    if row["tool"] != tool or row["args_hash"] != args_hash:
+        raise RuleError("invalid_argument", "请求编号已用于另一项操作")
+    return {**json.loads(row["result_json"]), "duplicate": True}
 
 
-def remember(conn, patient, request_id, tool, result):
+def remember(conn, patient, request_id, tool, args_hash, result):
     if request_id is not None:
-        conn.execute("INSERT INTO write_results VALUES (?,?,?,?,?)",
-                     (patient, request_id, tool, json.dumps(result, ensure_ascii=False, allow_nan=False), clock.iso()))
+        stamp = clock.iso()
+        if tool != "add_fact":
+            result.setdefault("as_of", stamp)
+        conn.execute(
+            "INSERT INTO write_results(patient,request_id,tool,result_json,created_at,args_hash) VALUES (?,?,?,?,?,?)",
+            (patient, request_id, tool, json.dumps(result, ensure_ascii=False, allow_nan=False), stamp, args_hash),
+        )
 
 
-def write(patient, request_id, tool, operation):
+def write(patient, request_id, tool, operation, *, arguments):
     """Tie the result to its write and publish only committed effects."""
     effects = []
+    args_hash = request_hash(arguments) if request_id is not None else None
     with db.tx() as conn:
-        result = replay(conn, patient, request_id)
+        result = replay(conn, patient, request_id, tool, args_hash)
         if result is not None:
             return result
         result = operation(conn, effects)
-        remember(conn, patient, request_id, tool, result)
+        remember(conn, patient, request_id, tool, args_hash, result)
         reserve_events(conn, effects)
     publish_pending()
     return result
@@ -182,7 +223,6 @@ def reserve_events(conn, effects):
             actor = event["actor"] if event["actor"]["type"] == "patient" else event.get("target") or {}
             conn.execute("INSERT INTO ledger_events VALUES(?,?,?)",
                          (event["id"], actor.get("id"), json.dumps(event, ensure_ascii=False)))
-        bus.save(conn)
 
 
 def publish_pending():
@@ -212,15 +252,23 @@ def forecast_event(patient, reason):
 
 
 def _natural(conn, patient, point, day, source_kind, exclude=None):
+    sources = (source_kind,)
+    if point in CHECKIN_POINTS and source_kind in {"checkin", "seed"}:
+        sources = ("checkin", "seed")
+    elif point in LAB_POINTS and source_kind in {"lab", "doc"}:
+        sources = ("lab", "doc")
+    elif source_kind not in {"checkin", "scale", "lab"}:
+        return None
     return conn.execute(
-        """WITH RECURSIVE related(id, parent, source, root) AS (
+        f"""WITH RECURSIVE related(id, parent, source, root) AS (
              SELECT id, supersedes, source_kind, id FROM facts
               WHERE patient=? AND point=? AND substr(observed_at,1,10)=? AND status='active'
              UNION ALL
              SELECT f.id, f.supersedes, f.source_kind, r.root FROM facts f JOIN related r ON f.id=r.parent
            ) SELECT facts.* FROM related JOIN facts ON facts.id=related.root
-              WHERE related.source=? AND related.root IS NOT ? LIMIT 1""",
-        (patient, point, day, source_kind, exclude),
+              WHERE related.source IN ({','.join('?' for _ in sources)}) AND related.root IS NOT ?
+              ORDER BY facts.observed_at DESC, facts.id DESC LIMIT 1""",
+        (patient, point, day, *sources, exclude),
     ).fetchone()
 
 
@@ -306,11 +354,10 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
         validate(point, value)
     if source_kind == "lab":
         entries = _lab_points(entries)
-    if original in {"checkin", "scale"}:
-        for point in entries:
-            existing = _natural(conn, patient, point, when[:10], original, old["id"] if old else None)
-            if existing:
-                return {"status": "already_recorded", "existing": fact_from_row(existing)}
+    for point in entries:
+        existing = _natural(conn, patient, point, when[:10], original, old["id"] if old else None)
+        if existing:
+            return {"status": "already_recorded", "existing": fact_from_row(existing), "observed_at": when}
     level_before = _level(conn, patient) if entries.keys() & LEVEL_POINTS else None
     records, deltas = [], []
     for point, value in entries.items():
@@ -327,7 +374,7 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
         deltas.append(get_delta())
     if source_kind not in {"seed", "sim"}:
         _queue_events(conn, effects, patient, entries, original, deltas, scale, panel, level_before, when, event_data, event_extra)
-    return {"recorded": [fact["id"] for fact in records], "facts": records}
+    return {"recorded": [fact["id"] for fact in records], "facts": records, "observed_at": when}
 
 
 def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel, level_before, when, event_data, event_extra):
@@ -393,7 +440,9 @@ def add_fact(patient, point, value, observed_at, source_kind, source_ref=None,
                              source_ref=source_ref, source_text=source_text, request_id=request_id, old=old)
         return result["facts"][0] if "facts" in result else result
 
-    return write(patient, request_id, "add_fact", operation)
+    arguments = {"point": point, "value": value, "observed_at": observed_at, "source_kind": source_kind,
+                 "source_ref": source_ref, "source_text": source_text, "supersedes": supersedes}
+    return write(patient, request_id, "add_fact", operation, arguments=arguments)
 
 
 def _correction_target(conn, patient, fact_id):
@@ -426,13 +475,18 @@ def correct(conn, effects, patient, args):
                 (patient, point, old["source_ref"], old["observed_at"]),
             ).fetchone()
             if previous is not None:
-                store_batch(conn, effects, patient, {point: adjusted}, when, "correction",
-                            source_ref=old["source_ref"], source_text=why, old=previous)
-    return {"fact": result["facts"][0]}
+                mirrored = store_batch(conn, effects, patient, {point: adjusted}, when, "correction",
+                                       source_ref=old["source_ref"], source_text=why, old=previous)
+                if mirrored.get("status") == "already_recorded":
+                    raise RuleError("invalid_argument", "所选日期已有对应的检验记录")
+    return {"fact": result["facts"][0], "observed_at": result["observed_at"]}
 
 
 def init():
     from .seed import seed
+    conn = db.connect()
+    if "args_hash" not in {row["name"] for row in conn.execute("PRAGMA table_info(write_results)")}:
+        conn.execute("ALTER TABLE write_results ADD COLUMN args_hash TEXT")
     seed()
 
 

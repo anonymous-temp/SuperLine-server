@@ -45,18 +45,18 @@ def due_scales(patient, *, questions=False):
 def _checkin(patient, args):
     def operation(conn, effects):
         entries = {point: args[key] for key, point in CHECKIN.items() if key in args}
-        result = ledger.store_batch(conn, effects, patient, entries, args.get("observed_at"), "checkin",
+        when = ledger.observation_date(args.get("observed_at"), args.get("source_text"))
+        result = ledger.store_batch(conn, effects, patient, entries, when, "checkin",
                                     source_text=args.get("source_text"), request_id=args["request_id"])
         due = [item["scale"] for item in due_scales(patient)]
-        if "facts" in result:
-            result = {"recorded": result["recorded"]}
+        result.pop("facts", None)
         result["due_scales"] = due
-        say = "当天已经记录过。可以用更正功能修改。" if "status" in result else "已记下。"
+        reply = ledger.dated_result(result)
         if due:
-            say += " 可以问一下到期的问卷。"
-        return {"data": result, "say": say}
+            reply["say"] += " 可以问一下到期的问卷。"
+        return reply
 
-    return ledger.write(patient, args["request_id"], "checkin", operation)
+    return ledger.write(patient, args["request_id"], "checkin", operation, arguments=args)
 
 
 def _scale_submit(patient, args):
@@ -67,11 +67,10 @@ def _scale_submit(patient, args):
             raise ledger.RuleError("invalid_point", "这个点位不属于所选问卷", point=invalid, allowed=SCALES[scale])
         result = ledger.store_batch(conn, effects, patient, answers, args.get("observed_at"), "scale",
                                     request_id=args["request_id"], scale=scale)
-        if "facts" in result:
-            result = {"recorded": result["recorded"]}
-        return {"data": {**result, "scale": scale, "next_due_in_days": INTERVALS[scale]}}
+        result.pop("facts", None)
+        return ledger.dated_result({**result, "scale": scale, "next_due_in_days": INTERVALS[scale]})
 
-    return ledger.write(patient, args["request_id"], "scale_submit", operation)
+    return ledger.write(patient, args["request_id"], "scale_submit", operation, arguments=args)
 
 
 def _scale_due(patient, args):
@@ -81,14 +80,14 @@ def _scale_due(patient, args):
 def _state(patient, args):
     estimate = wm.state({"patient": patient})
     latest = {key: ledger.latest(patient, key) for key in ("x_pads", "x_nocturia", "x_pfmt_sets", "x_leak_g",
-                                                          "x_tpsa", "x_testosterone", "x_glucose")}
+                                                          "x_tpsa", "x_testosterone", "x_glucose", "point_409")}
     upcoming = bookings.list_bookings(patient, status="booked")
     injection = next((item["date"] for item in upcoming if item["service"] == "inject"), bookings.next_injection(patient))
     return {
         "data": {"state_est": {**estimate, "estimate": True}, "level_est": estimate.get("level"),
                  "latest": latest, "next_injection": injection,
                  "next_visit": next((item for item in upcoming if item["service"] == "clinic"), None),
-                 "beacons": population.state_of(patient).get("beacons", estimate.get("beacons", []))},
+                 "beacons": population.patient_beacons(patient)},
         "say": "恢复状态为估计，近期记录与预约可分别查看。",
     }
 

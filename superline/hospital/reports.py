@@ -14,6 +14,20 @@ MARKERS = [
 ]
 
 
+def clean_legacy_copy():
+    from .. import db
+
+    with db.tx() as conn:
+        conn.execute(
+            """UPDATE cards SET data_json=json_remove(data_json, '$.simulated')
+               WHERE type='lab.diff' AND json_type(data_json, '$.simulated') IS NOT NULL"""
+        )
+        conn.execute(
+            """UPDATE inbox SET prompt_hint=replace(prompt_hint, '模拟随访检验结果已入账', '随访检验结果已入账')
+               WHERE kind='lab_result' AND instr(prompt_hint, '模拟随访检验结果已入账') > 0"""
+        )
+
+
 def _report(conn, effects, booking, due):
     patient = booking["patient"]
     observed_at = f"{booking['date']}T{booking['time']}:00+08:00"
@@ -43,15 +57,17 @@ def _report(conn, effects, booking, due):
     event_items = [{key: item[key] for key in ("point", "value", "unit", "flag")} for item in items]
     event_items.append({**event_items[-1], "point": "point_409"})
     first_effect = len(effects)
-    ledger.store_batch(conn, effects, patient, {item["point"]: item["value"] for item in event_items},
-                       observed_at, "lab", source_ref=report_id, source_text="临江医院随访检验",
-                       panel=PANEL, event_data=event_items)
+    result = ledger.store_batch(conn, effects, patient, {item["point"]: item["value"] for item in event_items},
+                                observed_at, "lab", source_ref=report_id, source_text="临江医院随访检验",
+                                panel=PANEL, event_data=event_items)
     for effect in effects[first_effect:]:
         effect["sim_time"] = due
-    card = store.create_card(patient, "lab.diff", "随访检验报告", {"panel": PANEL, "items": items, "simulated": True}, conn=conn, at=due)
+    card = store.create_card(patient, "lab.diff", "随访检验报告", {"panel": PANEL, "items": items}, conn=conn, at=due)
+    hint = "随访检验结果已入账。使用 ledger_query 查询这一份和上次报告，说明观察到的变化，不下诊断。"
+    if result.get("status") == "already_recorded":
+        hint = "随访检验报告可在临江医院查看。账本当天已有检验记录，请提醒他核对报告和账本。"
     store.enqueue(patient, "lab_result", "随访检验报告出来了，可以在临江医院查看。",
-                  "随访检验结果已入账。使用 ledger_query 查询这一份和上次报告，说明观察到的变化，不下诊断。",
-                  card=card, due_at=due, conn=conn)
+                  hint, card=card, due_at=due, conn=conn)
 
 
 def settle(conn, effects, now):

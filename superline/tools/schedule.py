@@ -54,7 +54,7 @@ def reminder(patient, args):
         ).lastrowid
         return {"data": {"id": reminder_id, "at": when, "text": args["text"]}, "say": "提醒已设置。"}
 
-    return ledger.write(patient, args["request_id"], "reminder_set", operation)
+    return ledger.write(patient, args["request_id"], "reminder_set", operation, arguments=args)
 
 
 def today(patient, args):

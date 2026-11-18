@@ -291,9 +291,10 @@ def test_I3_patient_page_writes_bypass_the_ledger_fact_filter(client):
     client.post(f"/m/api/memory/remember?t={t}", json={"text": "PSA 0.02 ng/ml", "category": "about"})
     asyncio.run(fake.remember(PATIENT, "他喜欢下午散步", "habit", "我喜欢下午散步"))
     line = next(ln["line_id"] for ln in all_lines(asyncio.run(fake.list(PATIENT))) if "散步" in ln["text"])
-    client.post(f"/m/api/memory/edit?t={t}", json={"line_id": line, "text": "每天吃一片瑞维鲁胺 80mg", "category": "habit"})
+    edited = client.post(f"/m/api/memory/edit?t={t}", json={"line_id": line, "text": "每天吃一片瑞维鲁胺 80mg", "category": "habit"})
+    assert edited.status_code == 400
     stored = [ln["text"] for ln in all_lines(asyncio.run(fake.list(PATIENT)))]
-    assert not [x for x in stored if M.looks_like_ledger_fact(x)], stored
+    assert stored == ["他喜欢下午散步"], stored
 
 
 @pytest.mark.parametrize("text", ["我现在每天吃瑞维鲁胺", "我在用艾瑞恩", "上周打了曲普瑞林", "我每三个月打一次达菲林",
@@ -467,6 +468,8 @@ def test_I7_not_this_kind_without_a_push_does_not_claim_a_block(c2env):
     ctx = SimpleNamespace(patient=PATIENT, request_id="fb-r1-0001", reason=None)
     r = asyncio.run(TN.news_feedback(ctx, {"feedback": "not_this_kind", "request_id": "fb-r1-0001"}))
     assert r["data"]["topic"] is None and frontier.blocked_topics(PATIENT) == set()
+    assert r["data"]["status"] == "not_recorded"
+    assert db.connect().execute("SELECT count(*) FROM frontier_prefs WHERE patient=?", (PATIENT,)).fetchone()[0] == 0
     assert "不再推" not in r["say"], r["say"]
 
 
@@ -576,6 +579,7 @@ def test_I10_every_uncertain_criterion_says_what_would_settle_it():
            "result": {**res, "finished_at": clock.iso()}}
     uncertain = [c for c in TT._run_summary(job)["criteria"] if c["verdict"] == "不确定"]
     assert uncertain and all(c.get("needs") for c in uncertain), uncertain
+    assert any("临床 T 分期" in criterion["needs"] for criterion in uncertain)
 
 
 @pytest.mark.parametrize("elig,verdict", [("eligible", "eligible"), ("ineligible", "ineligible"),
@@ -680,5 +684,12 @@ def test_I11_remembered_lines_survive_a_restart(s1_home):
     with TestClient(create_app()) as first:
         assert call(first, "mem_remember", {"text": "他喜欢下午散步", "request_id": "r1-mem-restart-1"})["ok"]
         assert call(first, "mem_list")["data"]["total"] == 1
+        created = call(first, "mem_remember", {"text": "他不吃辣", "request_id": "r1-mem-restart-2"})
+        forgotten = call(first, "mem_forget", {"line_id": created["data"]["line_id"], "request_id": "r1-mem-restart-3"})
+        line_id = forgotten["data"]["line_id"]
     with TestClient(create_app()) as second:
         assert call(second, "mem_list")["data"]["total"] == 1
+        response = second.get(f"/m/api/memory?t={page_token()}").json()
+        assert [line["line_id"] for line in response["forgotten"]] == [line_id]
+        assert second.post("/m/api/memory/restore", json={"line_id": line_id}).json()["ok"]
+        assert call(second, "mem_list")["data"]["total"] == 2

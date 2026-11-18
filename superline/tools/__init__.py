@@ -201,12 +201,11 @@ async def run_handler(request, name, args, spec, reason=None):
     req = args.get("request_id")
     if not isinstance(req, str) or not ids.REQUEST_RE.fullmatch(req):
         raise ledger.RuleError("invalid_argument", "请求编号格式有误")
+    args_hash = ledger.request_hash(args)
     async with request_lock(request, patient, req):
         conn = db.connect()
-        cached = ledger.replay(conn, patient, req)
+        cached = ledger.replay(conn, patient, req, name, args_hash)
         if cached is not None:
-            if "data" not in cached and "error" not in cached and "id" in cached:
-                return {"data": {"fact": {k: v for k, v in cached.items() if k != "duplicate"}}, "duplicate": True}
             return cached
         if spec["annotations"].get("x-superline-confirm") and "confirm_token" in args and not isinstance(args["confirm_token"], str):
             raise ledger.RuleError("confirm_invalid", "确认凭证无效")
@@ -218,8 +217,7 @@ async def run_handler(request, name, args, spec, reason=None):
             if not isinstance(result, dict) or not RESULT_FIELDS.intersection(result):
                 result = {"data": result}
             with db.tx() as tx:
-                if ledger.replay(tx, patient, req) is None:
-                    ledger.remember(tx, patient, req, name, result)
+                ledger.remember(tx, patient, req, name, args_hash, result)
         return result
 
 

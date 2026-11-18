@@ -90,9 +90,10 @@ def test_r1_d03_request_id_reused_by_another_tool_reports_success(client):
     second = call(client, "ledger_add", {"request_id": "r1-reuse-0001", "point": "x_tpsa", "value": 0.05,
                                          "observed_at": "2026-11-17"})
     after = len(ledger.facts(PATIENT, "x_tpsa"))
-    assert after == before + 1 or not second["ok"], second
+    assert after == before and second["error"]["code"] == "invalid_argument", second
     third = call(client, "checkin", {"request_id": "r1-reuse-0001", "pads": 6})
-    assert not third["ok"] or ledger.latest(PATIENT, "x_pads")["value"] == 6, third
+    assert third["error"]["code"] == "invalid_argument", third
+    assert ledger.latest(PATIENT, "x_pads")["value"] == 2
 
 
 def test_r1_d04_omitted_observed_at_silently_becomes_today(client):
@@ -102,12 +103,9 @@ def test_r1_d04_omitted_observed_at_silently_becomes_today(client):
     said = call(client, "checkin", {"request_id": "r1-date-0001", "pads": 4, "source_text": "昨天用了4片垫"})
     assert said["ok"]
     today = call(client, "checkin", {"request_id": "r1-date-0002", "pads": 2, "source_text": "今天用了2片"})
-    problems = []
-    if "observed_at" not in json.dumps(said["data"]):
-        problems.append("checkin result does not tell the model which day it recorded")
-    if today["data"].get("status") == "already_recorded":
-        problems.append("today's real check-in refused as already_recorded")
-    assert problems == [], (problems, said["data"], today["data"])
+    assert said["data"]["observed_at"] == "2026-11-17" and "11-17" in said["say"]
+    assert today["data"]["observed_at"] == "2026-11-18" and "已记为 11-18" in today["say"]
+    assert today["data"]["recorded"] == [ledger.latest(PATIENT, "x_pads")["id"]]
 
 
 def test_r1_d05_backdated_checkin_duplicates_seeded_day(client):
@@ -128,7 +126,7 @@ def test_r1_d06_replayed_result_gets_fresh_as_of(client):
     assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 3}).is_success
     replay = call(client, "checkin", {"request_id": "r1-asof-0001", "pads": 2})
     assert replay.get("duplicate")
-    assert replay.get("as_of", replay["server_time"])[:10] == first["server_time"][:10], (first["server_time"], replay.get("as_of"))
+    assert replay["as_of"] == first["as_of"] and replay["today"] > first["today"]
 
 
 def test_r1_d07_ledger_add_lab_value_is_not_a_lab(client):
@@ -144,9 +142,13 @@ def test_r1_d07_ledger_add_lab_value_is_not_a_lab(client):
     finally:
         unsubscribe()
     assert body["ok"], body
+    assert body["data"]["fact"]["source_kind"] == "lab"
+    assert body["data"]["observed_at"] == "2026-11-17" and "11-17" in body["say"]
     kinds = [e["kind"] for e in seen if (e.get("actor") or {}).get("id") == PATIENT]
     assert "patient.lab" in kinds, kinds
     assert any(f["value"] == 7.4 for f in ledger.facts(PATIENT, "point_409")), "point_409 not updated"
+    latest = call(client, "status_read")["data"]["latest"]
+    assert latest["x_glucose"]["value"] == latest["point_409"]["value"] == 7.4
 
 
 def test_r1_booking_in_the_past_is_refused(client):
@@ -168,8 +170,8 @@ def test_r1_d14_same_document_committed_twice(client):
     assert first["ok"] and first["data"]["committed"], first
     again = call(client, "doc_recognize", {"request_id": "r1-doc-0002", "doc_id": doc, "commit": True})
     rows = [f for f in ledger.facts(PATIENT, "x_tpsa") if f.get("source_ref") == doc]
-    assert len(rows) == 1, (again, rows)
+    assert again["error"]["code"] == "invalid_argument" and len(rows) == 1, (again, rows)
     told = call(client, "ledger_add", {"request_id": "r1-doc-0003", "point": "x_tpsa", "value": 0.03,
                                        "observed_at": "2026-11-17", "source_text": "上次 PSA 0.03"})
     same_day = [f for f in ledger.facts(PATIENT, "x_tpsa") if f["observed_at"][:10] == "2026-11-17"]
-    assert len(same_day) == 1 or told["data"].get("status") == "already_recorded", (told, same_day)
+    assert len(same_day) == 1 and told["data"]["status"] == "already_recorded", (told, same_day)

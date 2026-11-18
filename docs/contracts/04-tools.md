@@ -39,11 +39,23 @@ Errors: `{"ok": false, "server_time": …, "today": …, "error": {"code": "…"
 Codes: `invalid_argument`, `invalid_point`, `invalid_value`, `future_observation`, `already_recorded`
 (not an error: `ok: true`, `data.status = "already_recorded"`), `confirm_required`, `confirm_invalid`,
 `confirm_expired`, `not_found`, `unavailable` (an upstream such as the platform is down — the message
-says plainly "现在取不到", never invented content), `rate_limited`.
+says plainly "现在取不到"), `rate_limited`, and `internal` (unexpected server failure).
 
 Rules that every handler follows:
 
-- **Writes carry `request_id`** (required in the schema). Same id → same result, `duplicate: true`.
+- **Writes carry `request_id`** (required in the schema). Reuse it for the same tool and arguments
+  only. The server hashes the accepted arguments other than `request_id` with object keys sorted.
+  Ignored extra arguments and the transport-only `reason` do not affect the hash. A reason defined
+  as a tool argument (such as the reason for a ledger correction) and an injected confirm token
+  do affect it. A matching replay has `duplicate: true` and retains the first `as_of` value.
+  `server_time` and `today` still describe the current response.
+- **Observation dates.** For `checkin`, `scale_submit` and `ledger_add`, fill `observed_at` with the
+  date the patient says. Omit it when no date was given to record today's server date. For check-ins
+  and single facts, a leading ISO date or an unambiguous term such as 昨天, 昨晚 or 前天 in
+  `source_text` is used as a fallback when `observed_at` is absent. A correction without a new
+  date retains the original date. An uploaded report uses its sampling date. All these dated
+  fact-write receipts, including `already_recorded`, return `data.observed_at` and name that day
+  in `say`.
 - **Numbers are always fresh.** Any result containing a number the patient may be told includes
   `as_of`; the descriptions tell the model to call the tool again rather than reuse numbers from
   earlier turns. Results larger than 3,500 characters are truncated with `data.truncated: true`
@@ -65,7 +77,7 @@ Rules that every handler follows:
 | ledger | `ledger_correct` | W | supersede a wrong fact with a corrected one |
 | ledger | `ledger_timeline` | R | the course of illness for a date range |
 | ledger | `doc_recognize` | W | read a lab-report image/PDF already uploaded to the server (by `doc_id`), propose facts; `commit: true` records them |
-| care | `checkin` | W | today's check-in: pads, nocturia, training sets, free-text symptoms; returns due scales |
+| care | `checkin` | W | dated check-in: pads, nocturia, training sets, free-text symptoms; returns date and due scales |
 | care | `scale_due` | R | which questionnaires are due and their items |
 | care | `scale_submit` | W | submit answers of one questionnaire (ICIQ / EPIC26 / SSRS / PFMT) |
 | care | `status_read` | R | current status: level, last values, next injection, next visit, beacons |
@@ -92,7 +104,7 @@ Rules that every handler follows:
 | knowledge | `kb_literature` | R | literature search (EviMed search API) |
 | knowledge | `kb_guideline` | R | guideline search |
 | knowledge | `kb_label` | R | drug label (说明书) lookup |
-| knowledge | `kb_insurance` | R | reimbursement / insurance status of a drug (local table, sourced) |
+| knowledge | `kb_insurance` | R | insurance or payment restriction fields from EviMed's NMPA drug-label index, if available. The optional region is echoed for context. Verify local reimbursement separately. |
 | clock | `today` | R | server date and time, his next events — the model calls this when unsure of the date |
 
 ✋ = `x-superline-confirm`.

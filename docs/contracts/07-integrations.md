@@ -2,13 +2,16 @@
 
 The three capabilities already run on the production platform. The server only adapts them; it
 never re-implements them. Each has a **platform adapter** (real HTTP) and a **fake adapter**
-(in-memory, deterministic) with the same interface, selected per capability by env:
+for testing with the same interface, selected per capability by env:
 `SUPERLINE_MEMORY=platform|fake`, `SUPERLINE_FRONTIER=platform|fake`, `SUPERLINE_MATCHING=platform|fake`.
-Tests use the fakes; the lab uses `platform` once the credentials exist.
+Tests select `fake` explicitly, which is also the default for local tests. Production sets all
+three variables to `platform`. An unknown mode fails at startup. `GET /healthz` reports the three
+selected modes in `integrations`.
 
-When the platform is unreachable or answers an error: the tool returns `ok: false`,
-`error.code = "unavailable"`, message "现在取不到……", and everything else keeps working. Never
-invent content, never fall back to the fake in production mode.
+Unreachable platforms, upstream service errors, and malformed success responses are
+`Unavailable`. Tools report `error.code = "unavailable"` with a fixed Chinese message. A matching
+job that hits such an error ends in `failed` with an unavailable reason. Platform mode never falls
+back to the fake.
 
 The concrete platform routes, headers and quirks are in `docs/contracts/platform-routes.md`
 (written by the commander from the platform code; C1–C3 read it first).
@@ -52,8 +55,20 @@ identity. The app never talks to the platform.
 | "你记得我什么" | `mem_list` |
 | "忘掉……" | `mem_forget` → `forget` → event `xiaoyin.memory_forget`; restore from 我的记忆 |
 
-Facts (labs, drugs, scales, check-ins) are not sent to memory; they go to the ledger. C1 adds a
-filter that drops lines that look like ledger facts (numbers with units, drug doses) and reports them.
+Facts (labs, drugs, scales, check-ins) go to the ledger. Tools, memory page writes, and turn
+forwarding share the ledger-fact filter for numbers with units, drug names and doses, and check-in
+counts. The page validates a replacement before forgetting the old line. Remember and forget
+publish the same events as the tools. Restore refreshes the memory views.
+
+The platform caller-error allowlist is `agent_memory_payload_invalid`, `memory_content_refused`,
+`memory_conflict`, `capsule_not_found`, `note_not_found`, and `memory_not_found` for record
+mutations only. They map to `invalid_argument` or `not_found` in Chinese. A context request's
+`404 memory_not_found` for an uninitialized subject represents an empty context. Other upstream
+errors, including key scope or project denial and paused learning, map to `unavailable`.
+
+In server fake mode `memory_cache` stores active and forgotten memory lines per patient so they
+survive restart. Platform mode reads the platform and uses only the short-lived in-process cache
+for operator views. `memory_sources` stores provenance for platform submissions.
 
 Pages and star map: `GET /api/v1/patients/{id}/memory` (operator) and `GET /m/api/memory` (patient)
 return the `list` result plus per-line provenance; the orbit view uses the categories.
@@ -68,8 +83,9 @@ return the `list` result plus per-line provenance; the orbit view uses the categ
   ("does this item concern a patient with …? yes/no + why"), cached per item.
 - Plain-language rewrite (LLM, DeepSeek through the server's key, cached per item): exactly three
   sentences in plain Chinese, no advice, with the source link in the card’s `source.url`; the card adds "这不是治疗建议".
-- Push pacing: ≤ 2 per patient per day, only when no task is running for him, never between 22:00
-  and 07:30; feedback `less` halves the daily cap for 14 days, `not_this_kind` blocks that topic.
+- Push pacing: ≤ 2 per patient per day, only when no task is running for him. The simulated quiet
+  period starts at 22:00 inclusive and ends at 07:30 exclusive. Feedback `less` halves the daily
+  cap for 14 days. `not_this_kind` requires an identifiable topic from a prior push.
 - Population: relevance is also computed in aggregate (how many of the 400k a new item concerns, by
   disease/drug/stage counts); a `frontier.publish` event carries `relevant` and `pushed`.
 
@@ -78,7 +94,8 @@ proposals and queued or running matching jobs mark a patient busy. Delivery chec
 after the model calls. The news card, inbox message and push metadata commit together.
 For aggregate relevance C2 maps article terms to structured disease, regimen, ADT, stage and
 surgery criteria. `population.count_relevant(criteria)` counts definite prescreen matches.
-The event records `relevant_basis: "population"`.
+The event records `relevant_basis: "population"`. Its `pushed` field counts actual inbox pushes
+for that item during the poll that first publishes it, and stays zero if there were none then.
 
 ## C3 · Trial matching
 
@@ -92,5 +109,7 @@ The event records `relevant_basis: "population"`.
 - Patient summary sent to the platform: generated from the ledger (diagnosis, stage, surgery date,
   regimen, PSA trend, ECOG, comorbidities, continence), no name, ≤ 2,000 characters.
 - Result returned to the patient: met / not met / uncertain with what extra test would settle each
-  uncertain criterion, and the sentence "最终能否参加由研究医生判断".
+  uncertain criterion, and the sentence "最终能否参加由研究医生判断". When `missingFact` is
+  absent, use the corresponding catalogue criterion's `needs_zh` when available. Failed jobs
+  expose fixed Chinese reasons selected by error code. The original error text goes to logs.
 - Events: `trial.prescreen` per run (aggregate), `trial.match_result` when a match finishes.

@@ -6,6 +6,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from . import bus, clock
 from .config import CONFIG
 
 _local = threading.local()
@@ -38,13 +39,17 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
 def tx(conn: sqlite3.Connection | None = None):
     conn = conn or connect()
     conn.execute("BEGIN IMMEDIATE")
+    before = conn.total_changes
     try:
         yield conn
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-    else:
+        if conn.total_changes != before:
+            clock.save(conn)
+            bus.save(conn)
         conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
 
 
 def close_all() -> None:

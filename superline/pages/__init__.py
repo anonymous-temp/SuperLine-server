@@ -9,8 +9,9 @@ from starlette.routing import Route
 
 from .. import auth, clock, ledger, wm
 from ..config import ROOT
-from ..integrations import frontier, get_memory
-from ..tools import trials
+from ..integrations import base, frontier
+from ..integrations.memory import MemoryRejected
+from ..tools import memory, trials
 
 log = logging.getLogger("superline.pages")
 ASSETS = ROOT / "web" / "m"
@@ -181,37 +182,31 @@ async def forecast_data(request):
     return finish(request, StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"}))
 
 
-def empty_memory():
-    return {"groups": {key: [] for key in ("about", "habit", "doing")}, "forgotten": []}
-
-
 async def memory_data(request):
     patient, error = patient_or_error(request)
     if error:
         return error
     try:
-        result = await get_memory().list(patient)
+        result = await base.get_memory().list(patient)
         return data_response(request, {"ok": True, "patient": patient, **result})
-    except Exception:
-        log.exception("patient memory unavailable")
-        return data_response(request, {"ok": False, "patient": patient, **empty_memory(),
-                                       "error": unavailable("现在取不到记忆内容。")})
+    except (base.Unavailable, MemoryRejected):
+        return error_response(request, "unavailable", "现在取不到记忆内容。", 503, True)
 
 
 async def body_json(request):
-    body = await request.json()
+    try:
+        body = await request.json()
+    except (UnicodeError, ValueError):
+        raise ValueError("请求内容必须是有效的对象。") from None
     if not isinstance(body, dict):
         raise ValueError("请求内容必须是一个对象。")
     return body
 
 
 def memory_error(request, exc):
-    from ..integrations.memory import MemoryRejected
-
-    if isinstance(exc, MemoryRejected):
-        return error_response(request, exc.code, exc.message, exc.status)
-    log.exception("patient memory write unavailable")
-    return error_response(request, "unavailable", "现在取不到记忆服务，请稍后再试。", 503, True)
+    status = {"not_found": 404, "unavailable": 503}.get(exc.code, 400)
+    message = "现在取不到记忆服务，请稍后再试。" if status == 503 else exc.message
+    return error_response(request, exc.code, message, status, exc.retry)
 
 
 async def memory_forget(request):
@@ -223,10 +218,10 @@ async def memory_forget(request):
         line_id = body.get("line_id")
         if not isinstance(line_id, str) or not line_id.startswith("mem:"):
             raise ValueError("请选择要忘掉的那条记忆。")
-        result = await get_memory().forget(patient, line_id, None)
+        result = await memory.forget_line(patient, line_id)
     except ValueError as exc:
         return error_response(request, "invalid_argument", str(exc))
-    except Exception as exc:
+    except ledger.RuleError as exc:
         return memory_error(request, exc)
     return data_response(request, {"ok": True, "action": "forget", "result": result})
 
@@ -240,10 +235,10 @@ async def memory_restore(request):
         line_id = body.get("line_id")
         if not isinstance(line_id, str) or not line_id.startswith("mem:"):
             raise ValueError("请选择要恢复的那条记忆。")
-        result = await get_memory().restore(patient, line_id)
+        result = await memory.restore_line(patient, line_id)
     except ValueError as exc:
         return error_response(request, "invalid_argument", str(exc))
-    except Exception as exc:
+    except ledger.RuleError as exc:
         return memory_error(request, exc)
     return data_response(request, {"ok": True, "action": "restore", "result": result})
 
@@ -253,7 +248,7 @@ def memory_fields(body, *, editing=False):
     if not isinstance(text, str) or not text.strip() or len(text.strip()) > 200:
         raise ValueError("记忆内容要填写 1 到 200 个字。")
     category = body.get("category") or "about"
-    if category not in CATEGORIES:
+    if not isinstance(category, str) or category not in CATEGORIES:
         raise ValueError("请选择记忆分组。")
     source_text = body.get("source_text") or text.strip()
     if not isinstance(source_text, str) or len(source_text) > 200:
@@ -270,10 +265,10 @@ async def memory_remember(request):
         return error
     try:
         _, text, category, source_text = memory_fields(await body_json(request))
-        result = await get_memory().remember(patient, text, category, source_text)
+        result = await memory.remember_line(patient, text, category, source_text)
     except ValueError as exc:
         return error_response(request, "invalid_argument", str(exc))
-    except Exception as exc:
+    except ledger.RuleError as exc:
         return memory_error(request, exc)
     return data_response(request, {"ok": True, "action": "remember", "result": result})
 
@@ -286,19 +281,22 @@ async def memory_edit(request):
         line_id, text, category, source_text = memory_fields(await body_json(request), editing=True)
     except ValueError as exc:
         return error_response(request, "invalid_argument", str(exc))
-    adapter = get_memory()
     try:
-        forgotten = await adapter.forget(patient, line_id, None)
-    except Exception as exc:
+        memory.check_remember_text(text, source_text)
+        forgotten = await memory.forget_line(patient, line_id)
+    except ledger.RuleError as exc:
         return memory_error(request, exc)
     try:
-        remembered = await adapter.remember(patient, text, category, source_text)
+        remembered = await memory.remember_line(patient, text, category, source_text)
     except Exception as exc:
         try:
-            await adapter.restore(patient, line_id)
+            if not forgotten.get("already"):
+                await memory.restore_line(patient, forgotten["line_id"])
         except Exception:
             log.exception("memory edit rollback failed")
-        return memory_error(request, exc)
+        if isinstance(exc, ledger.RuleError):
+            return memory_error(request, exc)
+        raise
     return data_response(request, {"ok": True, "action": "edit", "result": {"forgotten": forgotten, "remembered": remembered}})
 
 
@@ -335,6 +333,8 @@ async def foryou_feedback(request):
         if not isinstance(item_id, str) or not item_id.startswith("fr:"):
             raise ValueError("请选择一条前沿进展。")
         result = frontier.record_feedback(patient, "not_this_kind", item_id)
+        if result["topic"] is None:
+            return error_response(request, "not_found", "没有找到这条推送的主题。", 404)
     except ValueError as exc:
         return error_response(request, "invalid_argument", str(exc))
     except KeyError:

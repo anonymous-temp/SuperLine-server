@@ -25,7 +25,7 @@ SQLite file (WAL mode). No other services.
 | Patient pages `/m/*` | `?t=<page token>` once, then cookie `sl_page` | page token = HMAC(device token, patient, expiry 12 h); minted by `GET /app/v1/page-link` |
 | Line 星图 `/line/`, admin `/admin/*`, operator APIs `/api/v1/*`, `/wm/v1/*` and star-map assets `/static/vendor/*` | `?k=<operator token>` once, then cookie `sl_op` | operator token in `secrets/operator.token` |
 | Hospital `/hospital/*` | none for browsing; booking needs 就诊卡号 + 姓名 on the site | final submission additionally needs a confirm token (see `04-tools.md`) |
-| `/healthz` | none | returns `{"ok":true,"server_time":…}` |
+| `/healthz` | none | returns `ok`, `server_time`, `today`, `rate`, and `integrations` with the current `memory`, `frontier` and `matching` modes |
 
 ## Python package layout and ownership
 
@@ -121,6 +121,9 @@ Restart must not lose ledger rows, bookings, proposals, inbox messages, the cloc
 high-water mark. The population itself may be regenerated deterministically (fixed seed) but the
 state changes applied since generation must be replayed from the persisted event log of state
 transitions (`transitions` table, see `06-population.md`).
+
+Transactions that change durable state checkpoint simulated time and the allocated event ID
+high-water mark in SQLite before commit. The periodic checkpoint also covers idle periods.
 
 ## Logging
 

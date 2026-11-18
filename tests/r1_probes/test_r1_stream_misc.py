@@ -2,8 +2,9 @@
 import time
 
 import httpx
+import pytest
 
-from superline import clock, db, population, proxy
+from superline import bus, clock, db, population, proxy
 from superline.config import CONFIG
 from tests.s1_support import DEVICE, OPERATOR, PATIENT, call, client, confirm, propose, s1_home  # noqa: F401
 
@@ -39,20 +40,23 @@ def test_r1_sse_reconnect_semantics(client):
     assert resumed and resumed[0]["seq"] == first
 
 
-def test_r1_d09_proxy_passes_upstream_error_body_with_server_key(client, monkeypatch):
+@pytest.mark.parametrize("status,stream", [(401, False), (503, True)])
+def test_r1_d09_proxy_passes_upstream_error_body_with_server_key(client, monkeypatch, status, stream):
     """R1-D09: upstream error bodies are passed through verbatim (08: 'upstream errors are passed through'). Vendor
     401 bodies can echo the rejected key; the server's DeepSeek key then reaches the phone (and the model context)."""
     (CONFIG.secrets_dir / "deepseek.key").write_text("sk-server-secret-1234567890")
 
     def upstream(request):
         key = request.headers["authorization"].split()[-1]
-        return httpx.Response(401, json={"error": {"message": f"Authentication Fails, Your api key: {key} is invalid"}})
+        return httpx.Response(status, json={"error": {"message": f"Authentication Fails, Your api key: {key} is invalid"}},
+                              headers={"X-Request-Id": key, "Retry-After": key})
 
     monkeypatch.setattr(proxy, "transport", httpx.MockTransport(upstream))
-    r = client.post("/v1/chat/completions", headers=DEVICE, json={"model": "deepseek-flash", "messages": [
+    r = client.post("/v1/chat/completions", headers=DEVICE, json={"model": "deepseek-flash", "stream": stream, "messages": [
         {"role": "user", "content": "你好"}]})
-    assert r.status_code == 401
-    assert "sk-server-secret" not in r.text, r.text
+    assert r.status_code == status
+    assert r.json()["error"]["message"].startswith("现在取不到模型服务")
+    assert "sk-server-secret" not in r.text and "sk-server-secret" not in str(r.headers)
     log = (CONFIG.home / "logs" / "superline.log")
     assert "sk-server-secret" not in (log.read_text() if log.exists() else "")
 
@@ -68,6 +72,8 @@ def test_r1_d10_persisted_clock_lags_committed_writes(client):
     saved = conn.execute("SELECT value FROM meta WHERE key='clock'").fetchone()[0].split("|")[0]
     recorded = conn.execute("SELECT max(recorded_at) FROM facts WHERE patient=?", (PATIENT,)).fetchone()[0]
     assert saved >= recorded, (saved, recorded)
+    written = next(e for e in reversed(bus.recent(2000)) if e["kind"] == "patient.checkin" and e["actor"]["id"] == PATIENT)
+    assert int(conn.execute("SELECT value FROM meta WHERE key='event_hwm'").fetchone()[0]) > written["id"]
 
 
 def test_r1_d11_no_simulation_wording_in_model_visible_inbox(client):
@@ -102,7 +108,7 @@ def test_r1_d13_stale_reminder_after_jump_is_delivered_as_new(client):
     messages = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]
     stale = [m for m in messages if m["kind"] == "reminder"]
     assert stale
-    assert any(word in stale[0]["prompt_hint"] for word in ("已过", "错过", "过期")), stale[0]
+    assert stale[0]["priority"] == "low" and "错过" in stale[0]["speak"] and "错过" in stale[0]["prompt_hint"]
 
 
 def test_r1_d15_proxy_forwards_confirm_credentials_to_the_model(client, monkeypatch):
