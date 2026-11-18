@@ -1,0 +1,315 @@
+"""C3: the platform conversation against a fake platform (httpx.MockTransport), the job queue, resume, fake adapter."""
+import asyncio
+import json
+
+import pytest
+
+from superline import clock, db
+from superline.integrations import matching as m
+from superline.integrations import trials_catalogue as cat
+from superline.integrations.base import Unavailable
+from tests.c3_support import FakePlatform, ZHOU, patch_ledger, sample_report
+
+CREDS = {"base": "https://platform.test", "username": "svc", "password": "pw-not-real"}
+TRIAL = "NCT04972669"
+
+
+async def no_sleep(_s):
+    await asyncio.sleep(0)
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    clock.init("2026-11-18T08:00:00+08:00")
+    patch_ledger(monkeypatch)
+    m.DONE_HOOKS.clear()
+
+
+def make(platform: FakePlatform, tmp_db, **kw):
+    client = m.PlatformClient(CREDS, transport=platform.transport())
+    store = m.JobStore(tmp_db)
+    ex = dict(sleep=no_sleep, poll_s=0, plugin_timeout_s=50, grace_polls=2, session_retry_s=0, plugin_step_s=1)
+    ex.update(kw)
+    ad = m.PlatformAdapter(client=client, store=store, **ex)
+    return ad, store
+
+
+async def run_one(ad, trial=TRIAL):
+    r = await ad.start(cat.patient_summary(ZHOU), cat.get(trial), patient=ZHOU)
+    await ad.service.wait_idle(10)
+    return r["job_id"], await ad.result(r["job_id"])
+
+
+async def test_happy_path_maps_three_kinds_and_follows_the_contract(tmp_db):
+    p = FakePlatform()
+    ad, store = make(p, tmp_db)
+    jid, res = await run_one(ad)
+    assert res["status"] == "done" and res["verdict"] == "uncertain"
+    assert res["counts"] == {"met": 2, "not_met": 2, "uncertain": 1, "not_applicable": 1, "total": 5}
+    kinds = {c["verdict"] for c in res["criteria"]}
+    assert kinds == {"met", "not_met", "uncertain"}
+    # exclusion that is met blocks; exclusion not met passes
+    by = {c["id"]: c for c in res["criteria"]}
+    assert by["criterion:5"]["verdict"] == "met" and by["criterion:5"]["effect"] == "blocks"
+    assert by["criterion:4"]["verdict"] == "not_met" and by["criterion:4"]["effect"] == "pass"
+    assert by["criterion:2"]["effect"] == "blocks" and by["criterion:3"]["needs"] == "临床 T 分期" and by["criterion:3"]["effect"] == "unknown"
+    assert res["open_questions"] == ["临床 T 分期"]
+    # order of platform calls
+    seq = [c for c in p.calls if c[1] != "/api/agent-runs"]
+    paths = [f"{a} {b}" for a, b in seq]
+    want = ["POST /api/auth/login", "GET /api/me", "GET /api/projects", "POST /api/projects", "POST /api/runtime/sessions",
+            "PUT /api/research-sessions/sess_1", "GET /api/patient-matching", "POST /api/agent-runs/dispatch"]
+    assert paths[:len(want)] == want
+    assert paths[-2:] == ["GET /api/runtime/sessions/sess_1/transcript", f"GET {p.ARTIFACT}"]
+    assert p.errors == []
+    # the dispatched text: summary, trial id, instruction; no name
+    d = next(iter(p.dispatches.values()))
+    assert TRIAL in d["text"] and "不要提问" in d["text"] and "match_report" in d["text"] and "68 岁" in d["text"]
+    for bad in ("周叔", "周建国"):
+        assert bad not in d["text"]
+    # persisted ids
+    j = store.get(jid)
+    assert j["project_id"] == "proj_1" and j["session_id"] == "sess_1" and j["run_id"] == "run_1" and j["status"] == "done"
+    assert j["result"]["report_artifact"] == p.ARTIFACT
+
+
+async def test_project_is_reused_across_jobs(tmp_db):
+    p = FakePlatform()
+    ad, _ = make(p, tmp_db)
+    await run_one(ad)
+    p.dispatches.clear()
+    await run_one(ad, "NCT06511141")
+    assert [c for c in p.calls if c == ("POST", "/api/projects")] == [("POST", "/api/projects")]
+    assert p.logins == 1
+
+
+async def test_continuation_rounds_are_followed(tmp_db):
+    p = FakePlatform(run_polls=1, continuation_polls=2)
+    ad, store = make(p, tmp_db)
+    jid, res = await run_one(ad)
+    assert res["status"] == "done" and res["rounds"] == 2
+    assert any(k.startswith("pm_") for k in p.dispatches)
+    # it did not read the report before the continuation run had finished
+    runs_polls_before_read = [i for i, c in enumerate(p.calls) if c[1] == "/api/agent-runs"]
+    transcript_at = next(i for i, c in enumerate(p.calls) if c[1].endswith("/transcript"))
+    assert runs_polls_before_read[-1] < transcript_at and len(runs_polls_before_read) >= 5
+
+
+async def test_run_failure_ends_job_with_precise_step(tmp_db):
+    p = FakePlatform(fail_run=True)
+    ad, store = make(p, tmp_db)
+    jid, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["where"] == "follow_run" and res["error"]["code"] == "run_failed"
+    assert store.get(jid)["status"] == "failed" and store.get(jid)["finished_at"]
+
+
+async def test_missing_report_artifact_is_a_failure_not_an_invention(tmp_db):
+    p = FakePlatform(transcript_has_report=False)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["where"] == "find_report"
+
+
+async def test_vcr_feature_missing(tmp_db):
+    ad, _ = make(FakePlatform(vcr=False), tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["code"] == "vcr_not_enabled"
+
+
+async def test_missing_credentials_is_unavailable(tmp_db):
+    ad = m.PlatformAdapter(client=m.PlatformClient({}), store=m.JobStore(tmp_db))
+    _, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["code"] == "unavailable" and res["error"]["where"] == "platform"
+
+
+async def test_platform_unreachable_is_unavailable(tmp_db):
+    import httpx
+
+    def boom(req):
+        raise httpx.ConnectError("down")
+    client = m.PlatformClient(CREDS, transport=httpx.MockTransport(boom))
+    ad = m.PlatformAdapter(client=client, store=m.JobStore(tmp_db), sleep=no_sleep, poll_s=0)
+    _, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["code"] == "unavailable"
+
+
+async def test_runtime_slot_busy_is_retried(tmp_db):
+    p = FakePlatform(session_429=3)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "done" and sum(1 for c in p.calls if c == ("POST", "/api/runtime/sessions")) == 4
+
+
+async def test_plugin_waiting_triggers_warmup_then_effective(tmp_db):
+    p = FakePlatform(plugin_states=["waiting"] * 70 + ["effective"])
+    ad, store = make(p, tmp_db, plugin_timeout_s=400)
+    jid, res = await run_one(ad)
+    assert res["status"] == "done"
+    assert any(k.endswith("-warm") for k in p.dispatches)
+    assert store.get(jid)["progress"]["warmup"] is True
+
+
+async def test_plugin_uninstalled_gets_installed(tmp_db):
+    p = FakePlatform(plugin_states=["uninstalled", "waiting", "effective"])
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "done" and ("POST", "/api/patient-matching") in p.calls
+
+
+async def test_plugin_never_effective_fails_with_state(tmp_db):
+    p = FakePlatform(plugin_states=["failed"])
+    ad, _ = make(p, tmp_db, plugin_timeout_s=30)
+    _, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["where"] == "plugin_not_effective" and "failed" in res["error"]["message"]
+
+
+async def test_expired_session_relogs_in(tmp_db):
+    p = FakePlatform(expire_session_once=True)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "done" and p.logins == 2
+
+
+async def test_queue_runs_one_at_a_time_in_order(tmp_db):
+    p = FakePlatform(run_polls=3)
+    ad, store = make(p, tmp_db)
+    order = []
+    orig = ad.executor.execute
+
+    async def tracked(ctx):
+        order.append(("start", ctx.job_id))
+        r = await orig(ctx)
+        order.append(("end", ctx.job_id))
+        return r
+    ad.executor.execute = tracked
+    a = await ad.start("s", cat.get(TRIAL), patient=ZHOU)
+    b = await ad.start("s", cat.get("NCT06511141"), patient=ZHOU)
+    assert a["status"] == "queued" and b["queue_position"] == 1
+    await ad.service.wait_idle(10)
+    assert order == [("start", a["job_id"]), ("end", a["job_id"]), ("start", b["job_id"]), ("end", b["job_id"])]
+    assert (await ad.result(a["job_id"]))["status"] == "done" and (await ad.result(b["job_id"]))["status"] == "done"
+
+
+async def test_restart_resumes_without_a_second_dispatch(tmp_db):
+    p = FakePlatform(freeze=True)                       # the run never finishes in the first process
+    ad1, store = make(p, tmp_db)
+    r = await ad1.start(cat.patient_summary(ZHOU), cat.get(TRIAL), patient=ZHOU)
+    for _ in range(200):
+        j = store.get(r["job_id"])
+        if j["phase"] == "following":
+            break
+        await asyncio.sleep(0.01)
+    assert j["status"] == "running" and j["run_id"] == "run_1" and j["session_id"] == "sess_1"
+    await ad1.service.shutdown()                        # the process dies
+    assert store.get(r["job_id"])["status"] == "running"
+    p.finish()                                          # the platform finished meanwhile
+    ad2, _ = make(p, tmp_db)                            # new process: new client, same database
+    n = await ad2.resume()
+    assert n == 1
+    await ad2.service.wait_idle(10)
+    res = await ad2.result(r["job_id"])
+    assert res["status"] == "done" and res["verdict"] == "uncertain"
+    assert len(p.dispatches) == 1 and p.sessions == 1                     # nothing was created twice
+    assert [c for c in p.calls if c == ("POST", "/api/projects")] == [("POST", "/api/projects")]
+
+
+async def test_resume_with_queued_job_that_never_started(tmp_db):
+    p = FakePlatform()
+    store = m.JobStore(tmp_db)
+    jid = store.create(ZHOU, TRIAL, "summary")
+    ad, _ = make(p, tmp_db)
+    assert await ad.resume() == 1
+    await ad.service.wait_idle(10)
+    assert (await ad.result(jid))["status"] == "done"
+
+
+async def test_done_hook_fires_for_done_and_failed(tmp_db):
+    seen = []
+    m.DONE_HOOKS.append(lambda job: seen.append((job["status"], job["trial_id"])))
+    ad, _ = make(FakePlatform(), tmp_db)
+    await run_one(ad)
+    ad2, _ = make(FakePlatform(fail_run=True), tmp_db)
+    await run_one(ad2)
+    assert seen == [("done", TRIAL), ("failed", TRIAL)]
+
+
+async def test_a_crashing_hook_does_not_break_the_job(tmp_db):
+    def bad(job):
+        raise RuntimeError("x")
+    m.DONE_HOOKS.append(bad)
+    ad, _ = make(FakePlatform(), tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "done"
+
+
+async def test_run_asking_a_question_is_answered(tmp_db):
+    p = FakePlatform(run_polls=3)
+    orig = p.handle
+    state = {"answered": 0}
+
+    def handle(req):
+        if req.url.path == "/api/agent-runs":
+            r = orig(req)
+            data = json.loads(r.content)["data"]
+            for run in data:
+                if run["status"] == "running" and not run["dispatchId"].endswith("-warm"):
+                    run["status"] = "waiting_for_question"
+            return __import__("httpx").Response(200, json={"data": data})
+        if req.url.path.endswith("/events"):
+            return __import__("httpx").Response(200, text='{"id":"evt_9","type":"question/requested"}')
+        if "/interactions/" in req.url.path:
+            state["answered"] += 1
+            assert json.loads(req.content)["decision"] == "answer"
+            return __import__("httpx").Response(200, json={"data": {}})
+        return orig(req)
+    p.handle = handle
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "done" and state["answered"] == 1
+
+
+# ---- mapping
+
+def test_map_report_eligible_and_not_assessed():
+    rep = sample_report(eligibility="eligible")
+    assert m.map_report(rep, TRIAL)["verdict"] == "eligible"
+    rep["rows"][0]["clinicalEligibility"] = "not-assessed"
+    assert m.map_report(rep, TRIAL)["verdict"] == "uncertain"
+    with pytest.raises(m.MatchFailed):
+        m.map_report({"rows": []}, TRIAL)
+
+
+def test_map_report_falls_back_to_catalogue_text_when_report_has_no_text():
+    rep = sample_report()
+    for c in rep["rows"][0]["criteria"]:
+        c.pop("text")
+    rep["rows"][0]["criteria"][0]["criterionId"] = "ecog"
+    out = m.map_report(rep, TRIAL, cat.get(TRIAL))
+    assert out["criteria"][0]["text"] == "ECOG score:0-1"
+    assert out["criteria"][1]["text"] == "criterion:2"
+
+
+# ---- fake adapter
+
+async def test_fake_adapter_returns_realistic_result_after_delay(tmp_db):
+    ad = m.FakeAdapter(delay_s=0.05, store=m.JobStore(tmp_db))
+    r = await ad.start(cat.patient_summary(ZHOU), cat.get(TRIAL), patient=ZHOU)
+    assert r["status"] == "queued"
+    assert (await ad.result(r["job_id"]))["status"] in ("queued", "running")
+    await ad.service.wait_idle(5)
+    res = await ad.result(r["job_id"])
+    assert res["status"] == "done" and res["verdict"] == "ineligible"
+    assert {"met", "not_met", "uncertain"} == {c["verdict"] for c in res["criteria"]}
+    assert any(c["verdict"] == "not_met" and "4-6" in c["text"] for c in res["criteria"])
+    assert all(c["needs"] for c in res["criteria"] if c["verdict"] == "uncertain")
+
+
+async def test_result_for_unknown_job(tmp_db):
+    ad = m.FakeAdapter(store=m.JobStore(tmp_db))
+    with pytest.raises(KeyError):
+        await ad.result("tm_nope")
+
+
+def test_selector_returns_fake_by_default():
+    from superline.integrations import base
+    assert isinstance(base.get_matching(), m.FakeAdapter)
