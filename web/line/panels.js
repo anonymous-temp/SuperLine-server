@@ -1,5 +1,6 @@
 /** DOM panels for exact live counts, attention lists and selected person cards. */
-import { postJson } from './data/api.js';
+import { getJson, postJson } from './data/api.js';
+import { UNASSESSED_LABEL } from './data/population.js';
 import { streamPredict } from './data/predict.js';
 import { ForecastChart } from './forecast-chart.js';
 import { GROUP_COLOURS, LEVEL_COLOURS } from './flat/canvas.js';
@@ -18,6 +19,10 @@ const POINTS = {
 const VERDICTS = { eligible: '初筛适合，最终由研究医生判断', ineligible: '初筛不适合', uncertain: '需要进一步核对' };
 const BEACONS = { glucose_high: '血糖升高', missed_checkins: '连续没打卡', overdue_visit: '到期没复诊' };
 const numberFormat = new Intl.NumberFormat('zh-CN');
+const FEEDS = {
+  frontier: { url: '/api/v1/frontier/recent?limit=8', field: 'items', empty: '暂无前沿进展' },
+  trial: { url: '/api/v1/trials/catalogue', field: 'trials', empty: '试验目录为空' },
+};
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
@@ -60,6 +65,14 @@ export function personSections(card) {
   return { memory, pushes: card.pushes || [], trials, trialCounts, unavailable: new Set(card.unavailable_fields) };
 }
 
+export function frontierItem(item) {
+  return `<article class="news-item"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.source || '来源未提供')} · 相关 ${numberFormat.format(item.relevant)} 位 · 已推送 ${numberFormat.format(item.pushed)} 位</small></article>`;
+}
+
+export function trialItem(item, selected) {
+  return `<button class="news-item" type="button" data-trial="${escapeHtml(item.trial_id)}" aria-pressed="${item.trial_id === selected}"><strong>${escapeHtml(item.title)}</strong><small>初筛符合 ${numberFormat.format(item.eligible)} 位 · 待核对 ${numberFormat.format(item.uncertain)} 位</small></button>`;
+}
+
 function visibleEvent(text) {
   return text?.replaceAll('周叔', 'P000043') || '';
 }
@@ -84,13 +97,26 @@ export class Panels {
     this.reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.chart = null;
     this.forecastAbort = null;
+    this.feedLifetime = new AbortController();
+    this.feeds = Object.fromEntries(Object.keys(FEEDS).map((kind) => [kind, {
+      element: document.getElementById(`${kind}-list`), next: 0,
+    }]));
     this.buildLevels();
     this.counterElements = new Map([...document.querySelectorAll('[data-counter]')].map((element) => [element.dataset.counter, element]));
     this.levelRows = [...document.querySelectorAll('[data-level]')];
     this.portraitFields = this.buildPortrait();
-    this.store.on('change', ({ type }) => {
+    this.store.on('change', ({ type, batch }) => {
       if (type !== 'attention') this.renderOverview();
       this.eventsDirty = true;
+      if (type === 'snapshot') {
+        this.feedsReady = true;
+        for (const feed of Object.values(this.feeds)) feed.next = 0;
+        this.refreshFeeds();
+      }
+      for (const { kind } of batch?.events ?? []) {
+        if (kind === 'frontier.publish' || kind === 'xiaoyin.news_push') this.feeds.frontier.next = 0;
+        if (kind === 'trial.prescreen') this.feeds.trial.next = 0;
+      }
     });
     this.store.on('status', (status) => {
       const element = document.getElementById('connection-status');
@@ -101,6 +127,10 @@ export class Panels {
       const button = event.target.closest('[data-patient]');
       if (button) this.options.onSelect(button.dataset.patient);
     });
+    this.feeds.trial.element.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-trial]');
+      if (button) this.selectTrial(button.dataset.trial === this.selectedTrial ? null : button.dataset.trial);
+    });
     document.querySelectorAll('[data-days]').forEach((button) => button.addEventListener('click', () => this.changeClock({ advance_days: Number(button.dataset.days) })));
     document.querySelectorAll('[data-rate]').forEach((button) => button.addEventListener('click', () => this.changeClock({ rate: Number(button.dataset.rate) })));
     document.getElementById('group-buttons').addEventListener('click', (event) => {
@@ -109,9 +139,9 @@ export class Panels {
     });
     this.clockButtons = [...document.querySelectorAll('[data-days], [data-rate]')];
     this.eventTimer = setInterval(() => {
+      this.refreshFeeds();
       if (!this.eventsDirty) return;
       this.renderAttention();
-      this.renderNews();
       if (!this.selected) this.renderEvents();
       this.eventsDirty = false;
     }, 1000);
@@ -129,7 +159,7 @@ export class Panels {
   buildLegend(mode) {
     const colours = mode === 'level' ? LEVEL_COLOURS : GROUP_COLOURS;
     document.getElementById('level-legend').innerHTML = GROUPS[mode].map((name, i) =>
-      `<span><i style="background:${colours[i]}"></i>${name}</span>`).join('');
+      `<span><i style="background:${colours[i]}"></i>${mode === 'level' && i === 5 ? UNASSESSED_LABEL : name}</span>`).join('');
   }
 
   buildPortrait() {
@@ -228,14 +258,56 @@ export class Panels {
       <button class="attention-item" type="button" data-patient="${escapeHtml(item.patient)}"><i class="beacon-pip"></i><span><strong>${escapeHtml(item.patient)}</strong><small>${escapeHtml(BEACONS[item.kind] || '待过问')}</small></span><time>${escapeHtml(shortTime(item.since))}</time></button>`).join('') || '<div class="empty-state">当前没有待过问信标</div>';
   }
 
-  renderNews() {
-    const events = this.store.state.dailyNews;
-    if (events === this.lastNews) return;
-    this.lastNews = events;
-    const frontier = events.filter((event) => event.kind === 'frontier.publish' || event.kind === 'xiaoyin.news_push');
-    const trials = events.filter((event) => event.kind.startsWith('trial.'));
-    document.getElementById('frontier-list').innerHTML = frontier.map((event) => `<article class="news-item"><strong>${escapeHtml(event.data?.title || visibleEvent(event.text))}</strong><small>${escapeHtml(event.data?.item_id || '')} · ${escapeHtml(shortTime(event.sim_time))}</small></article>`).join('') || '<div class="empty-state">今天暂无新进展</div>';
-    document.getElementById('trial-list').innerHTML = trials.map((event) => `<article class="news-item"><strong>${escapeHtml(event.data?.title || event.data?.trial_id || visibleEvent(event.text))}</strong><small>${event.data?.eligible != null ? `初筛适合 ${numberFormat.format(event.data.eligible)} 人 · ` : ''}${escapeHtml(shortTime(event.sim_time))}</small></article>`).join('') || '<div class="empty-state">今天暂无新试验</div>';
+  refreshFeeds() {
+    if (!this.feedsReady) return;
+    const now = performance.now();
+    for (const [kind, feed] of Object.entries(this.feeds)) {
+      if (!feed.pending && now >= feed.next) void this.refreshFeed(kind, feed, now);
+    }
+  }
+
+  async refreshFeed(kind, feed, now) {
+    const { url, field, empty } = FEEDS[kind];
+    const { signal } = this.feedLifetime;
+    feed.pending = true;
+    feed.next = now + 30_000;
+    try {
+      const rows = (await getJson(url, { signal }))[field];
+      if (signal.aborted) return;
+      const html = rows.map((row) => kind === 'frontier' ? frontierItem(row) : trialItem(row, this.selectedTrial)).join('')
+        || `<div class="empty-state">${empty}</div>`;
+      feed.rows = rows;
+      if (html === feed.html) return;
+      const previous = feed.element.contains(document.activeElement) ? document.activeElement.dataset.trial : null;
+      feed.element.innerHTML = feed.html = html;
+      if (previous) [...feed.element.querySelectorAll('[data-trial]')]
+        .find((button) => button.dataset.trial === previous)?.focus({ preventScroll: true });
+    } catch {
+      if (signal.aborted) return;
+      feed.next = performance.now() + 5_000;
+      if (!feed.rows) feed.element.innerHTML = '<div class="empty-state">暂时取不到，正在重试</div>';
+    } finally {
+      feed.pending = false;
+    }
+  }
+
+  selectTrial(id) {
+    const feed = this.feeds.trial;
+    const row = feed.rows?.find(({ trial_id }) => trial_id === id) ?? null;
+    this.selectedTrial = row?.trial_id;
+    for (const button of feed.element.querySelectorAll('[data-trial]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.trial === this.selectedTrial));
+    }
+    this.options.onTrial(row);
+  }
+
+  focusFeed(kind) {
+    this.focusedFeed?.classList.remove('tour-focus');
+    this.focusedFeed = this.feeds[kind]?.element.closest('section');
+    this.focusedFeed?.classList.add('tour-focus');
+    this.focusedFeed?.scrollIntoView({ block: 'nearest' });
+    if (kind === 'trial') this.selectTrial(this.feeds.trial.rows?.find((trial) => trial.eligible > 0)?.trial_id
+      ?? this.feeds.trial.rows?.[0]?.trial_id);
   }
 
   renderEvents() {
@@ -257,6 +329,7 @@ export class Panels {
     this.selected = patient;
     this.overview.hidden = true;
     this.person.hidden = false;
+    document.getElementById('right-panel').scrollTop = 0;
     this.forecastAbort?.abort();
     this.chart?.destroy();
     this.chart = null;
@@ -268,10 +341,25 @@ export class Panels {
       const card = await this.options.fetchPatient(patient, { signal: request.signal });
       if (request.signal.aborted) return;
       this.renderPerson(card);
-      this.startForecast(patient, request);
+      void this.startForecast(patient, request);
     } catch {
       if (!request.signal.aborted) this.person.querySelector('.empty-state').textContent = '人物卡暂时不可用，请返回后重新选择';
     }
+  }
+
+  restartForecast() {
+    if (!this.chart) return;
+    this.forecastAbort?.abort();
+    const request = new AbortController();
+    this.forecastAbort = request;
+    const canvas = this.chart.canvas;
+    this.chart.destroy();
+    this.chart = new ForecastChart(canvas);
+    const progress = document.getElementById('forecast-progress');
+    progress.textContent = '正在接收推演路径';
+    document.getElementById('forecast-summary').textContent = '';
+    progress.closest('section').scrollIntoView({ block: 'nearest' });
+    void this.startForecast(this.selected, request);
   }
 
   renderPerson(card) {
@@ -334,6 +422,7 @@ export class Panels {
 
   destroy() {
     clearInterval(this.eventTimer);
+    this.feedLifetime.abort();
     for (const frame of this.counterFrames.values()) cancelAnimationFrame(frame);
     this.forecastAbort?.abort();
     this.chart?.destroy();

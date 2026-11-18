@@ -14,6 +14,9 @@ const SECTIONS = [
   ['memory', '记忆', '#b9a4ff'], ['doctors', '医生', '#95c3fa'], ['drugs', '药物', '#7fe4dc'],
   ['bookings', '预约', '#ebcda2'], ['peers', '同伴', '#c3d8ff'], ['trials', '临床试验', TRIAL_COLOUR],
 ];
+const MEMORY_CATEGORIES = { about: '关于我', habit: '我的习惯', doing: '我在办的事' };
+const TRIAL_FITS = { eligible: '初筛符合', uncertain: '初筛待核对', ineligible: '初筛不符合' };
+const TRIAL_RESULTS = { eligible: '匹配符合', uncertain: '匹配待核对', ineligible: '匹配不符合' };
 
 function polar(radius, angle, depth = 0) {
   return [radius * Math.cos(angle), radius * Math.sin(angle), depth];
@@ -138,12 +141,17 @@ function finishBundle(root, stream, training, origin) {
 
 function itemLabel(category, row) {
   switch (category) {
-    case 'memory': return row.text_preview ?? row.text ?? row.line_id ?? row.id;
+    case 'memory': return [MEMORY_CATEGORIES[row.category] || '记忆', row.created_at?.slice(0, 10),
+      row.created_at ? null : row.text_preview].filter(Boolean).join(' · ');
     case 'doctors': return [row.dept, row.id].filter(Boolean).join(' · ');
     case 'drugs': return row.name;
     case 'bookings': return [row.date, row.time, row.dept].filter(Boolean).join(' ');
     case 'peers': return row.patient;
-    case 'trials': return row.title ?? row.label ?? row.trial_id;
+    case 'trials': {
+      const verdict = row.verdict ?? (row.status?.startsWith('match_') ? row.status.slice(6) : null);
+      return [row.title ?? row.label ?? row.trial_id, TRIAL_RESULTS[verdict] ?? TRIAL_FITS[row.fit]]
+        .filter(Boolean).join(' · ');
+    }
     default: return '';
   }
 }
@@ -214,13 +222,19 @@ export class OrbitScene {
       this.nodeStars = [];
       SECTIONS.forEach(([category, label, colour], index) => {
         const angle = 0.89 - index * Math.PI / 3;
-        const list = rows[category] ?? [];
+        const unavailable = this.orbit.unavailable_fields?.includes(category) || !Array.isArray(this.orbit[category]);
+        const list = unavailable ? [] : rows[category];
         const ghosts = category === 'memory' ? forgotten.map(({ event, at, until }) => ({
           ...event.data, forgottenAt: at, until,
         })) : [];
         arc(this.details, RADIUS * 1.13, angle - 0.37, angle + 0.37, colour, list.length ? 0.47 : 0.17, 0.2);
         const anchor = this.sectionAnchor(category);
-        this.sectionLabels.push({ label, pos: anchor, detail: list.map((row) => itemLabel(category, row)).filter(Boolean) });
+        const detail = list.map((row) => itemLabel(category, row)).filter(Boolean);
+        this.sectionLabels.push({
+          label: unavailable ? `${label} · 暂时取不到` : label,
+          pos: anchor,
+          detail: unavailable || detail.length ? detail : ['暂无记录'],
+        });
         let entries = [...list, ...ghosts];
         if (category === 'memory') {
           const featured = entries.filter((row) => row.forgottenAt || row.addedAt > 0);

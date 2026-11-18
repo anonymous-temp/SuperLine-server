@@ -2,7 +2,7 @@
 import re
 from datetime import date
 
-from .. import clock, ledger, points, population, wm
+from .. import bus, clock, ledger, points, population, wm
 from ..appapi import store
 from ..hospital import bookings
 
@@ -130,6 +130,11 @@ def _forecast(patient, args):
     if scenario is not None:
         chart["scenario"] = {"label": f"每天 {sets} 组", **_curves(result)}
     card = store.create_card(patient, "chart.recovery", "恢复推演", chart)
+    if scenario is not None:
+        event = ledger.forecast_event(patient, "what_if")
+        event["source"] = "app"
+        event["data"]["scenario"] = scenario
+        bus.publish(event)
     data = {"estimate": True, "scenario": scenario, "weeks": req["weeks"], "n": result.get("n", req["n"]),
             "start": result["start"], "goal": result["goal"]}
     if current is not None:

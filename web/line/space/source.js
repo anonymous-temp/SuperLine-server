@@ -35,7 +35,7 @@ export async function* readNdjson(response) {
 }
 
 export function createSpaceSource({
-  operatorKey, fetch: fetchImpl = globalThis.fetch, EventSource: EventStream = globalThis.EventSource,
+  operatorKey, fetch: fetchImpl = (...args) => fetch(...args), EventSource: EventStream = globalThis.EventSource,
 } = {}) {
   let key = operatorKey;
   async function request(path, init) {

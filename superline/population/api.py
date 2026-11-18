@@ -13,7 +13,7 @@ from starlette.routing import Route
 from superline import clock, ids, points
 from superline.appapi.auth import operator_required as authorized
 from superline.hospital import bookings
-from superline.integrations import frontier
+from superline.integrations import frontier, trials_catalogue
 from superline.integrations.base import Unavailable
 from superline.integrations.memory import MemoryRejected
 from superline.tools import memory, trials
@@ -89,6 +89,55 @@ async def portrait(request):
 @authorized
 async def attention(request):
     return response({"beacons": state().beacons(limit=200)})
+
+
+@authorized
+async def frontier_recent(request):
+    try:
+        limit = int(request.query_params.get("limit", 8))
+        if not 1 <= limit <= 50:
+            raise ValueError
+    except ValueError:
+        return response({"error": "条目数须在 1 到 50 之间"}, 400)
+    rows = state().conn.execute(
+        """WITH recent AS (
+               SELECT item_id, raw_json,
+                      COALESCE(julianday(json_extract(raw_json, '$.published_at')),
+                               julianday(fetched_at)) AS published
+               FROM frontier_items
+               ORDER BY published DESC, item_id
+               LIMIT ?
+           )
+           SELECT recent.*, (SELECT count(*) FROM frontier_push_meta AS push
+                             WHERE push.item_id = recent.item_id) AS pushed
+           FROM recent ORDER BY published DESC, item_id""", (limit,),
+    ).fetchall()
+    items = []
+    for row in rows:
+        item = json.loads(row["raw_json"])
+        items.append({"item_id": row["item_id"], "title": item["title"], "source": item.get("source"),
+                      "published_at": item.get("published_at"),
+                      "relevant": frontier.population_relevance(item)["relevant"], "pushed": row["pushed"]})
+    return response({"items": items})
+
+
+@authorized
+async def trial_catalogue(request):
+    from . import prescreen
+
+    current = state()
+    rows = []
+    for trial in trials_catalogue.all_trials():
+        result = prescreen(trial["criteria"])
+        sample = result["patients_sample"][:32]
+        indexes = np.asarray([current.index(patient) for patient in sample], dtype=np.intp)
+        arrays = {key: current.arrays[key][indexes] for key in ("level", "stage", "regimen", "surgery_day")}
+        rows.append({"trial_id": trial["trial_id"], "title": trial["title_zh"],
+                     "eligible": result["eligible"], "uncertain": result["uncertain"],
+                     "patients_sample": sample,
+                     "sample_groups": {mode: layout.groups(arrays, mode).tolist()
+                                       for mode in layout.MODES if mode != "doctors"}})
+    return response({"trials": rows})
 
 
 def mode_of(request):
@@ -280,4 +329,5 @@ def routes():
         Route("/api/v1/stars/cluster.bin", cluster), Route("/api/v1/doctors/overview.bin", doctors),
         Route("/api/v1/patients/{id}", patient_card), Route("/api/v1/patients/{id}/orbit", patient_orbit),
         Route("/api/v1/patients/{id}/memory", patient_memory), Route("/api/v1/portrait", portrait), Route("/api/v1/attention", attention),
+        Route("/api/v1/frontier/recent", frontier_recent), Route("/api/v1/trials/catalogue", trial_catalogue),
     ]

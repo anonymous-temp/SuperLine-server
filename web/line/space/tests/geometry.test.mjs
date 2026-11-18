@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from '../../../vendor/three/three.module.min.js';
-import { CameraFlight, ScreenPicker } from '../interaction.js';
+import { CameraFlight, pickTrial, ScreenPicker } from '../interaction.js';
 import { MapScene } from '../map.js';
 import { SpaceMotion } from '../motion.js';
 import { ForecastMotion } from '../forecast.js';
@@ -31,6 +31,57 @@ function cameraAt(distance) {
   camera.updateMatrixWorld();
   return camera;
 }
+
+test('unassessed 3D cloud keeps its points and drops the bright halo', () => {
+  const scene = new THREE.Scene();
+  const patientRows = layout.clusters.map(({ centre }, key) => rows(centre, [key + 1], [0]));
+  const map = new MapScene(scene, layout, patientRows, [rows([], [], [])], 'hardware', unit);
+  assert.equal(map.clouds[5].points.object.geometry.attributes.position.count, 1);
+  assert.ok(map.clouds[5].points.opacity < map.clouds[0].points.opacity / 3);
+  assert.equal(map.clouds[5].points.object.material.blending, THREE.NormalBlending);
+  assert.ok(map.clouds[0].halo);
+  assert.equal(map.clouds[5].halo, undefined);
+  const motion = new SpaceMotion();
+  motion.batch({ seq: 2, flows: [[5, 4, 10]] }, 50);
+  map.updateFlows(motion, 100);
+  assert.equal(map.flowStars.geometry.drawRange.count, 0);
+  assert.ok(map.flows.get('5:4').layer.opacity < 0.2);
+  map.dispose();
+});
+
+test('trial hover resolves only the nearest star and selected trial connects to screened patients', () => {
+  const camera = cameraAt(60);
+  const stars = [{ trial_id: 'SLT-0007', title: '术后尿控研究', pos: [0, 0, 0] },
+    { trial_id: 'SLT-0008', title: '随访研究', pos: [1, 0, 0] }];
+  assert.equal(pickTrial(stars, camera, 600, 300, 300, 150)?.title, '术后尿控研究');
+  assert.equal(pickTrial(stars, camera, 600, 300, 100, 150), null);
+  const patientRows = layout.clusters.map(({ centre }, key) => rows(centre, [43 + key], [0]));
+  const map = new MapScene(new THREE.Scene(), layout, patientRows, [rows([], [], [])], 'software', unit);
+  map.highlightTrial({ trial_id: 'SLT-0007', patients_sample: ['P000044'] });
+  assert.equal(map.trialHighlight.children.length, 2);
+  assert.deepEqual([...map.trialHighlight.children[0].geometry.attributes.position.array.slice(-3)], [10, 0, 0]);
+  map.highlightTrial(null);
+  assert.equal(map.trialHighlight.children.length, 0);
+  map.dispose();
+});
+
+test('orbit segment details describe historical memory and candidate trials and distinguish outages', () => {
+  const orbit = new OrbitScene(new THREE.Scene(), [0, 0, 0], { patient: patient.id }, {
+    memory: [{ line_id: 'mem:history', category: 'habit', created_at: '2026-11-18T10:00:00+08:00' }],
+    trials: [{ trial_id: 'SLT-0007', label: '术后尿控研究', fit: 'uncertain' }],
+  }, unit, 'software');
+  const motion = new SpaceMotion();
+  orbit.nodes(motion, 100);
+  const detail = (label) => orbit.sectionLabels.find((section) => section.label === label).detail;
+  assert.deepEqual(detail('记忆'), ['我的习惯 · 2026-11-18']);
+  assert.deepEqual(detail('临床试验'), ['术后尿控研究 · 初筛待核对']);
+  assert.equal(orbit.nodeStars.length, 2);
+  orbit.orbit = { memory: [], trials: [], unavailable_fields: ['memory'] };
+  orbit.nodes(motion, 200);
+  assert.deepEqual(detail('记忆 · 暂时取不到'), []);
+  assert.deepEqual(detail('临床试验'), ['暂无记录']);
+  orbit.dispose();
+});
 
 test('map scene swaps the representative cluster for true rows and animates capped flow geometry', () => {
   const scene = new THREE.Scene();

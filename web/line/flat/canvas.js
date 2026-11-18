@@ -4,8 +4,9 @@
  * pixel. The animation loop composites that bitmap and bounded live effects.
  */
 import { eventPatient } from '../data/store.js';
+import { isUnassessed, UNASSESSED_LABEL } from '../data/population.js';
 
-export const LEVEL_COLOURS = ['#55dfb0', '#7bdff2', '#70a7ff', '#b28dff', '#ff9d83', '#74808e'];
+export const LEVEL_COLOURS = ['#55dfb0', '#7bdff2', '#70a7ff', '#b28dff', '#ff9d83', '#34383e'];
 export const GROUP_COLOURS = ['#55dfb0', '#7bdff2', '#70a7ff', '#b28dff', '#74808e'];
 const DOCTOR_COLOURS = ['#6cc9d8', '#72a7bd', '#88b5a6', '#7e9fc7', '#a0a6c8', '#69b5a5', '#8da6b9', '#779aab'];
 const FONT = 'system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
@@ -66,7 +67,7 @@ export class FlatCanvas {
 
     if (this.ctx) {
       this.base = this.canvas.ownerDocument.createElement('canvas');
-      this.baseCtx = this.base.getContext('2d', { alpha: false });
+      this.baseCtx = this.base.getContext('2d', { alpha: false, willReadFrequently: true });
       this.clickHandler = (event) => this.handleClick(event);
       this.canvas.addEventListener('click', this.clickHandler);
       this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -200,8 +201,7 @@ export class FlatCanvas {
     }
   }
 
-  drawStaticGeometry() {
-    const context = this.baseCtx;
+  drawFrontierBand(context, opacity) {
     const band = this.layout.frontier_band;
     if (band) {
       const [cx, cy] = band.centre || [0, -45];
@@ -211,7 +211,7 @@ export class FlatCanvas {
       const y2 = this.screenY(band.to?.[1] ?? cy);
       const gradient = context.createLinearGradient(x1, y1, x2, y2);
       gradient.addColorStop(0, 'rgba(90, 155, 202, 0)');
-      gradient.addColorStop(0.5, 'rgba(119, 206, 232, 0.35)');
+      gradient.addColorStop(0.5, `rgba(119, 206, 232, ${opacity})`);
       gradient.addColorStop(1, 'rgba(90, 155, 202, 0)');
       context.strokeStyle = gradient;
       context.lineWidth = Math.max(2, this.height * 0.009);
@@ -220,6 +220,11 @@ export class FlatCanvas {
       context.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 + this.height * 0.06, x2, y2);
       context.stroke();
     }
+  }
+
+  drawStaticGeometry() {
+    const context = this.baseCtx;
+    this.drawFrontierBand(context, 0.35);
     context.fillStyle = '#f5e7a8';
     context.shadowColor = '#f5e7a8';
     context.shadowBlur = 8 * this.pixelRatio;
@@ -232,7 +237,14 @@ export class FlatCanvas {
     context.font = `${11 * this.pixelRatio}px ${FONT}`;
     context.textAlign = 'center';
     context.fillStyle = '#a9bdca';
-    for (const { centre, label, radius } of [...(this.layout.clusters || []), ...(this.layout.doctor_clusters || [])]) {
+    for (const { centre, label, radius, key } of this.layout.clusters || []) {
+      const muted = isUnassessed(this.mode, key);
+      const x = this.screenX(centre[0]);
+      context.fillText(muted ? UNASSESSED_LABEL : label,
+        muted ? Math.min(x, this.width - 68 * this.pixelRatio) : x,
+        this.screenY(centre[1] - radius) + 13 * this.pixelRatio);
+    }
+    for (const { centre, label, radius } of this.layout.doctor_clusters || []) {
       context.fillText(label, this.screenX(centre[0]), this.screenY(centre[1] - radius) + 13 * this.pixelRatio);
     }
   }
@@ -326,6 +338,35 @@ export class FlatCanvas {
     this.selected = patient;
   }
 
+  highlightTrial(trial) {
+    this.selectedTrial = trial;
+  }
+
+  drawTrial() {
+    const star = this.layout.trial_stars?.find(({ trial_id }) => trial_id === this.selectedTrial?.trial_id);
+    if (!star) return;
+    const context = this.ctx;
+    const x = this.screenX(star.pos[0]);
+    const y = this.screenY(star.pos[1]);
+    context.strokeStyle = '#ffe1a0';
+    context.lineWidth = this.pixelRatio;
+    context.globalAlpha = 0.58;
+    context.beginPath();
+    for (const id of this.selectedTrial.patients_sample) {
+      const index = this.patientIndex[Number(id.slice(1))] ?? EMPTY;
+      if (index === EMPTY) continue;
+      const tx = this.screenX(this.patients.positions[index * 3]);
+      const ty = this.screenY(this.patients.positions[index * 3 + 1]);
+      context.moveTo(x, y);
+      context.quadraticCurveTo((x + tx) / 2, (y + ty) / 2 - 20 * this.pixelRatio, tx, ty);
+    }
+    context.stroke();
+    context.globalAlpha = 1;
+    context.beginPath();
+    context.arc(x, y, 7 * this.pixelRatio, 0, Math.PI * 2);
+    context.stroke();
+  }
+
   start() {
     if (this.running || !this.ctx) return;
     this.running = true;
@@ -346,6 +387,8 @@ export class FlatCanvas {
     this.onFrame(time);
     this.ctx.drawImage(this.base, 0, 0);
     if (this.mode === 'level') this.drawBeams(time);
+    if (this.frontierHighlighted) this.drawFrontierBand(this.ctx, 0.8);
+    if (this.selectedTrial) this.drawTrial();
     this.drawRings(time);
     this.drawBeacons(time);
     const zhouIndex = this.patientIndex[43] ?? EMPTY;
@@ -367,14 +410,16 @@ export class FlatCanvas {
       const dy = this.screenY(target.centre[1]) - y;
       const activity = amount / Math.max(1, this.levels[from] ?? amount);
       const strength = Math.min(1, Math.log2(amount + 1) / 12 + Math.sqrt(activity));
+      const muted = isUnassessed(this.mode, from) || isUnassessed(this.mode, to);
       context.lineCap = 'round';
       context.lineWidth = (0.75 + 5 * strength) * this.pixelRatio;
-      context.strokeStyle = '#71b8db';
-      context.globalAlpha = (0.16 + strength * 0.38) * (1 - age);
+      context.strokeStyle = muted ? '#85919c' : '#71b8db';
+      context.globalAlpha = (0.16 + strength * 0.38) * (1 - age) * (muted ? 0.35 : 1);
       context.beginPath();
       context.moveTo(x, y);
       context.lineTo(x + dx, y + dy);
       context.stroke();
+      if (muted) continue;
       const particles = 1 + Math.round(strength * 5);
       context.fillStyle = '#b4f0ff';
       context.beginPath();

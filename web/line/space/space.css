@@ -27,6 +27,7 @@
   text-shadow: 0 1px 4px #030912;
 }
 button.line-space-label { cursor: pointer; pointer-events: auto; }
+.line-space-trial-label { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; pointer-events: none; color: #ffe1a0; }
 button.line-space-label:hover, button.line-space-label:focus-visible, button.line-space-label[aria-expanded="true"] {
   z-index: 2;
   background: #162b42;

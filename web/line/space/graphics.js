@@ -105,6 +105,7 @@ export function starLayer(root, positions, ids, colour, style, unit) {
     feather: { value: style.feather ?? 1.85 },
     depthFade: { value: style.depthFade ?? 0 },
   });
+  if (style.blending !== undefined) shader.blending = style.blending;
   return layer(root, new THREE.Points(geometry, shader), style.opacity);
 }
 
