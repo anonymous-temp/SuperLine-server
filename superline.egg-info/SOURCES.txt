@@ -1,6 +1,0 @@
-pyproject.toml
-superline.egg-info/PKG-INFO
-superline.egg-info/SOURCES.txt
-superline.egg-info/dependency_links.txt
-superline.egg-info/requires.txt
-superline.egg-info/top_level.txt
