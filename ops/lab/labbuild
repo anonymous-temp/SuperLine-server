@@ -1,0 +1,9 @@
+#!/bin/bash
+# Worker-side client: labbuild <lane> [compile|assemble|test|apptest|alltest] [props]  — run from the app worktree root.
+# props (optional, fake values only): superlineBaseUrl=http://10.0.2.2:8791,superlineDeviceToken=fake-token
+# Sends the source tree (no build outputs, no .git) to the lab compile service through the local tunnel port 18800.
+set -e
+LANE=${1:?lane}; TASK=${2:-compile}; PROPS=${3:-}
+tar --exclude=./app/src/main/assets/runtime/rootfs.tar.xz --exclude=./docs --exclude=./eval --exclude=./examples --exclude=./openspec --exclude=./tools --exclude=./licenses --exclude=./.git --exclude='*/build' --exclude=./build --exclude=./.gradle --exclude=./.lane --exclude=./.idea -czf - . \
+ | curl -sS --max-time 5400 -X POST --data-binary @- -H "Content-Type: application/gzip" "http://127.0.0.1:18800/build?lane=$LANE&task=$TASK&props=$PROPS" \
+ | python3 -c "import json,sys; d=json.load(sys.stdin); print('OK' if d['ok'] else 'FAILED', 'rc=%s'%d['rc'], 'build_s=%s'%d['build_s'], 'queued_s=%s'%d['queued_s']); print('\n'.join(d['errors'])); print('--- failed tests ---' if d.get('failed_tests') else ''); print('\n'.join(d.get('failed_tests') or [])); print('--- log tail ---'); print(d['log_tail'][-3000:])"
