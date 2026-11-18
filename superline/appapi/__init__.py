@@ -41,6 +41,8 @@ def dispatch_due(old=None, new=None):
         reports.settle(conn, effects, now)
         store.activate_due(conn, now)
         ledger.reserve_events(conn, effects)
+        if new is not None:
+            clock.save(conn)
     ledger.publish_pending()
     activity.refresh(ids.ZHOU)
 
@@ -63,7 +65,10 @@ def init():
     dispatch_due()
 
 
-def shutdown():
+async def shutdown():
+    from .admin import drain_clock_replay
+
+    await drain_clock_replay()
     clock.off_advance("appapi.due")
 
 

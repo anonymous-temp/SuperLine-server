@@ -7,7 +7,9 @@ Also the in-process functions other packages call:
 """
 from __future__ import annotations
 
-import time
+import asyncio
+from collections import OrderedDict
+from time import monotonic
 
 from .. import bus, clock
 from ..integrations import base
@@ -19,6 +21,7 @@ from .registry import ToolContext, ToolError
 
 UNAVAILABLE_MSG = "现在取不到他的记忆，请稍后再试。"
 XIAOYIN = {"type": "xiaoyin", "id": "xiaoyin"}
+PLATFORM_TIMEOUT = 4.0
 
 
 def _adapter():
@@ -36,7 +39,14 @@ def _preview(text: str, n: int = 24) -> str:
 def _publish(kind: str, patient: str, data: dict, text: str) -> None:
     bus.publish({"kind": kind, "source": "app", "actor": dict(XIAOYIN), "target": {"type": "patient", "id": patient},
                  "data": data, "text": text})
-    _invalidate(patient)
+
+
+async def _platform(operation):
+    try:
+        async with asyncio.timeout(PLATFORM_TIMEOUT):
+            return await operation
+    except TimeoutError:
+        raise Unavailable("memory request timed out") from None
 
 
 def _unavailable() -> ToolError:
@@ -67,14 +77,14 @@ def _out_line(ln: dict) -> dict:
 
 async def mem_open(ctx: ToolContext, args: dict) -> dict:
     try:
-        data = await _adapter().open_context(ctx.patient)
+        data, as_of = await open_context(ctx.patient)
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as e:
         raise _rejected(e) from None
     out = {"address_as": data.get("address_as"), "about": data.get("about", []), "habits": data.get("habits", []),
            "doing": data.get("doing", []), "text": data.get("text", "")}
-    res = {"data": out, "as_of": clock.iso()}
+    res = {"data": out, "as_of": as_of}
     if not (out["about"] or out["habits"] or out["doing"]):
         res["say"] = "还没有记下关于他的事，可以在聊天里慢慢了解。"
     return res
@@ -106,7 +116,7 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
         raise ToolError("invalid_argument", "要找什么，请给出 query。")
     limit = int(args.get("limit") or 8)
     try:
-        items = await _adapter().recall(ctx.patient, query, max(1, min(limit, 20)))
+        items = await _platform(_adapter().recall(ctx.patient, query, max(1, min(limit, 20))))
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as e:
@@ -130,7 +140,7 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
 
 async def mem_list(ctx: ToolContext, args: dict) -> dict:
     try:
-        data = await _adapter().list(ctx.patient)
+        data = await _platform(_adapter().list(ctx.patient))
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as e:
@@ -151,18 +161,78 @@ HANDLERS = {"mem_open": mem_open, "mem_remember": mem_remember, "mem_recall": me
 
 _CACHE: dict[str, tuple[float, dict]] = {}
 CACHE_TTL_S = 15.0
+CONTEXT_TTL_S = 120.0
+CONTEXT_MAX_AGE_S = 300.0
+CONTEXT_CACHE_LIMIT = 1024
+_contexts: OrderedDict[str, tuple[base.MemoryAdapter, float, dict, str]] = OrderedDict()
+_refreshes: dict[str, tuple[base.MemoryAdapter, asyncio.Task]] = {}
+_context_tasks: set[asyncio.Task] = set()
 
 
 def _invalidate(patient: str) -> None:
     _CACHE.pop(patient, None)
+    _contexts.pop(patient, None)
+    _refreshes.pop(patient, None)
+
+
+async def _refresh_context(adapter, patient):
+    data = await _platform(adapter.open_context(patient))
+    stamp = clock.iso()
+    pending = _refreshes.get(patient)
+    if pending and pending[1] is asyncio.current_task():
+        _contexts[patient] = (adapter, monotonic(), data, stamp)
+        _contexts.move_to_end(patient)
+        if len(_contexts) > CONTEXT_CACHE_LIMIT:
+            _contexts.popitem(last=False)
+    return data, stamp
+
+
+def _finish_refresh(patient, task):
+    if _refreshes.get(patient, (None, None))[1] is task:
+        _refreshes.pop(patient, None)
+    _context_tasks.discard(task)
+    if not task.cancelled():
+        task.exception()
+
+
+async def open_context(patient):
+    """Return the patient's opening context and its simulated fetch time."""
+    adapter = _adapter()
+    hit = _contexts.get(patient)
+    if hit and hit[0] is adapter:
+        age = monotonic() - hit[1]
+        _contexts.move_to_end(patient)
+        if age < CONTEXT_TTL_S:
+            return hit[2], hit[3]
+    else:
+        hit = None
+    pending = _refreshes.get(patient)
+    if pending and pending[0] is adapter:
+        task = pending[1]
+    else:
+        task = asyncio.create_task(_refresh_context(adapter, patient))
+        _refreshes[patient] = (adapter, task)
+        _context_tasks.add(task)
+        task.add_done_callback(lambda done: _finish_refresh(patient, done))
+    if hit and age < CONTEXT_MAX_AGE_S:
+        return hit[2], hit[3]
+    return await asyncio.shield(task)
+
+
+async def close_context_cache():
+    tasks = list(_context_tasks)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    _contexts.clear()
 
 
 async def _list_cached(patient: str) -> dict:
     hit = _CACHE.get(patient)
-    if hit and time.monotonic() - hit[0] < CACHE_TTL_S:
+    if hit and monotonic() - hit[0] < CACHE_TTL_S:
         return hit[1]
-    data = await _adapter().list(patient)
-    _CACHE[patient] = (time.monotonic(), data)
+    data = await _platform(_adapter().list(patient))
+    _CACHE[patient] = (monotonic(), data)
     return data
 
 
@@ -174,10 +244,10 @@ async def submit_turn_for(patient: str, turn: list[dict]) -> dict:
     if not messages:
         return {"accepted": False, "reason": "no_patient_words", "kept": 0, "dropped": max(dropped, 0)}
     try:
-        r = await _adapter().submit_turn(patient, messages)
+        r = await _platform(_adapter().submit_turn(patient, messages))
     except MemoryRejected as exc:
         raise _rejected(exc) from None
-    _invalidate(patient)
+    _CACHE.pop(patient, None)
     return {**r, "kept": len(messages), "dropped": max(dropped, 0)}
 
 
@@ -221,11 +291,13 @@ async def remember_line(patient: str, text: str, category: str | None, source_te
                         *, request_id: str | None = None) -> dict:
     check_remember_text(text, source_text)
     try:
-        r = await _adapter().remember(patient, text, category, source_text, request_id=request_id)
+        r = await _platform(_adapter().remember(patient, text, category, source_text, request_id=request_id))
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:
         raise _rejected(exc) from None
+    finally:
+        _invalidate(patient)
     _publish("xiaoyin.memory_add", patient,
              {"line_id": r["line_id"], "category": r["category"], "text_preview": _preview(text)},
              f"小茵记住了{_who(patient)}的一件事")
@@ -235,25 +307,25 @@ async def remember_line(patient: str, text: str, category: str | None, source_te
 async def forget_line(patient: str, line_id: str | None, text: str | None = None) -> dict:
     """Forget a line and publish its event."""
     try:
-        r = await _adapter().forget(patient, line_id, text)
+        r = await _platform(_adapter().forget(patient, line_id, text))
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:
         raise _rejected(exc) from None
+    finally:
+        _invalidate(patient)
     if not r.get("already"):
         _publish("xiaoyin.memory_forget", patient, {"line_id": r.get("line_id")}, f"小茵忘掉了{_who(patient)}的一条记忆")
-    else:
-        _invalidate(patient)
     return r
 
 
 async def restore_line(patient: str, line_id: str) -> dict:
     """Page action: restore a forgotten line."""
     try:
-        r = await _adapter().restore(patient, line_id)
+        return await _platform(_adapter().restore(patient, line_id))
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:
         raise _rejected(exc) from None
-    _invalidate(patient)
-    return r
+    finally:
+        _invalidate(patient)

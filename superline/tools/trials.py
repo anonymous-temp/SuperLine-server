@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from .. import bus, clock, ids
@@ -22,6 +23,7 @@ VERDICT_ZH = {"eligible": "看起来符合", "ineligible": "看起来不符合",
 VERDICT_SHORT = {"eligible": "符合", "ineligible": "不符合", "uncertain": "不确定"}
 CRIT_ZH = {"met": "符合", "not_met": "不符合", "uncertain": "不确定"}
 MAX_BODY = 3000          # characters of JSON a result may carry (the transport truncates at 3,500)
+START_TIMEOUT = 3.0
 
 
 def adapter():
@@ -163,9 +165,10 @@ async def trial_match_start(ctx, args: dict) -> dict:
                         "as_of": clock.iso()}
     summary = cat.patient_summary(ctx.patient)
     try:
-        r = await ad.start(summary, trial, patient=ctx.patient)
-    except Unavailable as e:
-        log.warning("could not start trial matching: %s", e)
+        async with asyncio.timeout(START_TIMEOUT):
+            r = await ad.start(summary, trial, patient=ctx.patient)
+    except (TimeoutError, Unavailable) as e:
+        log.warning("could not start trial matching: %s", type(e).__name__)
         raise ToolError("unavailable", matching.failure_message("unavailable"), retry=True) from None
     pos = r.get("queue_position", 0)
     data = {"job_id": r["job_id"], "trial_id": trial_id, "title": trial["title_zh"], "status": r["status"],

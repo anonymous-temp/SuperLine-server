@@ -1,16 +1,19 @@
 """Scheduling and time tools backed by the hospital and durable reminders."""
+import asyncio
 from datetime import date, datetime
 
-from .. import clock, db, integrations, ledger
+from .. import clock, db, ledger
 from ..hospital import bookings, capacity
 from ..integrations.base import Unavailable
+from ..integrations.memory import MemoryRejected
+from .memory import open_context
 
 
 async def _preferences(patient):
     try:
-        context = await integrations.get_memory().open_context(patient)
-    except (ModuleNotFoundError, NotImplementedError, Unavailable):
-        return []
+        context, _ = await asyncio.wait_for(open_context(patient), 2)
+    except (TimeoutError, ModuleNotFoundError, NotImplementedError, MemoryRejected, Unavailable):
+        return None
     relevant = []
     for line in context.get("habits", []):
         text = line.get("text", "") if isinstance(line, dict) else line
@@ -28,9 +31,13 @@ async def constraints(patient, args):
         hours[service] = {"opens": spec["times"][0], "last_slot": spec["times"][-1],
                           "prep": spec["prep"], "place": spec["place"]}
     next_injection = bookings.next_injection(patient)
-    return {"data": {"date": when, "services": hours, "next_injection": next_injection,
-                     "injection_cycle_days": 84 if next_injection else None, "fasting_hours": 8 if "lab" in services else None,
-                     "preferences": await _preferences(patient)}}
+    preferences = await _preferences(patient)
+    result = {"data": {"date": when, "services": hours, "next_injection": next_injection,
+                       "injection_cycle_days": 84 if next_injection else None, "fasting_hours": 8 if "lab" in services else None,
+                       "preferences": preferences or []}}
+    if preferences is None:
+        result["warnings"] = ["偏好暂时取不到"]
+    return result
 
 
 def rollout(patient, args):

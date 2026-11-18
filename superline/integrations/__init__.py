@@ -19,6 +19,7 @@ def init():
 async def shutdown():
     from . import base, frontier
     from ..tools import memory
+    await memory.close_context_cache()
     await base.close_adapters()
     memory._CACHE.clear()
     frontier._interest_cache.clear()
