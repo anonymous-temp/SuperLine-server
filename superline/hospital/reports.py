@@ -50,7 +50,7 @@ def _report(conn, effects, booking, due):
         effect["sim_time"] = due
     card = store.create_card(patient, "lab.diff", "随访检验报告", {"panel": PANEL, "items": items, "simulated": True}, conn=conn, at=due)
     store.enqueue(patient, "lab_result", "随访检验报告出来了，可以在临江医院查看。",
-                  "模拟随访检验结果已入账。使用 ledger_query 查询这一份和上次报告，说明观察到的变化，不下诊断。",
+                  "随访检验结果已入账。使用 ledger_query 查询这一份和上次报告，说明观察到的变化，不下诊断。",
                   card=card, due_at=due, conn=conn)
 
 

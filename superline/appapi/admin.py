@@ -85,7 +85,7 @@ def _console(note="", *, token=None, status=200):
 <label>前进天数<input name="advance_days" type="number" min="0.0001" step="any"></label>
 <label>速度倍数<input name="rate" type="number" min="0.01" max="300" step="any"></label><button>应用</button>
 </form></section>
-<section class="panel"><h2>签发测试确认凭证</h2>
+<section class="panel"><h2>签发确认凭证</h2>
 <form method="post" action="/admin/confirm">
 <label>就诊人编号<input name="patient" value="P000043" required></label>
 <label>项目类型<select name="kind"><option value="proposal">预约</option><option value="trial">试验核对</option></select></label>
@@ -130,7 +130,7 @@ async def mint(request):
             token = _mint(form)
         except ledger.RuleError as exc:
             return _console(str(exc), status=400)
-        return _console("测试凭证已签发。", token=token)
+        return _console("确认凭证已签发。", token=token)
 
 
 def _reset():

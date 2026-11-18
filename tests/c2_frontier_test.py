@@ -342,3 +342,43 @@ def test_platform_detail_returns_abstract():
             return httpx.Response(200, json={"data": {}})
         return httpx.Response(200, json={"data": {"item": {"abstractZh": "摘要内容", "lead": "L"}}})
     assert run(_platform(handler).detail("fr:abc123abc123"))["abstract"] == "摘要内容"
+
+
+def test_check_prompt_is_about_this_patient_and_similar_drug_items_say_so():
+    items = {i["item_id"]: i for i in seed_items()}
+    prof = frontier.profile_for(P)
+    apa = {"item_id": "fr:apa", "title": "阿帕他胺用于高危非转移性前列腺癌的随访结果", "summary": "阿帕他胺组无转移生存更长。",
+           "source": "某杂志", "url": "https://example.org/apa", "published_at": "2026-11-17T00:00:00+08:00", "topics": ["前列腺癌"]}
+    frontier.upsert_items([apa])
+    assert frontier.similar_drug(apa, prof)                  # same class, not his drug
+    assert not frontier.similar_drug(items["fr:a01"], prof)  # names his own drug
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        system, user = body["messages"][0]["content"], body["messages"][-1]["content"]
+        seen.append((system, user))
+        if "JSON" in system:
+            out = json.dumps({"yes": True, "similar": False, "why": "同类药"}, ensure_ascii=False)
+        elif "类似的药，不是你在用的药" in system:
+            out = "研究的是一种类似的药。这说的是类似的药，不是你在用的药。证据还需要更多研究确认。"
+        else:
+            out = GOOD
+        return httpx.Response(200, json={"choices": [{"message": {"content": out}}]})
+    frontier.set_llm_transport(httpx.MockTransport(handler))
+    verdict = run(frontier.llm_check(apa, prof, []))
+    check_system, check_user = seen[0]
+    for word in ("这位患者本人", "正在用的具体药物", "术后辅助治疗期", "控尿恢复", "拿不准就回答 false"):
+        assert word in check_system
+    assert "瑞维鲁胺" in check_user and "曲普瑞林" in check_user
+    assert verdict["yes"] and verdict["similar"]             # flagged by the drug lists even if the model did not
+    n = len(seen)
+    assert run(frontier.llm_check(apa, prof, []))["similar"] and len(seen) == n   # cached
+    rw = run(frontier.rewrite(apa, verdict["similar"]))
+    assert any("类似的药，不是你在用的药" in s for s in rw["sentences"])
+    assert run(frontier.rewrite(apa, True)) == rw and len(seen) == n + 1          # cached per variant
+    plain = run(frontier.rewrite(apa))
+    assert plain["sentences"] == [s for s in GOOD.replace("。", "。|").split("|") if s]
+    # a rewrite that forgets to say so is rejected
+    sents, why = frontier.validate_rewrite(GOOD, similar=True)
+    assert sents is None and "similar" in why
