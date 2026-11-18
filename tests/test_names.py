@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BANNED = re.compile(r"(?<!青)岛|小满|演示|island|Island|ISLAND|mingri|Mingri")
 SKIP_DIRS = {".git", ".venv", "node_modules", "var", "__pycache__", ".pytest_cache", ".lane"}
-SKIP_PREFIX = ("web/vendor/",)
+SKIP_PREFIX = ("web/vendor/", "ops/")  # ops/ holds lab scripts that must name the real legacy container and paths
 
 
 def files():
