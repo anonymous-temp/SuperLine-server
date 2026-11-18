@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f7f5">
+  <title>我的记忆 · Super-Line</title>
+  <link rel="stylesheet" href="/static/m/pages.css">
+</head>
+<body>
+  <header class="page-head">
+    <p class="eyebrow">Super-Line · 小茵</p>
+    <h1>我的记忆</h1>
+    <p>这里是小茵记住的事。你可以看来源、修改，也可以让它忘掉。</p>
+  </header>
+  <main>
+    <p id="status" class="status" role="status" aria-live="polite">正在读取记忆…</p>
+    <div id="memory-groups"></div>
+    <section class="card forgotten-card" aria-labelledby="forgotten-title">
+      <h2 id="forgotten-title">已忘掉的</h2>
+      <p>忘掉的内容还留在这里，改变主意可以恢复。</p>
+      <div id="forgotten"></div>
+    </section>
+  </main>
+  <nav class="bottom-nav" aria-label="我的页面">
+    <a href="/m/trajectory">我的轨迹</a>
+    <a href="/m/memory" aria-current="page">我的记忆</a>
+    <a href="/m/foryou">给你看看</a>
+  </nav>
+  <script type="module" src="/static/m/memory.js"></script>
+</body>
+</html>

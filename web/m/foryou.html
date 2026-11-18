@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f7f5">
+  <title>给你看看 · Super-Line</title>
+  <link rel="stylesheet" href="/static/m/pages.css">
+</head>
+<body>
+  <header class="page-head">
+    <p class="eyebrow">Super-Line · 小茵</p>
+    <h1>给你看看</h1>
+    <p>小茵挑来的新消息和可能适合的研究。有兴趣就看看，不用急着做决定。</p>
+  </header>
+  <main>
+    <p id="status" class="status" role="status" aria-live="polite">正在读取内容…</p>
+    <section aria-labelledby="news-title">
+      <h2 id="news-title" class="outside-title">小茵推来的前沿进展</h2>
+      <p class="outside-note">每条都有出处。这不是治疗建议。不想再看可以点“以后少推这类”。</p>
+      <div id="news"></div>
+    </section>
+    <section aria-labelledby="trials-title">
+      <h2 id="trials-title" class="outside-title">可能适合的试验</h2>
+      <p class="outside-note">这里只是初步筛选，最终能否参加由研究医生判断。</p>
+      <div id="trials"></div>
+    </section>
+  </main>
+  <nav class="bottom-nav" aria-label="我的页面">
+    <a href="/m/trajectory">我的轨迹</a>
+    <a href="/m/memory">我的记忆</a>
+    <a href="/m/foryou" aria-current="page">给你看看</a>
+  </nav>
+  <script type="module" src="/static/m/foryou.js"></script>
+</body>
+</html>

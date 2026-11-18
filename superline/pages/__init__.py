@@ -1,6 +1,363 @@
-"""Patient pages /m/* and /m/api/* (S4 owns). P0 stub."""
-STUB = True
+"""Authenticated patient pages and their small in-process data API."""
+from __future__ import annotations
+
+import json
+import logging
+
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from starlette.routing import Route
+
+from .. import auth, clock, ledger, wm
+from ..config import ROOT
+from ..integrations import frontier, get_memory
+from ..tools import trials
+
+log = logging.getLogger("superline.pages")
+ASSETS = ROOT / "web" / "m"
+CATEGORIES = {"about", "habit", "doing"}
+SERVICE_LABELS = {"inject": "打针", "clinic": "复诊", "lab": "抽血"}
+
+
+def times():
+    return {"server_time": clock.iso(), "today": clock.today().isoformat()}
+
+
+def patient_or_error(request, *, page=False):
+    patient = auth.page_patient(request)
+    if patient:
+        return patient, None
+    error = {"code": "unauthorized", "message": "链接已失效，请从 Super-Line 重新打开。", "retry": False}
+    if page:
+        return None, HTMLResponse(
+            "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>链接已失效</title><body style='font:20px/1.7 sans-serif;padding:32px'>链接已失效，请从 Super-Line 重新打开。</body></html>",
+            status_code=401,
+        )
+    return None, JSONResponse({"ok": False, "error": error, **times()}, status_code=401)
+
+
+def finish(request, response):
+    if request.query_params.get("t") is not None and auth.page_patient(request):
+        response.set_cookie(
+            "sl_page", request.query_params["t"], max_age=auth.PAGE_TTL_S, path="/m",
+            httponly=True, secure=request.url.scheme == "https", samesite="lax",
+        )
+    return response
+
+
+def data_response(request, data, status_code=200):
+    return finish(request, JSONResponse({**data, **times()}, status_code=status_code))
+
+
+def error_response(request, code, message, status_code=400, retry=False):
+    return data_response(request, {"ok": False, "error": {"code": code, "message": message, "retry": retry}}, status_code)
+
+
+def page(name):
+    async def serve(request):
+        patient, error = patient_or_error(request, page=True)
+        if error:
+            return error
+        return finish(request, FileResponse(ASSETS / f"{name}.html", media_type="text/html", headers={"Cache-Control": "no-store"}))
+
+    return serve
+
+
+def unavailable(message="现在取不到，请稍后再试。"):
+    return {"code": "unavailable", "message": message, "retry": True}
+
+
+async def trajectory_data(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    problems = {}
+    try:
+        history = ledger.facts(patient, point="x_pads")
+        history.sort(key=lambda row: (row["observed_at"], row["id"]))
+    except Exception:
+        log.exception("patient trajectory facts unavailable")
+        history, problems["history"] = [], unavailable("现在取不到历史垫片记录。")
+    try:
+        timeline = ledger.timeline(patient)
+        tasks = task_list(timeline)
+    except Exception:
+        log.exception("patient trajectory tasks unavailable")
+        tasks, problems["tasks"] = [], unavailable("现在取不到要办的事项。")
+    try:
+        peers = wm.peers({"patient": patient})
+        position = peers.get("position") or {}
+        percentile = position.get("percentile")
+        text = ("估计：和情况相近的人比，你的每天垫片数低于约 "
+                f"{percentile:g}% 的同伴。") if isinstance(percentile, (int, float)) else "现在取不到你在同伴里的位置。"
+        peers = {**peers, "estimate": True, "text": text}
+    except Exception:
+        log.exception("patient peers unavailable")
+        peers, problems["peers"] = None, unavailable("现在取不到同伴比较。")
+    return data_response(request, {"ok": not problems, "patient": patient, "history": history,
+                                   "peers": peers, "tasks": tasks, "errors": problems})
+
+
+def task_list(timeline):
+    tasks = []
+    seen_scales = set()
+    for item in timeline:
+        data = item.get("data") or {}
+        if item.get("kind") == "booking":
+            service = data.get("service")
+            if service not in SERVICE_LABELS:
+                continue
+            status = data.get("status")
+            tasks.append({
+                "id": f"booking:{data.get('id')}", "kind": service, "label": SERVICE_LABELS[service],
+                "date": data.get("date"), "time": data.get("time"), "detail": data.get("dept") or "临江医院",
+                "done": status in {"completed", "done", "finished"}, "status": status,
+            })
+        elif item.get("kind") == "fact":
+            when = (data.get("observed_at") or item.get("at") or "")[:10]
+            if data.get("source_kind") == "scale" and when not in seen_scales:
+                seen_scales.add(when)
+                tasks.append({"id": f"scale:{when}", "kind": "scale", "label": "问卷", "date": when,
+                              "time": None, "detail": "已完成", "done": True, "status": "done"})
+            elif data.get("point") == "x_injection":
+                tasks.append({"id": f"injection:{data.get('id')}", "kind": "inject", "label": "打针", "date": when,
+                              "time": None, "detail": "已完成", "done": True, "status": "done"})
+            elif data.get("source_kind") == "lab":
+                tasks.append({"id": f"lab:{data.get('id')}", "kind": "lab", "label": "抽血", "date": when,
+                              "time": None, "detail": "已完成", "done": True, "status": "done"})
+    tasks.sort(key=lambda item: (item["done"], item["date"] or ("9999-12-31" if not item["done"] else ""), item["time"] or ""),
+               reverse=False)
+    return tasks
+
+
+async def ledger_data(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    query = request.query_params
+    try:
+        rows = ledger.facts(patient, point=query.get("point"), since=query.get("since"), until=query.get("until"))
+    except Exception:
+        log.exception("patient ledger unavailable")
+        return data_response(request, {"ok": False, "patient": patient, "facts": [], "error": unavailable("现在取不到账本记录。")})
+    return data_response(request, {"ok": True, "patient": patient, "facts": rows})
+
+
+def forecast_arguments(request, patient):
+    try:
+        weeks = int(request.query_params.get("weeks", 16))
+        n = int(request.query_params.get("n", 1000))
+    except ValueError:
+        raise ValueError("推演参数必须是整数。") from None
+    if not 4 <= weeks <= 52 or not 1 <= n <= 2000:
+        raise ValueError("推演周数或路径数量超出范围。")
+    scenario_name = request.query_params.get("scenario", "current")
+    if scenario_name not in {"current", "training"}:
+        raise ValueError("找不到这种推演方式。")
+    scenario = {"pfmt_sets_per_day": 3} if scenario_name == "training" else None
+    return {"patient": patient, "weeks": weeks, "n": n, "scenario": scenario, "stream": True}
+
+
+async def forecast_data(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    try:
+        req = forecast_arguments(request, patient)
+    except ValueError as exc:
+        return error_response(request, "invalid_argument", str(exc))
+
+    async def lines():
+        stamp = times()
+        try:
+            async for line in wm.predict_stream(req):
+                payload = {**line, **stamp}
+                yield json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n"
+        except Exception:
+            log.exception("patient forecast unavailable")
+            yield json.dumps({"type": "end", "error": unavailable("现在取不到恢复推演。"), **times()},
+                             ensure_ascii=False, separators=(",", ":")) + "\n"
+
+    return finish(request, StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"}))
+
+
+def empty_memory():
+    return {"groups": {key: [] for key in ("about", "habit", "doing")}, "forgotten": []}
+
+
+async def memory_data(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    try:
+        result = await get_memory().list(patient)
+        return data_response(request, {"ok": True, "patient": patient, **result})
+    except Exception:
+        log.exception("patient memory unavailable")
+        return data_response(request, {"ok": False, "patient": patient, **empty_memory(),
+                                       "error": unavailable("现在取不到记忆内容。")})
+
+
+async def body_json(request):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise ValueError("请求内容必须是一个对象。")
+    return body
+
+
+def memory_error(request, exc):
+    from ..integrations.memory import MemoryRejected
+
+    if isinstance(exc, MemoryRejected):
+        return error_response(request, exc.code, exc.message, exc.status)
+    log.exception("patient memory write unavailable")
+    return error_response(request, "unavailable", "现在取不到记忆服务，请稍后再试。", 503, True)
+
+
+async def memory_forget(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    try:
+        body = await body_json(request)
+        line_id = body.get("line_id")
+        if not isinstance(line_id, str) or not line_id.startswith("mem:"):
+            raise ValueError("请选择要忘掉的那条记忆。")
+        result = await get_memory().forget(patient, line_id, None)
+    except ValueError as exc:
+        return error_response(request, "invalid_argument", str(exc))
+    except Exception as exc:
+        return memory_error(request, exc)
+    return data_response(request, {"ok": True, "action": "forget", "result": result})
+
+
+async def memory_restore(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    try:
+        body = await body_json(request)
+        line_id = body.get("line_id")
+        if not isinstance(line_id, str) or not line_id.startswith("mem:"):
+            raise ValueError("请选择要恢复的那条记忆。")
+        result = await get_memory().restore(patient, line_id)
+    except ValueError as exc:
+        return error_response(request, "invalid_argument", str(exc))
+    except Exception as exc:
+        return memory_error(request, exc)
+    return data_response(request, {"ok": True, "action": "restore", "result": result})
+
+
+def memory_fields(body, *, editing=False):
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text.strip()) > 200:
+        raise ValueError("记忆内容要填写 1 到 200 个字。")
+    category = body.get("category") or "about"
+    if category not in CATEGORIES:
+        raise ValueError("请选择记忆分组。")
+    source_text = body.get("source_text") or text.strip()
+    if not isinstance(source_text, str) or len(source_text) > 200:
+        raise ValueError("来源原话最多 200 个字。")
+    line_id = body.get("line_id")
+    if editing and (not isinstance(line_id, str) or not line_id.startswith("mem:")):
+        raise ValueError("请选择要修改的那条记忆。")
+    return line_id, text.strip(), category, source_text
+
+
+async def memory_remember(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    try:
+        _, text, category, source_text = memory_fields(await body_json(request))
+        result = await get_memory().remember(patient, text, category, source_text)
+    except ValueError as exc:
+        return error_response(request, "invalid_argument", str(exc))
+    except Exception as exc:
+        return memory_error(request, exc)
+    return data_response(request, {"ok": True, "action": "remember", "result": result})
+
+
+async def memory_edit(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    try:
+        line_id, text, category, source_text = memory_fields(await body_json(request), editing=True)
+    except ValueError as exc:
+        return error_response(request, "invalid_argument", str(exc))
+    adapter = get_memory()
+    try:
+        forgotten = await adapter.forget(patient, line_id, None)
+    except Exception as exc:
+        return memory_error(request, exc)
+    try:
+        remembered = await adapter.remember(patient, text, category, source_text)
+    except Exception as exc:
+        try:
+            await adapter.restore(patient, line_id)
+        except Exception:
+            log.exception("memory edit rollback failed")
+        return memory_error(request, exc)
+    return data_response(request, {"ok": True, "action": "edit", "result": {"forgotten": forgotten, "remembered": remembered}})
+
+
+async def foryou_data(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    problems = {}
+    try:
+        news = frontier.foryou_view(patient)
+    except Exception:
+        log.exception("patient frontier pushes unavailable")
+        news, problems["news"] = [], unavailable("现在取不到前沿进展。")
+    try:
+        trial_result = trials.trials_view(patient)
+        trial_items = trial_result.get("trials", [])
+        notice = trial_result.get("notice") or "最终能否参加由研究医生判断"
+    except Exception:
+        log.exception("patient trials unavailable")
+        trial_items, notice = [], "最终能否参加由研究医生判断"
+        problems["trials"] = unavailable("现在取不到可能适合的试验。")
+    return data_response(request, {"ok": not problems, "patient": patient, "news": news, "trials": trial_items,
+                                   "disclaimer": frontier.DISCLAIMER, "notice": notice, "errors": problems})
+
+
+async def foryou_feedback(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    try:
+        body = await body_json(request)
+        item_id = body.get("item_id")
+        if not isinstance(item_id, str) or not item_id.startswith("fr:"):
+            raise ValueError("请选择一条前沿进展。")
+        result = frontier.record_feedback(patient, "not_this_kind", item_id)
+    except ValueError as exc:
+        return error_response(request, "invalid_argument", str(exc))
+    except KeyError:
+        return error_response(request, "not_found", "没有找到这条推送。", 404)
+    except Exception:
+        log.exception("patient frontier feedback unavailable")
+        return error_response(request, "unavailable", "现在取不到推送设置，请稍后再试。", 503, True)
+    return data_response(request, {"ok": True, "action": "not_this_kind", "result": result,
+                                   "message": "记下了，以后少推这类。"})
 
 
 def routes():
-    return []
+    return [
+        Route("/m/trajectory", page("trajectory"), name="patient_trajectory"),
+        Route("/m/memory", page("memory"), name="patient_memory"),
+        Route("/m/foryou", page("foryou"), name="patient_foryou"),
+        Route("/m/api/trajectory", trajectory_data, name="patient_trajectory_data"),
+        Route("/m/api/forecast", forecast_data, name="patient_forecast_data"),
+        Route("/m/api/ledger", ledger_data, name="patient_ledger_data"),
+        Route("/m/api/memory", memory_data, name="patient_memory_data"),
+        Route("/m/api/memory/remember", memory_remember, methods=["POST"], name="patient_memory_remember"),
+        Route("/m/api/memory/edit", memory_edit, methods=["POST"], name="patient_memory_edit"),
+        Route("/m/api/memory/forget", memory_forget, methods=["POST"], name="patient_memory_forget"),
+        Route("/m/api/memory/restore", memory_restore, methods=["POST"], name="patient_memory_restore"),
+        Route("/m/api/foryou", foryou_data, name="patient_foryou_data"),
+        Route("/m/api/foryou/feedback", foryou_feedback, methods=["POST"], name="patient_foryou_feedback"),
+    ]
