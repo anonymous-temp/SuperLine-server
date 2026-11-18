@@ -1,0 +1,745 @@
+"""Per-criterion trial matching on the EviMed platform (C3, docs/contracts/07-integrations.md and
+platform-routes.md).
+
+The platform has no matching API: the work is a conversation. `PlatformAdapter` drives it over HTTP as
+the dedicated service account — login, one reusable project `superline-matching`, a runtime session in
+open-domain mode, wait for the patient-matching plugin to become effective, dispatch one human message
+(patient summary + trial id + instruction), follow the run (and the automatic continuation rounds), then
+read the `match_report` artifact and map its verdicts.
+
+A match takes 15-40 minutes, so it is a background job: `MatchService` keeps jobs in the `trial_runs`
+table (plus `trial_run_state` for the platform ids), runs ONE at a time in an asyncio task, queues the
+rest, and `resume()` picks unfinished jobs up after a restart without dispatching a second run.
+
+`FakeAdapter` has the same interface and returns a realistic, deterministic result after a short delay.
+Never falls back from platform to fake: failures end the job as `failed` with the exact step.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import secrets
+import time
+import uuid
+from typing import Any, Awaitable, Callable
+
+import httpx
+
+from .. import clock, db
+from ..config import CONFIG
+from .base import Unavailable
+
+log = logging.getLogger("superline.matching")
+
+PROJECT_NAME = "superline-matching"
+INSTRUCTION = ("只评这个试验；不要提问，把缺失事实列在结果里；最后调用 match_report（json）。")
+ARTIFACT_RE = re.compile(r"/api/vcr/studies/[^/\"'\s\\]+/matching/native/[^/\"'\s\\]+/reports/[^/\"'\s\\.]+\.json")
+TERMINAL_OK = {"completed", "complete", "succeeded", "success", "done", "finished"}
+TERMINAL_BAD = {"failed", "error", "errored", "cancelled", "canceled", "stopped", "timeout", "timed_out", "needs-attention", "aborted", "interrupted"}
+VERDICTS = {"eligible": "eligible", "ineligible": "ineligible", "uncertain": "uncertain", "not-assessed": "uncertain"}
+CRIT = {"satisfied": "met", "not-satisfied": "not_met", "unknown": "uncertain"}
+
+DONE_HOOKS: list[Callable[[dict], Any]] = []     # called with the finished job dict (done or failed)
+
+
+class MatchFailed(Exception):
+    """A match job cannot continue. `where` names the step, `code` the platform error code when there is one."""
+
+    def __init__(self, where: str, message: str, code: str | None = None, retry: bool = False):
+        super().__init__(f"{where}: {message}")
+        self.where, self.message, self.code, self.retry = where, message, code, retry
+
+    def as_dict(self) -> dict:
+        return {"where": self.where, "message": self.message, "code": self.code}
+
+
+# ---------------------------------------------------------------- job store (trial_runs + trial_run_state)
+
+STATE_DDL = """CREATE TABLE IF NOT EXISTS trial_run_state (
+  job_id TEXT PRIMARY KEY, summary TEXT NOT NULL, project_id TEXT, session_id TEXT, run_id TEXT, dispatch_id TEXT,
+  round INTEGER NOT NULL DEFAULT 0, phase TEXT NOT NULL DEFAULT 'queued', error_json TEXT, progress_json TEXT, updated_at TEXT NOT NULL)"""
+STATE_COLS = {"summary", "project_id", "session_id", "run_id", "dispatch_id", "round", "phase", "error_json", "progress_json"}
+
+
+class JobStore:
+    def __init__(self, conn=None):
+        self._conn = conn
+
+    @property
+    def conn(self):
+        c = self._conn or db.connect()
+        c.execute(STATE_DDL)
+        return c
+
+    def create(self, patient: str, trial_id: str, summary: str) -> str:
+        job_id = "tm_" + secrets.token_hex(6)
+        now = clock.iso()
+        c = self.conn
+        c.execute("INSERT INTO trial_runs(job_id, patient, trial_id, status, result_json, started_at, finished_at) VALUES (?,?,?,?,?,?,NULL)",
+                  (job_id, patient, trial_id, "queued", None, now))
+        c.execute("INSERT INTO trial_run_state(job_id, summary, updated_at) VALUES (?,?,?)", (job_id, summary, now))
+        return job_id
+
+    def get(self, job_id: str) -> dict | None:
+        r = self.conn.execute(
+            "SELECT r.*, s.summary, s.project_id, s.session_id, s.run_id, s.dispatch_id, s.round, s.phase, s.error_json, s.progress_json "
+            "FROM trial_runs r LEFT JOIN trial_run_state s USING(job_id) WHERE r.job_id=?", (job_id,)).fetchone()
+        return self._row(r)
+
+    @staticmethod
+    def _row(r) -> dict | None:
+        if r is None:
+            return None
+        d = dict(r)
+        d["result"] = json.loads(d.pop("result_json")) if d.get("result_json") else None
+        d["error"] = json.loads(d.pop("error_json")) if d.get("error_json") else None
+        d["progress"] = json.loads(d.pop("progress_json")) if d.get("progress_json") else {}
+        return d
+
+    def update(self, job_id: str, status: str | None = None, result: dict | None = None, finished: bool = False, **state):
+        c = self.conn
+        if status is not None or result is not None or finished:
+            sets, args = [], []
+            if status is not None:
+                sets.append("status=?"); args.append(status)
+            if result is not None:
+                sets.append("result_json=?"); args.append(json.dumps(result, ensure_ascii=False))
+            if finished:
+                sets.append("finished_at=?"); args.append(clock.iso())
+            c.execute(f"UPDATE trial_runs SET {', '.join(sets)} WHERE job_id=?", (*args, job_id))
+        cols = {}
+        for k, v in state.items():
+            if k == "error":
+                cols["error_json"] = json.dumps(v, ensure_ascii=False) if v is not None else None
+            elif k == "progress":
+                cols["progress_json"] = json.dumps(v, ensure_ascii=False)
+            elif k in STATE_COLS:
+                cols[k] = v
+            else:
+                raise KeyError(k)
+        if cols:
+            c.execute(f"UPDATE trial_run_state SET {', '.join(f'{k}=?' for k in cols)}, updated_at=? WHERE job_id=?",
+                      (*cols.values(), clock.iso(), job_id))
+
+    def open_jobs(self) -> list[dict]:
+        ids_ = [r[0] for r in self.conn.execute("SELECT job_id FROM trial_runs WHERE status IN ('queued','running') ORDER BY started_at, rowid")]
+        return [self.get(i) for i in ids_]
+
+    def for_patient(self, patient: str, trial_id: str | None = None) -> list[dict]:
+        q, a = "SELECT job_id FROM trial_runs WHERE patient=?", [patient]
+        if trial_id:
+            q += " AND trial_id=?"; a.append(trial_id)
+        return [self.get(r[0]) for r in self.conn.execute(q + " ORDER BY started_at DESC, rowid DESC", a)]
+
+
+# ---------------------------------------------------------------- service: queue, one at a time, resume
+
+class JobContext:
+    """What an executor gets: the persisted job and a way to persist progress."""
+
+    def __init__(self, store: JobStore, job: dict, trial: dict):
+        self.store, self.job, self.trial = store, job, trial
+
+    @property
+    def job_id(self) -> str:
+        return self.job["job_id"]
+
+    @property
+    def patient(self) -> str:
+        return self.job["patient"]
+
+    @property
+    def summary(self) -> str:
+        return self.job["summary"]
+
+    def save(self, **state) -> None:
+        self.store.update(self.job_id, **state)
+        for k, v in state.items():
+            if k in ("error", "progress"):
+                self.job["error" if k == "error" else "progress"] = v
+            else:
+                self.job[k] = v
+
+
+class MatchService:
+    """Runs jobs one at a time on `executor.execute(ctx) -> result dict`."""
+
+    def __init__(self, executor, store: JobStore | None = None, trial_lookup: Callable[[str], dict | None] | None = None):
+        self.executor = executor
+        self.store = store or JobStore()
+        self._trial = trial_lookup or self._default_trial
+        self._task: asyncio.Task | None = None
+        self._idle = asyncio.Event()
+        self._idle.set()
+        self.current: str | None = None
+
+    @staticmethod
+    def _default_trial(tid: str) -> dict | None:
+        from . import trials_catalogue
+        return trials_catalogue.get(tid)
+
+    def _ensure_worker(self) -> None:
+        if self._task is None or self._task.done():
+            self._task = asyncio.get_running_loop().create_task(self._worker(), name="trial-match-worker")
+        self._idle.clear()
+
+    async def start(self, patient_summary: str, trial: dict, *, patient: str) -> dict:
+        job_id = self.store.create(patient, trial["trial_id"], patient_summary)
+        self._ensure_worker()
+        return {"job_id": job_id, "status": "queued", "queue_position": self.queue_position(job_id)}
+
+    def queue_position(self, job_id: str) -> int:
+        """0 = running now (or next), 1 = one job ahead, ..."""
+        pos = 0
+        for j in self.store.open_jobs():
+            if j["job_id"] == job_id:
+                return pos
+            pos += 1
+        return 0
+
+    async def result(self, job_id: str) -> dict:
+        j = self.store.get(job_id)
+        if j is None:
+            raise KeyError(job_id)
+        return public_result(j)
+
+    async def resume(self) -> int:
+        """Call at startup: re-queue unfinished jobs (a `running` job continues from its persisted phase)."""
+        n = len(self.store.open_jobs())
+        if n:
+            self._ensure_worker()
+        return n
+
+    async def wait_idle(self, timeout: float = 30) -> None:
+        await asyncio.wait_for(self._idle.wait(), timeout)
+
+    async def shutdown(self) -> None:
+        if self._task and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):
+                pass
+
+    async def _worker(self) -> None:
+        while True:
+            jobs = self.store.open_jobs()
+            if not jobs:                      # check-and-exit is synchronous: start() can never miss a live worker
+                self._idle.set()
+                return
+            # a job that was already running (restart) goes first
+            job = next((j for j in jobs if j["status"] == "running"), jobs[0])
+            await self._run(job)
+
+    async def _run(self, job: dict) -> None:
+        jid = job["job_id"]
+        self.current = jid
+        trial = self._trial(job["trial_id"]) or {"trial_id": job["trial_id"]}
+        self.store.update(jid, status="running")
+        job["status"] = "running"
+        ctx = JobContext(self.store, job, trial)
+        try:
+            result = await self.executor.execute(ctx)
+        except asyncio.CancelledError:
+            raise                                   # shutdown: stays `running`, resume() continues
+        except MatchFailed as e:
+            self._fail(ctx, e.as_dict())
+        except Unavailable as e:
+            self._fail(ctx, {"where": "platform", "message": str(e), "code": "unavailable"})
+        except Exception as e:                      # noqa: BLE001 - a job must always end in a recorded state
+            log.exception("match job %s crashed", jid)
+            self._fail(ctx, {"where": "internal", "message": f"{type(e).__name__}: {e}", "code": None})
+        else:
+            result = dict(result, status="done", finished_at=clock.iso())
+            self.store.update(jid, status="done", result=result, finished=True, phase="done")
+            self._hooks(jid)
+        finally:
+            self.current = None
+
+    def _fail(self, ctx: JobContext, err: dict) -> None:
+        res = {"status": "failed", "error": err, "finished_at": clock.iso()}
+        self.store.update(ctx.job_id, status="failed", result=res, finished=True, phase="failed", error=err)
+        self._hooks(ctx.job_id)
+
+    def _hooks(self, job_id: str) -> None:
+        job = self.store.get(job_id)
+        for fn in list(DONE_HOOKS):
+            try:
+                r = fn(job)
+                if asyncio.iscoroutine(r):
+                    asyncio.get_running_loop().create_task(r)
+            except Exception:                      # noqa: BLE001
+                log.exception("match completion hook failed")
+
+
+def public_result(j: dict) -> dict:
+    """The `MatchingAdapter.result` shape: {status, verdict?, criteria?, finished_at?} plus ids."""
+    res = j.get("result") or {}
+    out = {"job_id": j["job_id"], "trial_id": j["trial_id"], "patient": j["patient"], "status": j["status"],
+           "started_at": j["started_at"], "phase": j.get("phase")}
+    if j["status"] == "done":
+        out.update({k: res.get(k) for k in ("verdict", "criteria", "counts", "open_questions", "finished_at", "rounds", "recommendation", "report_artifact")})
+    elif j["status"] == "failed":
+        out.update({"error": res.get("error") or j.get("error"), "finished_at": res.get("finished_at") or j.get("finished_at")})
+    return out
+
+
+# ---------------------------------------------------------------- mapping the match_report
+
+def _first(d: dict, *keys, default=None):
+    for k in keys:
+        if d.get(k) not in (None, ""):
+            return d[k]
+    return default
+
+
+def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:
+    """match_report JSON → {verdict, criteria[], counts, open_questions[]}.
+
+    Per criterion: verdict met | not_met | uncertain (the statement as written); effect pass | blocks |
+    unknown (what it means for joining: an exclusion that is met blocks). `needs` = the missing fact."""
+    rows = report.get("rows") or []
+    row = next((r for r in rows if r.get("trialId") == trial_id), rows[0] if rows else None)
+    if row is None:
+        raise MatchFailed("map_report", "the match_report has no rows")
+    texts = {}
+    for k, c in enumerate((trial or {}).get("checks", []) + (trial or {}).get("unresolved", [])):
+        texts[str(c.get("id"))] = c.get("source")
+    out, na = [], 0
+    for i, c in enumerate(row.get("criteria") or [], 1):
+        v = c.get("verdict")
+        if v == "not-applicable":
+            na += 1
+            continue
+        verdict = CRIT.get(v, "uncertain")
+        kind = c.get("kind") if c.get("kind") in ("inclusion", "exclusion") else "inclusion"
+        text = _first(c, "text", "criterionText", "criterion", "statement", "label", "title", default=None)
+        if isinstance(text, dict):
+            text = _first(text, "text", "original", "en", default=None)
+        # the live report carries no criterion text (only criterionId + reason), so name it by position and kind
+        text = text or texts.get(str(c.get("criterionId"))) or f"第 {i} 条{'入选' if kind == 'inclusion' else '排除'}标准"
+        needs = _first(c, "missingFact", "missing_fact", "needs")
+        effect = "unknown" if verdict == "uncertain" else ("pass" if (verdict == "met") == (kind == "inclusion") else "blocks")
+        out.append({"id": str(c.get("criterionId") or f"criterion:{i}"), "text": str(text), "kind": kind, "verdict": verdict, "effect": effect,
+                    "evidence": str(_first(c, "reason", "evidence", default="")), "needs": needs,
+                    "basis": c.get("basis")})
+    counts = {"met": sum(1 for c in out if c["verdict"] == "met"), "not_met": sum(1 for c in out if c["verdict"] == "not_met"),
+              "uncertain": sum(1 for c in out if c["verdict"] == "uncertain"), "not_applicable": na, "total": len(out)}
+    verdict = VERDICTS.get(row.get("clinicalEligibility"), "uncertain")
+    oq = [q.get("fact") if isinstance(q, dict) else str(q) for q in (report.get("openQuestions") or [])] or list(row.get("unresolvedFacts") or [])
+    rec = row.get("recommendation") or {}
+    return {"verdict": verdict, "criteria": out, "counts": counts, "open_questions": oq,
+            "recommendation": {"priority": rec.get("priority"), "rationale": rec.get("rationale")} if rec else None,
+            "report_state": row.get("state")}
+
+
+# ---------------------------------------------------------------- platform client
+
+class PlatformClient:
+    """Cookie-session client for the platform: logs in once, re-logs in on 401, adds CSRF + request ids."""
+
+    def __init__(self, creds: dict | Callable[[], dict], transport: httpx.AsyncBaseTransport | None = None, timeout: float = 60):
+        self._creds = creds
+        self._transport = transport
+        self._timeout = timeout
+        self._http: httpx.AsyncClient | None = None
+        self.csrf: str | None = None
+        self.base: str | None = None
+        self.project: str | None = None      # sent as X-Open-Science-Project on every call once known
+        self.log: list[str] = []
+
+    def _credentials(self) -> dict:
+        c = self._creds() if callable(self._creds) else self._creds
+        if not c or not all(c.get(k) for k in ("base", "username", "password")):
+            raise Unavailable("现在取不到平台账号，试验逐条核对暂时不能用")
+        return c
+
+    async def login(self) -> None:
+        c = self._credentials()
+        self.base = c["base"].rstrip("/")
+        if self._http is not None:
+            await self._http.aclose()
+        self._http = httpx.AsyncClient(base_url=self.base, transport=self._transport, timeout=self._timeout)
+        try:
+            r = await self._http.post("/api/auth/login", json={"username": c["username"], "password": c["password"]},
+                                      headers={"X-Request-Id": _rid()})
+        except httpx.HTTPError as e:
+            raise Unavailable(f"平台连不上（{type(e).__name__}）") from None
+        if r.status_code != 200:
+            raise MatchFailed("login", f"HTTP {r.status_code} {_code(r)}", _code(r))
+        self.csrf = (r.json().get("data") or {}).get("csrfToken")
+        if not self.csrf:
+            raise MatchFailed("login", "no csrfToken in the login answer")
+
+    async def request(self, method: str, path: str, *, where: str, json_body=None, params=None, headers=None,
+                      ok: tuple[int, ...] = (200, 201, 202), stream_seconds: float | None = None) -> httpx.Response:
+        if self._http is None:
+            await self.login()
+        for attempt in (0, 1):
+            h = {"X-Request-Id": _rid(), **({"X-Open-Science-Project": self.project} if self.project else {}), **(headers or {})}
+            if method.upper() not in ("GET", "HEAD", "OPTIONS"):
+                h["X-Open-Science-CSRF"] = self.csrf or ""
+            try:
+                r = await self._http.request(method, path, json=json_body, params=params, headers=h)
+            except httpx.HTTPError as e:
+                raise Unavailable(f"平台连不上（{type(e).__name__}）") from None
+            if r.status_code == 401 and attempt == 0:
+                await self.login()
+                continue
+            break
+        rid = r.headers.get("X-Open-Science-Request-Id")
+        if rid:
+            self.log.append(f"{method} {path} {r.status_code} {rid}")
+        if r.status_code not in ok:
+            raise MatchFailed(where, f"HTTP {r.status_code} {_code(r)} {_msg(r)}".strip(), _code(r), retry=r.status_code in (423, 429, 502, 503))
+        return r
+
+    async def aclose(self) -> None:
+        if self._http is not None:
+            await self._http.aclose()
+            self._http = None
+
+
+def _rid() -> str:
+    return "slc3-" + uuid.uuid4().hex[:12]
+
+
+def _json(r: httpx.Response):
+    try:
+        return r.json()
+    except ValueError:
+        return {}
+
+
+def _code(r: httpx.Response) -> str | None:
+    j = _json(r)
+    return j.get("code") if isinstance(j, dict) else None
+
+
+def _msg(r: httpx.Response) -> str:
+    j = _json(r)
+    m = j.get("error") if isinstance(j, dict) else None
+    return str(m)[:160] if isinstance(m, str) else ""
+
+
+def _data(r: httpx.Response):
+    j = _json(r)
+    return j.get("data") if isinstance(j, dict) and "data" in j else j
+
+
+# ---------------------------------------------------------------- the platform conversation
+
+def dispatch_text(summary: str, trial: dict) -> str:
+    tid = trial["trial_id"]
+    return (f"请用患者匹配评估下面这位患者是否符合试验 {tid} 的入选和排除标准。{INSTRUCTION}\n"
+            f"试验：{tid}（{trial.get('title', '')}）\n患者摘要：{summary}")
+
+
+def _status(run: dict) -> str:
+    return str(_first(run, "status", "state", default="")).lower()
+
+
+END_KEYS = ("endedAt", "finishedAt", "completedAt", "ended_at", "finished_at", "completed_at")
+
+
+def _is_terminal(run: dict) -> bool:
+    st = _status(run)
+    return st in TERMINAL_OK or st in TERMINAL_BAD or any(run.get(k) for k in END_KEYS)
+
+
+def _is_bad(run: dict) -> bool:
+    return _status(run) in TERMINAL_BAD or (bool(run.get("error")) and _is_terminal(run))
+
+
+class PlatformExecutor:
+    """The conversation flow. Every phase is persisted so a restart continues instead of starting over."""
+
+    def __init__(self, client: PlatformClient, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+                 poll_s: float = 60, plugin_timeout_s: float = 900, run_timeout_s: float = 4 * 3600,
+                 grace_polls: int = 2, session_retry_s: float = 5, plugin_step_s: float = 10,
+                 on_report: Callable[[dict], None] | None = None):
+        self.client, self.sleep = client, sleep
+        self.poll_s, self.plugin_timeout_s, self.run_timeout_s = poll_s, plugin_timeout_s, run_timeout_s
+        self.grace_polls, self.session_retry_s, self.plugin_step_s = grace_polls, session_retry_s, plugin_step_s
+        self.on_report = on_report                  # e.g. keep the raw report next to a live check
+
+    async def execute(self, ctx: JobContext) -> dict:
+        c = self.client
+        project_id = ctx.job.get("project_id")
+        if not project_id:
+            me = _data(await c.request("GET", "/api/me", where="check_features"))
+            if not ((me or {}).get("features") or {}).get("vcr"):
+                raise MatchFailed("check_features", "this account has no patient-matching (vcr) feature on the platform", "vcr_not_enabled")
+            project_id = await self._project(ctx)
+        c.project = project_id
+        session_id = ctx.job.get("session_id") or await self._session(ctx, project_id)
+        if ctx.job.get("phase") not in ("plugin", "dispatched", "following", "reading"):
+            await self._plugin(ctx, project_id, session_id)
+        if not ctx.job.get("run_id"):
+            await self._dispatch(ctx, session_id)
+        await self._follow(ctx, session_id)
+        return await self._read(ctx, session_id)
+
+    # -- phases
+
+    async def _project(self, ctx: JobContext) -> str:
+        c = self.client
+        rows = _data(await c.request("GET", "/api/projects", where="find_project")) or []
+        found = next((p for p in rows if p.get("name") == PROJECT_NAME and not p.get("archivedAt")), None)
+        if found is None:
+            found = _data(await c.request("POST", "/api/projects", where="create_project", json_body={"name": PROJECT_NAME}))
+        pid = found["id"]
+        ctx.save(project_id=pid, phase="project")
+        return pid
+
+    async def _session(self, ctx: JobContext, project_id: str) -> str:
+        c = self.client
+        for _ in range(60):
+            try:
+                r = await c.request("POST", "/api/runtime/sessions", where="create_session", json_body={}, headers={"X-Open-Science-Project": project_id})
+                break
+            except MatchFailed as e:
+                if e.code not in ("runtime_limit_exceeded", "runtime_capacity_full", "plugin_apply_in_progress", "runtime_reserved_for_autopilot") and not e.retry:
+                    raise
+                await self.sleep(self.session_retry_s)
+        else:
+            raise MatchFailed("create_session", "the platform has no free runtime slot after 5 minutes", "runtime_limit_exceeded")
+        sid = _data(r)["id"]
+        ctx.save(session_id=sid, phase="session")
+        await c.request("PUT", f"/api/research-sessions/{sid}", where="set_open_domain", json_body={"mode": "open-domain"},
+                        headers={"X-Open-Science-Project": project_id})
+        return sid
+
+    async def _plugin(self, ctx: JobContext, project_id: str, session_id: str) -> None:
+        c = self.client
+        waited, installed, warmed = 0.0, False, bool(ctx.job["progress"].get("warmup"))
+        last = None
+        while waited <= self.plugin_timeout_s:
+            d = _data(await c.request("GET", "/api/patient-matching", where="plugin_state", params={"projectId": project_id})) or {}
+            state = d.get("state")
+            if state != last:
+                last = state
+                ctx.save(progress={**ctx.job["progress"], "plugin_state": state})
+            if state == "effective" and d.get("effective"):
+                ctx.save(phase="plugin")
+                return
+            rel = (d.get("releases") or [{}])[0].get("releaseId")
+            if not installed and state in ("disabled", "uninstalled", "rolled-back", "failed") and rel:
+                await c.request("POST", "/api/patient-matching", where="plugin_install", params={"projectId": project_id},
+                                json_body={"action": "install", "releaseId": rel, "expectedRevision": d.get("revision")})
+                installed = True
+            elif not warmed and waited >= min(60, self.plugin_timeout_s / 4) and state in ("waiting", None):
+                # the plugin only takes effect after the first normal turn of an idle project
+                await self._dispatch_text(ctx, session_id, f"sl-{ctx.job_id}-warm", "你好，请只回复“收到”。", save=False)
+                ctx.save(progress={**ctx.job["progress"], "warmup": True})
+                warmed = True
+                await self._wait_session_idle(ctx, session_id)
+            await self.sleep(self.plugin_step_s)
+            waited += self.plugin_step_s
+        raise MatchFailed("plugin_not_effective", f"patient-matching plugin still '{last}' after {int(self.plugin_timeout_s)} s", "plugin_not_effective")
+
+    async def _wait_session_idle(self, ctx: JobContext, session_id: str) -> None:
+        for _ in range(120):
+            runs = await self._runs(session_id)
+            if all(_is_terminal(r) for r in runs):
+                return
+            await self.sleep(min(5.0, self.poll_s))
+
+    async def _dispatch_text(self, ctx, session_id: str, dispatch_id: str, text: str, save: bool = True) -> str:
+        c = self.client
+        for attempt in range(40):
+            try:
+                r = await c.request("POST", "/api/agent-runs/dispatch", where="dispatch",
+                                    json_body={"sessionId": session_id, "dispatchId": dispatch_id, "text": text, "line": "answer"},
+                                    )
+                break
+            except MatchFailed as e:
+                if e.code == "agent_run_active" or e.retry:
+                    await self.sleep(min(5.0, self.poll_s))
+                    continue
+                if e.code in ("credits_exhausted", "simulated_credits_exhausted"):
+                    raise MatchFailed("dispatch", "the platform account has no credits left", e.code) from None
+                raise
+        else:
+            raise MatchFailed("dispatch", "the session stayed busy", "agent_run_active")
+        run_id = str(_data(r)["id"])
+        if save:
+            ctx.save(run_id=run_id, dispatch_id=dispatch_id, round=1, phase="dispatched")
+        return run_id
+
+    async def _dispatch(self, ctx: JobContext, session_id: str) -> None:
+        await self._dispatch_text(ctx, session_id, f"sl-{ctx.job_id}-1", dispatch_text(ctx.summary, ctx.trial))
+
+    async def _runs(self, session_id: str) -> list[dict]:
+        rows = _data(await self.client.request("GET", "/api/agent-runs", where="poll_runs")) or []
+        if isinstance(rows, dict):
+            rows = rows.get("runs") or rows.get("items") or []
+        return [r for r in rows if isinstance(r, dict) and (r.get("sessionId") in (session_id, None))]
+
+    async def _follow(self, ctx: JobContext, session_id: str) -> None:
+        """Wait for our run AND the automatic continuation rounds (`pm_…` dispatch ids) to end."""
+        start = time.monotonic()
+        quiet = 0
+        rounds = {ctx.job.get("run_id")}
+        ctx.save(phase="following")
+        while True:
+            runs = await self._runs(session_id)
+            mine = [r for r in runs if str(r.get("id")) == str(ctx.job["run_id"])]
+            if not mine:                                      # not in the list: ask for the run itself
+                try:
+                    one = _data(await self.client.request("GET", f"/api/runs/{ctx.job['run_id']}", where="poll_run"))
+                    if isinstance(one, dict) and one:
+                        mine = [one]
+                except MatchFailed:
+                    pass
+            cont = [r for r in runs if str(_first(r, "dispatchId", default="")).startswith("pm_")]
+            for r in cont:
+                rounds.add(str(r.get("id")))
+            tracked = mine + [r for r in cont if r not in mine]
+            if not tracked:
+                keys = sorted({k for r in runs for k in r})
+                raise MatchFailed("follow_run", f"the dispatched run {ctx.job['run_id']} is not in the run list (fields seen: {keys})", "run_missing")
+            statuses = {str(r.get("id")): _status(r) or ("ended" if _is_terminal(r) else "?") for r in tracked}
+            ctx.save(progress={**ctx.job["progress"], "statuses": statuses, "polled_at": clock.iso(), "run_ids": sorted(rounds),
+                               "run_keys": sorted(tracked[0])})
+            active = [str(r.get("id")) for r in tracked if not _is_terminal(r)]
+            bad = [r for r in mine if _is_bad(r)]
+            if bad and not active and not [r for r in cont if _is_terminal(r) and not _is_bad(r)]:
+                r = bad[0]
+                raise MatchFailed("follow_run", f"run ended as '{_status(r) or 'error'}' {_first(r, 'error', 'failureReason', default='')}".strip(), "run_" + (_status(r) or "error"))
+            if active:
+                quiet = 0
+                await self._answer_questions(ctx, [r for r in tracked if str(r.get("id")) in active])
+            else:
+                quiet += 1
+                ctx.save(round=max(ctx.job.get("round") or 1, len(rounds)))
+                if quiet >= self.grace_polls:
+                    return
+            if time.monotonic() - start > self.run_timeout_s:
+                raise MatchFailed("follow_run", f"no end after {int(self.run_timeout_s)} s", "run_timeout")
+            await self.sleep(self.poll_s)
+
+    async def _answer_questions(self, ctx: JobContext, runs: list[dict]) -> None:
+        """Run was told not to ask; if it asks anyway answer once per question with 'treat as missing'."""
+        for r in runs:
+            s = _status(r)
+            if not any(w in s for w in ("question", "input", "waiting", "needs")):
+                continue
+            rid = str(r.get("id"))
+            try:
+                resp = await self.client.request("GET", f"/api/runs/{rid}/events", where="run_events", params={"since": ctx.job["progress"].get("event_since", 0)},
+                                                 headers={"Accept": "application/json"})
+            except MatchFailed:
+                continue
+            for m in re.finditer(r'"id"\s*:\s*"?([\w:-]+)"?[^{}]*?"type"\s*:\s*"question/requested"|"type"\s*:\s*"question/requested"[^{}]*?"id"\s*:\s*"?([\w:-]+)"?', resp.text):
+                eid = m.group(1) or m.group(2)
+                done = ctx.job["progress"].setdefault("answered", [])
+                if eid in done:
+                    continue
+                await self.client.request("POST", f"/api/runs/{rid}/interactions/{eid}", where="answer_question",
+                                          json_body={"decision": "answer", "answer": "信息只有这些，请按缺失处理"})
+                done.append(eid)
+                ctx.save(progress=ctx.job["progress"])
+
+    async def _read(self, ctx: JobContext, session_id: str) -> dict:
+        c = self.client
+        ctx.save(phase="reading")
+        artifact = ctx.job["progress"].get("artifact")
+        if not artifact:
+            try:
+                tr = await c.request("GET", f"/api/runtime/sessions/{session_id}/transcript", where="read_transcript")
+                m = ARTIFACT_RE.findall(tr.text)
+            except MatchFailed as e:
+                raise MatchFailed("read_transcript", e.message, e.code) from None
+            if not m:                                   # fall back to the run events of every round
+                for rid in ctx.job["progress"].get("run_ids") or [ctx.job.get("run_id")]:
+                    try:
+                        ev = await c.request("GET", f"/api/runs/{rid}/events", where="read_events", headers={"Accept": "application/json"})
+                    except MatchFailed:
+                        continue
+                    m = ARTIFACT_RE.findall(ev.text)
+                    if m:
+                        break
+            if not m:
+                raise MatchFailed("find_report", "no match_report artifact path in the session transcript or run events — the run ended without calling match_report", "report_missing")
+            artifact = m[-1]
+            ctx.save(progress={**ctx.job["progress"], "artifact": artifact})
+        rep = await c.request("GET", artifact, where="read_report")
+        report = _json(rep)
+        if self.on_report:
+            self.on_report(report)
+        res = map_report(report, ctx.job["trial_id"], ctx.trial)
+        res["rounds"] = ctx.job.get("round") or 1
+        res["report_artifact"] = artifact
+        return res
+
+
+class PlatformAdapter:
+    """`MatchingAdapter` on the platform. Constructed without arguments by `integrations.base.get_matching()`."""
+
+    def __init__(self, *, client: PlatformClient | None = None, store: JobStore | None = None, executor: PlatformExecutor | None = None, **executor_kw):
+        self.client = client or PlatformClient(lambda: _creds_from_secret())
+        self.executor = executor or PlatformExecutor(self.client, **executor_kw)
+        self.service = MatchService(self.executor, store)
+
+    async def start(self, patient_summary: str, trial: dict, *, patient: str = "P000043") -> dict:
+        return await self.service.start(patient_summary, trial, patient=patient)
+
+    async def result(self, job_id: str) -> dict:
+        return await self.service.result(job_id)
+
+    async def resume(self) -> int:
+        return await self.service.resume()
+
+
+def _creds_from_secret() -> dict:
+    raw = CONFIG.secret("platform-account.json")
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return {}
+
+
+# ---------------------------------------------------------------- fake adapter
+
+class FakeExecutor:
+    """Deterministic, realistic result built from the trial's own checks evaluated on the patient's ledger facts."""
+
+    def __init__(self, delay_s: float = 0.2):
+        self.delay_s = delay_s
+
+    async def execute(self, ctx: JobContext) -> dict:
+        from . import trials_catalogue as cat
+        ctx.save(phase="following")
+        await asyncio.sleep(self.delay_s)
+        trial = ctx.trial if ctx.trial.get("checks") is not None else cat.get(ctx.job["trial_id"])
+        if trial is None:
+            raise MatchFailed("fake", "unknown trial")
+        r = cat.prescreen_one(trial, cat.patient_attributes(ctx.patient))
+        rows = []
+        for i, c in enumerate(r["checks"], 1):
+            res = c["result"]
+            verdict = {"met": "met", "not_met": "not_met"}.get(res, "uncertain")
+            rows.append({"criterionId": f"criterion:{i}", "kind": c["kind"], "verdict": {"met": "satisfied", "not_met": "not-satisfied"}.get(res, "unknown"),
+                         "basis": "stated" if res != "unknown" else "silent", "text": c["source"],
+                         "reason": c["evidence_zh"] or "病历里没有这一项", "missingFact": c["needs_zh"]})
+        elig = {"eligible": "eligible", "ineligible": "ineligible", "uncertain": "uncertain"}[r["status"]]
+        report = {"rows": [{"trialId": trial["trial_id"], "clinicalEligibility": elig, "criteria": rows, "state": "complete",
+                            "recommendation": {"priority": 0.5, "rationale": "模拟结果"}}],
+                  "openQuestions": [{"fact": n} for n in r["needs"]]}
+        res = map_report(report, trial["trial_id"], trial)
+        res["rounds"] = 1
+        return res
+
+
+class FakeAdapter(PlatformAdapter):
+    def __init__(self, *, delay_s: float | None = None, store: JobStore | None = None):
+        import os
+        d = delay_s if delay_s is not None else float(os.environ.get("SUPERLINE_FAKE_MATCH_DELAY", "0.2"))
+        self.client = None
+        self.executor = FakeExecutor(d)
+        self.service = MatchService(self.executor, store)

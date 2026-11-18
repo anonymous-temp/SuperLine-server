@@ -1,0 +1,1309 @@
+{
+ "version": 1,
+ "built": "2026-11-18",
+ "trials": [
+  {
+   "trial_id": "NCT04972669",
+   "registry": "clinicaltrials.gov",
+   "title": "The Study of Electrical Acupuncture Stimulation Therapy for Postprostatectomy Incontinence",
+   "title_zh": "电针治疗前列腺癌术后尿失禁",
+   "phase": "不适用",
+   "status": "recruiting",
+   "status_zh": "招募中",
+   "url": "https://clinicaltrials.gov/study/NCT04972669",
+   "sponsor": "The Affiliated Nanjing Drum Tower Hospital of Nanjing University Medical School",
+   "sites": "The Affiliated Nanjing Drum Tower Hospital of Nanjing University Medical School（Nanjing，China）",
+   "access": "china",
+   "relevance": 0.95,
+   "what_happens_zh": "用电针刺激改善前列腺癌根治术后早期的漏尿，研究医生会对比治疗前后的漏尿情况。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_max": 75,
+    "ecog_max": 1,
+    "prior_prostatectomy": true,
+    "months_since_surgery_min": 0.9,
+    "months_since_surgery_max": 1.4,
+    "metastatic": false
+   },
+   "checks": [
+    {
+     "id": "sex",
+     "kind": "inclusion",
+     "attr": "sex",
+     "op": "eq",
+     "value": "男",
+     "source": "sex: MALE",
+     "source_kind": "structured",
+     "text_zh": "男性",
+     "needs_zh": null,
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "age_max",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "le",
+     "value": 75,
+     "source": "maximumAge: 75 Years",
+     "source_kind": "structured",
+     "text_zh": "年龄 ≤ 75 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_max": 75
+     },
+     "inferred": false
+    },
+    {
+     "id": "ecog",
+     "kind": "inclusion",
+     "attr": "ecog",
+     "op": "le",
+     "value": 1,
+     "source": "ECOG score:0-1",
+     "source_kind": "text",
+     "text_zh": "ECOG 体力状态 0–1 分",
+     "needs_zh": "门诊医生评估的 ECOG 体力状态评分",
+     "kernel": {
+      "ecog_max": 1
+     },
+     "inferred": false
+    },
+    {
+     "id": "surgery",
+     "kind": "inclusion",
+     "attr": "prior_prostatectomy",
+     "op": "eq",
+     "value": true,
+     "source": "4-6weeks after prostatectomy",
+     "source_kind": "text",
+     "text_zh": "已做前列腺切除术",
+     "needs_zh": "手术记录",
+     "kernel": {
+      "prior_prostatectomy": true
+     },
+     "inferred": false
+    },
+    {
+     "id": "window",
+     "kind": "inclusion",
+     "attr": "months_since_surgery",
+     "op": "between",
+     "value": [
+      0.9,
+      1.4
+     ],
+     "source": "4-6weeks after prostatectomy",
+     "source_kind": "text",
+     "text_zh": "术后 4–6 周内入组",
+     "needs_zh": "手术日期",
+     "kernel": {
+      "months_since_surgery_min": 0.9,
+      "months_since_surgery_max": 1.4
+     },
+     "inferred": false
+    },
+    {
+     "id": "m0",
+     "kind": "inclusion",
+     "attr": "metastatic",
+     "op": "eq",
+     "value": false,
+     "source": "localized prostate cancer (stage: cT1-cT2, N0, M0)",
+     "source_kind": "text",
+     "text_zh": "局限性前列腺癌，无转移",
+     "needs_zh": "影像分期报告",
+     "kernel": {
+      "metastatic": false
+     },
+     "inferred": false
+    },
+    {
+     "id": "psa",
+     "kind": "inclusion",
+     "attr": "psa_latest",
+     "op": "le",
+     "value": 0.2,
+     "source": "postprostatectomy prostate specific antigen (PSA) test below cured level",
+     "source_kind": "text",
+     "text_zh": "术后 PSA 低于治愈水平（我们取 0.2 ng/mL 为界，这是对原文的解读）",
+     "needs_zh": "术后复查的 PSA",
+     "kernel": null,
+     "inferred": true
+    },
+    {
+     "id": "incont",
+     "kind": "inclusion",
+     "attr": "incontinence",
+     "op": "eq",
+     "value": true,
+     "source": "incontinence one month after surgery",
+     "source_kind": "text",
+     "text_zh": "术后一个月仍漏尿",
+     "needs_zh": "排尿日记或尿垫使用记录",
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "neoadj",
+     "kind": "exclusion",
+     "attr": "neoadjuvant_adt",
+     "op": "eq",
+     "value": true,
+     "source": "history of neoadjuvant hormonal therapy",
+     "source_kind": "text",
+     "text_zh": "术前做过内分泌治疗",
+     "needs_zh": "用药起始日期与手术日期",
+     "kernel": null,
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "ct12",
+     "kind": "inclusion",
+     "source": "localized prostate cancer (stage: cT1-cT2, N0, M0)",
+     "source_kind": "text",
+     "text_zh": "临床分期为 cT1–cT2、N0",
+     "needs_zh": "术前影像和穿刺报告里的临床 T 分期"
+    },
+    {
+     "id": "turp",
+     "kind": "exclusion",
+     "source": "history of transurethral resection of the prostate (TUPR)",
+     "source_kind": "text",
+     "text_zh": "做过经尿道前列腺电切",
+     "needs_zh": "既往手术史"
+    },
+    {
+     "id": "pelvis",
+     "kind": "exclusion",
+     "source": "history of operation on pelvis",
+     "source_kind": "text",
+     "text_zh": "做过盆腔手术",
+     "needs_zh": "既往手术史"
+    },
+    {
+     "id": "pre_incont",
+     "kind": "exclusion",
+     "source": "history of incontinence before prostatectomy",
+     "source_kind": "text",
+     "text_zh": "手术前就有尿失禁",
+     "needs_zh": "术前排尿情况"
+    }
+   ]
+  },
+  {
+   "trial_id": "NCT06511141",
+   "registry": "clinicaltrials.gov",
+   "title": "Sacral Neuromodulation for Male Overactive Bladder (MOAB)",
+   "title_zh": "骶神经调控治疗男性膀胱过度活动",
+   "phase": "不适用",
+   "status": "recruiting",
+   "status_zh": "招募中",
+   "url": "https://clinicaltrials.gov/study/NCT06511141",
+   "sponsor": "Axonics, Inc.",
+   "sites": "University of Alabama at Birmingham（Birmingham，United States）; Urology Associates（Fairhope，United States）; Mayo Clinic（Scottsdale，United States）",
+   "access": "overseas",
+   "relevance": 0.45,
+   "what_happens_zh": "对尿急、尿频明显的男性，植入骶神经调控装置并随访一年，记录排尿日记和问卷。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_min": 18
+   },
+   "checks": [
+    {
+     "id": "sex",
+     "kind": "inclusion",
+     "attr": "sex",
+     "op": "eq",
+     "value": "男",
+     "source": "sex: MALE",
+     "source_kind": "structured",
+     "text_zh": "男性",
+     "needs_zh": null,
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "age_min",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "ge",
+     "value": 18,
+     "source": "minimumAge: 18 Years",
+     "source_kind": "structured",
+     "text_zh": "年龄 ≥ 18 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_min": 18
+     },
+     "inferred": false
+    },
+    {
+     "id": "urge",
+     "kind": "inclusion",
+     "attr": "urgency_incontinence",
+     "op": "eq",
+     "value": true,
+     "source": "Primary diagnosis of OAB (urinary urgency incontinence (UUI) or urinary frequency (UF)).",
+     "source_kind": "text",
+     "text_zh": "主要诊断为膀胱过度活动（急迫性漏尿或尿频）",
+     "needs_zh": "排尿日记，是否以尿急、急迫性漏尿为主（他的漏尿多在咳嗽、活动时，更像压力性）",
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "recent",
+     "kind": "exclusion",
+     "attr": "months_since_surgery",
+     "op": "le",
+     "value": 6,
+     "source": "Recent prostate therapy or procedure within the last 6 months at the time of enrollment",
+     "source_kind": "text",
+     "text_zh": "6 个月内做过前列腺治疗或手术",
+     "needs_zh": "手术日期",
+     "kernel": null,
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "neuro",
+     "kind": "exclusion",
+     "source": "Any neurological condition that could interfere with normal bladder function, including stroke, epilepsy, multiple sclerosis, Parkinson's disease, clinically significant peripheral neuropathy, or spinal cord injury (e.g., paraplegia)",
+     "source_kind": "text",
+     "text_zh": "有影响膀胱功能的神经系统疾病",
+     "needs_zh": "既往病史"
+    },
+    {
+     "id": "snm",
+     "kind": "exclusion",
+     "source": "Previously implanted with a sacral neuromodulation device, including inactive SNM devices",
+     "source_kind": "text",
+     "text_zh": "已植入过骶神经调控装置",
+     "needs_zh": "既往手术史"
+    },
+    {
+     "id": "dm",
+     "kind": "exclusion",
+     "source": "Uncontrolled diabetes",
+     "source_kind": "text",
+     "text_zh": "糖尿病未控制",
+     "needs_zh": "空腹血糖、糖化血红蛋白"
+    }
+   ]
+  },
+  {
+   "trial_id": "NCT07096596",
+   "registry": "clinicaltrials.gov",
+   "title": "Prostate Cancer Study of Patient Experiences",
+   "title_zh": "前列腺癌患者的生活体验线上问卷",
+   "phase": "观察性研究",
+   "status": "not_yet_recruiting",
+   "status_zh": "尚未开始招募",
+   "url": "https://clinicaltrials.gov/study/NCT07096596",
+   "sponsor": "Ankara University",
+   "sites": "Ankara University Faculty of Medicine（Ankara，Turkey (Türkiye)）",
+   "access": "overseas",
+   "relevance": 0.3,
+   "what_happens_zh": "填写一份线上问卷，讲讲带着前列腺癌生活的体验和困难，不涉及用药或治疗。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_min": 18
+   },
+   "checks": [
+    {
+     "id": "sex",
+     "kind": "inclusion",
+     "attr": "sex",
+     "op": "eq",
+     "value": "男",
+     "source": "sex: MALE",
+     "source_kind": "structured",
+     "text_zh": "男性",
+     "needs_zh": null,
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "age_min",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "ge",
+     "value": 18,
+     "source": "minimumAge: 18 Years",
+     "source_kind": "structured",
+     "text_zh": "年龄 ≥ 18 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_min": 18
+     },
+     "inferred": false
+    },
+    {
+     "id": "dx",
+     "kind": "inclusion",
+     "attr": "has_prostate_cancer",
+     "op": "eq",
+     "value": true,
+     "source": "Diagnosed with prostate cancer at any stage (localized, locally advanced, metastatic, or recurrent).",
+     "source_kind": "text",
+     "text_zh": "确诊前列腺癌（任何分期）",
+     "needs_zh": "病理报告",
+     "kernel": null,
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "survey",
+     "kind": "inclusion",
+     "source": "Willing and able to complete the online survey in the available languages. Access to the internet and a device to complete the survey.",
+     "source_kind": "text",
+     "text_zh": "愿意并能用可选的语言完成线上问卷，有上网设备",
+     "needs_zh": "问卷提供哪些语言，他是否愿意填"
+    }
+   ]
+  },
+  {
+   "trial_id": "NCT06165302",
+   "registry": "clinicaltrials.gov",
+   "title": "Exercise in Prostate Cancer",
+   "title_zh": "转移性前列腺癌患者的运动干预",
+   "phase": "不适用",
+   "status": "recruiting",
+   "status_zh": "招募中",
+   "url": "https://clinicaltrials.gov/study/NCT06165302",
+   "sponsor": "Sidney Kimmel Comprehensive Cancer Center at Johns Hopkins",
+   "sites": "Johns Hopkins University（Baltimore，United States）",
+   "access": "overseas",
+   "relevance": 0.4,
+   "what_happens_zh": "接受内分泌治疗的转移性前列腺癌患者做 12 周的运动干预，监测运动对病情指标的影响。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_min": 18,
+    "metastatic": true,
+    "on_adt": true,
+    "ecog_max": 1
+   },
+   "checks": [
+    {
+     "id": "sex",
+     "kind": "inclusion",
+     "attr": "sex",
+     "op": "eq",
+     "value": "男",
+     "source": "sex: MALE",
+     "source_kind": "structured",
+     "text_zh": "男性",
+     "needs_zh": null,
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "age_min",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "ge",
+     "value": 18,
+     "source": "minimumAge: 18 Years",
+     "source_kind": "structured",
+     "text_zh": "年龄 ≥ 18 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_min": 18
+     },
+     "inferred": false
+    },
+    {
+     "id": "met",
+     "kind": "inclusion",
+     "attr": "metastatic",
+     "op": "eq",
+     "value": true,
+     "source": "Men with metastatic prostate adenocarcinoma",
+     "source_kind": "text",
+     "text_zh": "转移性前列腺腺癌",
+     "needs_zh": "影像分期报告",
+     "kernel": {
+      "metastatic": true
+     },
+     "inferred": false
+    },
+    {
+     "id": "adt",
+     "kind": "inclusion",
+     "attr": "on_adt",
+     "op": "eq",
+     "value": true,
+     "source": "Currently taking androgen deprivation therapy alone or with an oral androgen axis inhibitor",
+     "source_kind": "text",
+     "text_zh": "正在接受雄激素剥夺治疗",
+     "needs_zh": "当前用药",
+     "kernel": {
+      "on_adt": true
+     },
+     "inferred": false
+    },
+    {
+     "id": "adt3",
+     "kind": "inclusion",
+     "attr": "adt_months",
+     "op": "ge",
+     "value": 3,
+     "source": "have been on treatment for at least 3 months",
+     "source_kind": "text",
+     "text_zh": "已治疗至少 3 个月",
+     "needs_zh": "内分泌治疗起始日期",
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "psa",
+     "kind": "inclusion",
+     "attr": "psa_latest",
+     "op": "ge",
+     "value": 1,
+     "source": "Elevated (PSA \\>= 1ng/mL) or rising PSA",
+     "source_kind": "text",
+     "text_zh": "PSA ≥ 1 ng/mL 或持续升高",
+     "needs_zh": "最近两次 PSA 化验",
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "ecog",
+     "kind": "inclusion",
+     "attr": "ecog",
+     "op": "le",
+     "value": 1,
+     "source": "Eastern Cooperative Oncology Group (ECOG) performance status \\<=1",
+     "source_kind": "text",
+     "text_zh": "ECOG 体力状态 ≤ 1",
+     "needs_zh": "门诊医生评估的 ECOG 评分",
+     "kernel": {
+      "ecog_max": 1
+     },
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "ctc",
+     "kind": "inclusion",
+     "source": "CTC + at screening",
+     "source_kind": "text",
+     "text_zh": "筛查时循环肿瘤细胞阳性",
+     "needs_zh": "循环肿瘤细胞检测"
+    },
+    {
+     "id": "pain",
+     "kind": "exclusion",
+     "source": "Moderate to severe bone pain, including pain requiring the use of narcotics for prostate cancer related pain, or pain that limits any activities of daily living",
+     "source_kind": "text",
+     "text_zh": "中重度骨痛",
+     "needs_zh": "疼痛评估"
+    }
+   ]
+  },
+  {
+   "trial_id": "NCT07222436",
+   "registry": "clinicaltrials.gov",
+   "title": "Circulating Tumor DNA in High Risk Localized Prostate Cancer",
+   "title_zh": "高危局限性前列腺癌的循环肿瘤 DNA 研究",
+   "phase": "观察性研究",
+   "status": "recruiting",
+   "status_zh": "招募中",
+   "url": "https://clinicaltrials.gov/study/NCT07222436",
+   "sponsor": "University of Pittsburgh",
+   "sites": "UPMC Hillman Cancer Center（Pittsburgh，United States）",
+   "access": "overseas",
+   "relevance": 0.25,
+   "what_happens_zh": "用抽血检测循环肿瘤 DNA，观察高危前列腺癌手术前后的肿瘤信号。需要定期抽血并提供手术组织。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_min": 18,
+    "ecog_max": 1,
+    "on_adt": false
+   },
+   "checks": [
+    {
+     "id": "sex",
+     "kind": "inclusion",
+     "attr": "sex",
+     "op": "eq",
+     "value": "男",
+     "source": "sex: MALE",
+     "source_kind": "structured",
+     "text_zh": "男性",
+     "needs_zh": null,
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "age_min",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "ge",
+     "value": 18,
+     "source": "minimumAge: 18 Years",
+     "source_kind": "structured",
+     "text_zh": "年龄 ≥ 18 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_min": 18
+     },
+     "inferred": false
+    },
+    {
+     "id": "ecog",
+     "kind": "inclusion",
+     "attr": "ecog",
+     "op": "le",
+     "value": 1,
+     "source": "ECOG performance status of 0-1.",
+     "source_kind": "text",
+     "text_zh": "ECOG 体力状态 0–1",
+     "needs_zh": "门诊医生评估的 ECOG 评分",
+     "kernel": {
+      "ecog_max": 1
+     },
+     "inferred": false
+    },
+    {
+     "id": "adt",
+     "kind": "exclusion",
+     "attr": "on_adt",
+     "op": "eq",
+     "value": true,
+     "source": "Receiving androgen deprivation or other systemic therapy for prostate cancer.",
+     "source_kind": "text",
+     "text_zh": "正在接受雄激素剥夺或其他全身治疗",
+     "needs_zh": "当前用药",
+     "kernel": {
+      "on_adt": false
+     },
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "cohort",
+     "kind": "inclusion",
+     "source": "Primary Cohort: High-risk localized prostate adenocarcinoma defined as one or more of the following:",
+     "source_kind": "text",
+     "text_zh": "属于高危局限性（术前）队列，或探索队列（生化复发等）",
+     "needs_zh": "术前分期、Gleason 分级、PSA；术后是否生化复发"
+    }
+   ]
+  },
+  {
+   "trial_id": "NCT06355336",
+   "registry": "clinicaltrials.gov",
+   "title": "Real World Prostate Cancer Registry",
+   "title_zh": "真实世界前列腺癌登记",
+   "phase": "观察性研究",
+   "status": "recruiting",
+   "status_zh": "招募中",
+   "url": "https://clinicaltrials.gov/study/NCT06355336",
+   "sponsor": "Cincinnati Cancer Advisors",
+   "sites": "Cincinnati Cancer Advisors（Cincinnati，United States）",
+   "access": "overseas",
+   "relevance": 0.2,
+   "what_happens_zh": "登记前列腺癌的诊断、治疗和结局，由患者报告相关信息。仅限美国俄亥俄、肯塔基、印第安纳州居民。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_min": 18
+   },
+   "checks": [
+    {
+     "id": "age_min",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "ge",
+     "value": 18,
+     "source": "minimumAge: 18 Years",
+     "source_kind": "structured",
+     "text_zh": "年龄 ≥ 18 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_min": 18
+     },
+     "inferred": false
+    },
+    {
+     "id": "dx_date",
+     "kind": "inclusion",
+     "attr": "dx_date",
+     "op": "ge",
+     "value": "2023-01-01",
+     "source": "Diagnosis since January 1st, 2023",
+     "source_kind": "text",
+     "text_zh": "2023 年 1 月 1 日之后确诊",
+     "needs_zh": "确诊日期",
+     "kernel": null,
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "resident",
+     "kind": "inclusion",
+     "source": "Resident of Ohio, Kentucky or Indiana",
+     "source_kind": "text",
+     "text_zh": "居住在美国俄亥俄、肯塔基或印第安纳州",
+     "needs_zh": "居住地"
+    },
+    {
+     "id": "other_ca",
+     "kind": "exclusion",
+     "source": "Having diagnosis of other cancer except squamous cell cancer of the skin",
+     "source_kind": "text",
+     "text_zh": "有其他恶性肿瘤",
+     "needs_zh": "既往肿瘤史"
+    }
+   ]
+  },
+  {
+   "trial_id": "NCT07015138",
+   "registry": "clinicaltrials.gov",
+   "title": "Comprehensive Versus Primary Tumor Radiotherapy in Oligometastatic Prostate Cancer",
+   "title_zh": "寡转移前列腺癌的综合放疗与原发灶放疗对比",
+   "phase": "不适用",
+   "status": "recruiting",
+   "status_zh": "招募中",
+   "url": "https://clinicaltrials.gov/study/NCT07015138",
+   "sponsor": "Peking University First Hospital",
+   "sites": "Peking University First Hospital（Beijing，China）; Peking University Cancer Hospital（Beijing，China）; Peking University Third Hospital（Beijing，China）",
+   "access": "china",
+   "relevance": 0.3,
+   "what_happens_zh": "寡转移前列腺癌患者随机接受全部病灶放疗或仅原发灶放疗，对比效果。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_min": 18,
+    "age_max": 85,
+    "metastatic": true,
+    "ecog_max": 2,
+    "prior_prostatectomy": false
+   },
+   "checks": [
+    {
+     "id": "sex",
+     "kind": "inclusion",
+     "attr": "sex",
+     "op": "eq",
+     "value": "男",
+     "source": "sex: MALE",
+     "source_kind": "structured",
+     "text_zh": "男性",
+     "needs_zh": null,
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "age",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "between",
+     "value": [
+      18,
+      85
+     ],
+     "source": "Male patients aged 18-85 years.",
+     "source_kind": "text",
+     "text_zh": "年龄 18–85 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_min": 18,
+      "age_max": 85
+     },
+     "inferred": false
+    },
+    {
+     "id": "met",
+     "kind": "inclusion",
+     "attr": "metastatic",
+     "op": "eq",
+     "value": true,
+     "source": "demonstrating the presence of 1 to 10 metastatic lesions",
+     "source_kind": "text",
+     "text_zh": "PSMA PET 显示 1–10 处转移病灶",
+     "needs_zh": "PSMA PET 报告",
+     "kernel": {
+      "metastatic": true
+     },
+     "inferred": false
+    },
+    {
+     "id": "adt12",
+     "kind": "inclusion",
+     "attr": "adt_months",
+     "op": "le",
+     "value": 12,
+     "source": "Prior androgen deprivation therapy (ADT) is permitted if the total duration was ≤ 12 months before enrollment.",
+     "source_kind": "text",
+     "text_zh": "既往内分泌治疗不超过 12 个月",
+     "needs_zh": "内分泌治疗起始日期",
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "ecog",
+     "kind": "inclusion",
+     "attr": "ecog",
+     "op": "le",
+     "value": 2,
+     "source": "Eastern Cooperative Oncology Group (ECOG) score 0-2.",
+     "source_kind": "text",
+     "text_zh": "ECOG 体力状态 0–2",
+     "needs_zh": "门诊医生评估的 ECOG 评分",
+     "kernel": {
+      "ecog_max": 2
+     },
+     "inferred": false
+    },
+    {
+     "id": "rp",
+     "kind": "exclusion",
+     "attr": "prior_prostatectomy",
+     "op": "eq",
+     "value": true,
+     "source": "The primary focus has received external radiation therapy, brachytherapy, and radical prostatectomy.",
+     "source_kind": "text",
+     "text_zh": "原发灶已做过放疗、近距离放疗或根治术",
+     "needs_zh": "手术记录",
+     "kernel": {
+      "prior_prostatectomy": false
+     },
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "crpc",
+     "kind": "exclusion",
+     "source": "Metastatic castration-resistant prostate cancer (mCRPC) phase (EAU Guidelines\\*).",
+     "source_kind": "text",
+     "text_zh": "已进入转移性去势抵抗阶段",
+     "needs_zh": "睾酮和 PSA 变化"
+    }
+   ]
+  },
+  {
+   "trial_id": "NCT06575257",
+   "registry": "clinicaltrials.gov",
+   "title": "Neoadjuvant Therapy of Darolutamide Plus ADT for High Risk Prostate Cancer",
+   "title_zh": "高危前列腺癌术前新辅助内分泌治疗加达罗他胺",
+   "phase": "II期",
+   "status": "recruiting",
+   "status_zh": "招募中",
+   "url": "https://clinicaltrials.gov/study/NCT06575257",
+   "sponsor": "Xijing Hospital",
+   "sites": "The First Affillated Hospital, the Air Force Medical University（Xi’an，China）",
+   "access": "china",
+   "relevance": 0.25,
+   "what_happens_zh": "根治术前先用内分泌治疗，加或不加达罗他胺，之后手术，对比术前降期效果。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_min": 18,
+    "age_max": 75,
+    "ecog_max": 1,
+    "prior_prostatectomy": false,
+    "on_adt": false,
+    "metastatic": false
+   },
+   "checks": [
+    {
+     "id": "sex",
+     "kind": "inclusion",
+     "attr": "sex",
+     "op": "eq",
+     "value": "男",
+     "source": "sex: MALE",
+     "source_kind": "structured",
+     "text_zh": "男性",
+     "needs_zh": null,
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "age",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "between",
+     "value": [
+      18,
+      75
+     ],
+     "source": "Patients must be ≥ 18 and ≤75 years of age.",
+     "source_kind": "text",
+     "text_zh": "年龄 18–75 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_min": 18,
+      "age_max": 75
+     },
+     "inferred": false
+    },
+    {
+     "id": "ecog",
+     "kind": "inclusion",
+     "attr": "ecog",
+     "op": "le",
+     "value": 1,
+     "source": "Eastern Cooperative Oncology Group (ECOG) Performance Status score ≤1.",
+     "source_kind": "text",
+     "text_zh": "ECOG 体力状态 ≤ 1",
+     "needs_zh": "门诊医生评估的 ECOG 评分",
+     "kernel": {
+      "ecog_max": 1
+     },
+     "inferred": false
+    },
+    {
+     "id": "pre_rp",
+     "kind": "inclusion",
+     "attr": "prior_prostatectomy",
+     "op": "eq",
+     "value": false,
+     "source": "must be eligible for radical prostatectomy",
+     "source_kind": "text",
+     "text_zh": "尚未手术、适合做根治术",
+     "needs_zh": "手术记录",
+     "kernel": {
+      "prior_prostatectomy": false
+     },
+     "inferred": true
+    },
+    {
+     "id": "adt",
+     "kind": "exclusion",
+     "attr": "on_adt",
+     "op": "eq",
+     "value": true,
+     "source": "Prior androgen deprivation therapy (medical or surgical) or focal treatment of prostate cancer or prostate cancer radiotherapy or prostate cancer chemotherapy.",
+     "source_kind": "text",
+     "text_zh": "既往做过内分泌治疗、局部治疗、放疗或化疗",
+     "needs_zh": "既往治疗史",
+     "kernel": {
+      "on_adt": false
+     },
+     "inferred": false
+    },
+    {
+     "id": "mets",
+     "kind": "exclusion",
+     "attr": "metastatic",
+     "op": "eq",
+     "value": true,
+     "source": "clinical or radiological evidence of regional or extra-regional lymph node metastases or bone metastases or visceral metastases.",
+     "source_kind": "text",
+     "text_zh": "有淋巴结、骨或内脏转移",
+     "needs_zh": "影像分期报告",
+     "kernel": {
+      "metastatic": false
+     },
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "highrisk",
+     "kind": "inclusion",
+     "source": "multi-parameter MRI or PSMA PET / CT shows clinical staging of primary tumor ≥ cT2c or cN+or locally advanced, 2. Gleason score of primary tumor ≥ 8, 3. prostate specific antigen (PSA) ≥20 ng/ml.",
+     "source_kind": "text",
+     "text_zh": "满足高危标准之一（临床 T 分期、Gleason 评分 ≥ 8 或 PSA ≥ 20）",
+     "needs_zh": "术前分期、Gleason 分级、PSA"
+    }
+   ]
+  },
+  {
+   "trial_id": "NCT07426861",
+   "registry": "clinicaltrials.gov",
+   "title": "Pre-Operative Nurse-Led Education With Direct Physiotherapy Referral to Reduce Post-Prostatectomy Incontinence",
+   "title_zh": "术前护士宣教加直接转诊理疗，减少术后尿失禁",
+   "phase": "不适用",
+   "status": "recruiting",
+   "status_zh": "招募中",
+   "url": "https://clinicaltrials.gov/study/NCT07426861",
+   "sponsor": "Royal College of Surgeons, Ireland",
+   "sites": "Beaumont RCSI Cancer Centre（Beaumont，Ireland）",
+   "access": "overseas",
+   "relevance": 0.35,
+   "what_happens_zh": "根治术前的患者接受护士宣教并直接转诊盆底理疗，看能否减少术后漏尿。",
+   "criteria_source": "eligibility_text",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "age_min": 18,
+    "prior_prostatectomy": false
+   },
+   "checks": [
+    {
+     "id": "sex",
+     "kind": "inclusion",
+     "attr": "sex",
+     "op": "eq",
+     "value": "男",
+     "source": "sex: MALE",
+     "source_kind": "structured",
+     "text_zh": "男性",
+     "needs_zh": null,
+     "kernel": null,
+     "inferred": false
+    },
+    {
+     "id": "age_min",
+     "kind": "inclusion",
+     "attr": "age",
+     "op": "ge",
+     "value": 18,
+     "source": "minimumAge: 18 Years",
+     "source_kind": "structured",
+     "text_zh": "年龄 ≥ 18 岁",
+     "needs_zh": null,
+     "kernel": {
+      "age_min": 18
+     },
+     "inferred": false
+    },
+    {
+     "id": "pre_rp",
+     "kind": "inclusion",
+     "attr": "prior_prostatectomy",
+     "op": "eq",
+     "value": false,
+     "source": "Scheduled for radical prostatectomy (open, laparoscopic, or robotic-assisted)",
+     "source_kind": "text",
+     "text_zh": "已排期但尚未做根治术",
+     "needs_zh": "手术记录",
+     "kernel": {
+      "prior_prostatectomy": false
+     },
+     "inferred": true
+    }
+   ],
+   "unresolved": []
+  },
+  {
+   "trial_id": "ChiCTR2500099356",
+   "registry": "chictr",
+   "title": "前列腺癌根治切除术后尿失禁的模型构建与验证：一项前瞻性队列研究",
+   "title_zh": "前列腺癌根治术后尿失禁预测模型研究（前瞻性队列）",
+   "phase": "其它",
+   "status": "recruiting",
+   "status_zh": "进行中",
+   "url": "https://www.chictr.org.cn/showproj.html?proj=265172",
+   "sponsor": "北京大学第一医院",
+   "sites": "申办方：北京大学第一医院（研究点未在注册摘要中列出）",
+   "access": "china",
+   "relevance": 0.6,
+   "what_happens_zh": "观察根治术后的患者，记录尿失禁恢复的过程，用来建立预测模型。",
+   "criteria_source": "title_only",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "prior_prostatectomy": true
+   },
+   "checks": [
+    {
+     "id": "post_rp",
+     "kind": "inclusion",
+     "attr": "prior_prostatectomy",
+     "op": "eq",
+     "value": true,
+     "source": "前列腺癌根治切除术后",
+     "source_kind": "title",
+     "text_zh": "前列腺癌根治术后",
+     "needs_zh": "手术记录",
+     "kernel": {
+      "prior_prostatectomy": true
+     },
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "full_text",
+     "kind": "inclusion",
+     "source": "前列腺癌根治切除术后尿失禁的模型构建与验证：一项前瞻性队列研究",
+     "source_kind": "title",
+     "text_zh": "完整的入选和排除标准没有取到（注册页不允许自动读取）",
+     "needs_zh": "向研究团队索取完整的入选和排除标准"
+    }
+   ]
+  },
+  {
+   "trial_id": "ChiCTR2100042500",
+   "registry": "chictr",
+   "title": "针刺治疗前列腺癌术后尿失禁的多中心、单盲、随机、平行对照试验",
+   "title_zh": "针刺治疗前列腺癌术后尿失禁（多中心随机对照）",
+   "phase": "其它",
+   "status": "recruiting",
+   "status_zh": "进行中",
+   "url": "https://www.chictr.org.cn/showproj.html?proj=120707",
+   "sponsor": "天津中医药大学第一附属医院",
+   "sites": "申办方：天津中医药大学第一附属医院（研究点未在注册摘要中列出）",
+   "access": "china",
+   "relevance": 0.7,
+   "what_happens_zh": "用针刺治疗术后尿失禁，与对照组对比漏尿改善。",
+   "criteria_source": "title_only",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "prior_prostatectomy": true
+   },
+   "checks": [
+    {
+     "id": "post_rp",
+     "kind": "inclusion",
+     "attr": "prior_prostatectomy",
+     "op": "eq",
+     "value": true,
+     "source": "前列腺癌术后尿失禁",
+     "source_kind": "title",
+     "text_zh": "前列腺癌术后",
+     "needs_zh": "手术记录",
+     "kernel": {
+      "prior_prostatectomy": true
+     },
+     "inferred": false
+    },
+    {
+     "id": "incont",
+     "kind": "inclusion",
+     "attr": "incontinence",
+     "op": "eq",
+     "value": true,
+     "source": "前列腺癌术后尿失禁",
+     "source_kind": "title",
+     "text_zh": "术后尿失禁",
+     "needs_zh": "排尿日记或尿垫使用记录",
+     "kernel": null,
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "full_text",
+     "kind": "inclusion",
+     "source": "针刺治疗前列腺癌术后尿失禁的多中心、单盲、随机、平行对照试验",
+     "source_kind": "title",
+     "text_zh": "完整的入选和排除标准没有取到（注册页不允许自动读取）",
+     "needs_zh": "向研究团队索取完整的入选和排除标准"
+    }
+   ]
+  },
+  {
+   "trial_id": "ChiCTR2500102249",
+   "registry": "chictr",
+   "title": "瑞维鲁胺治疗前列腺癌的多中心真实世界研究",
+   "title_zh": "瑞维鲁胺治疗前列腺癌的多中心真实世界研究",
+   "phase": "上市后药物",
+   "status": "not_yet_recruiting",
+   "status_zh": "尚未开始",
+   "url": "https://www.chictr.org.cn/showproj.html?proj=266887",
+   "sponsor": "青海大学附属医院",
+   "sites": "申办方：青海大学附属医院（研究点未在注册摘要中列出）",
+   "access": "china",
+   "relevance": 0.65,
+   "what_happens_zh": "观察使用瑞维鲁胺的前列腺癌患者的真实用药情况和结局，通常只需随访记录，不改变治疗。",
+   "criteria_source": "title_only",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "regimen_any": [
+     "瑞维鲁胺"
+    ]
+   },
+   "checks": [
+    {
+     "id": "rezvi",
+     "kind": "inclusion",
+     "attr": "regimen",
+     "op": "contains",
+     "value": "瑞维鲁胺",
+     "source": "瑞维鲁胺治疗前列腺癌",
+     "source_kind": "title",
+     "text_zh": "使用瑞维鲁胺治疗",
+     "needs_zh": "当前用药",
+     "kernel": {
+      "regimen_any": [
+       "瑞维鲁胺"
+      ]
+     },
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "full_text",
+     "kind": "inclusion",
+     "source": "瑞维鲁胺治疗前列腺癌的多中心真实世界研究",
+     "source_kind": "title",
+     "text_zh": "完整的入选和排除标准没有取到（注册页不允许自动读取）",
+     "needs_zh": "向研究团队索取完整的入选和排除标准"
+    }
+   ]
+  },
+  {
+   "trial_id": "ChiCTR2500112223",
+   "registry": "chictr",
+   "title": "跨理论模型指导下的家庭参与式护理对前列腺癌术后尿失禁患者盆底肌功能训练依从性和生活质量的影响",
+   "title_zh": "家庭参与式护理对术后尿失禁患者盆底肌训练的影响",
+   "phase": "其它",
+   "status": "recruiting",
+   "status_zh": "进行中",
+   "url": "https://www.chictr.org.cn/showproj.html?proj=286210",
+   "sponsor": "南京医科大学第二附属医院",
+   "sites": "申办方：南京医科大学第二附属医院（研究点未在注册摘要中列出）",
+   "access": "china",
+   "relevance": 0.6,
+   "what_happens_zh": "让家人一起参与盆底肌训练的督促和记录，看能否让训练坚持得更好。",
+   "criteria_source": "title_only",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "prior_prostatectomy": true
+   },
+   "checks": [
+    {
+     "id": "post_rp",
+     "kind": "inclusion",
+     "attr": "prior_prostatectomy",
+     "op": "eq",
+     "value": true,
+     "source": "前列腺癌术后尿失禁患者",
+     "source_kind": "title",
+     "text_zh": "前列腺癌术后",
+     "needs_zh": "手术记录",
+     "kernel": {
+      "prior_prostatectomy": true
+     },
+     "inferred": false
+    },
+    {
+     "id": "incont",
+     "kind": "inclusion",
+     "attr": "incontinence",
+     "op": "eq",
+     "value": true,
+     "source": "前列腺癌术后尿失禁患者",
+     "source_kind": "title",
+     "text_zh": "术后尿失禁",
+     "needs_zh": "排尿日记或尿垫使用记录",
+     "kernel": null,
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "full_text",
+     "kind": "inclusion",
+     "source": "跨理论模型指导下的家庭参与式护理对前列腺癌术后尿失禁患者盆底肌功能训练依从性和生活质量的影响",
+     "source_kind": "title",
+     "text_zh": "完整的入选和排除标准没有取到（注册页不允许自动读取）",
+     "needs_zh": "向研究团队索取完整的入选和排除标准"
+    }
+   ]
+  },
+  {
+   "trial_id": "ChiCTR2300068049",
+   "registry": "chictr",
+   "title": "前列腺癌新型内分泌治疗对肾上腺皮质功能影响的前瞻性观察性多中心真实世界研究",
+   "title_zh": "新型内分泌治疗对肾上腺皮质功能影响的观察研究",
+   "phase": "上市后药物",
+   "status": "recruiting",
+   "status_zh": "进行中",
+   "url": "https://www.chictr.org.cn/showproj.html?proj=181018",
+   "sponsor": "首都医科大学附属北京安贞医院",
+   "sites": "申办方：首都医科大学附属北京安贞医院（研究点未在注册摘要中列出）",
+   "access": "china",
+   "relevance": 0.5,
+   "what_happens_zh": "观察使用新型内分泌药物的患者肾上腺皮质功能的变化，需要按研究安排抽血检查。",
+   "criteria_source": "title_only",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "on_adt": true
+   },
+   "checks": [
+    {
+     "id": "endo",
+     "kind": "inclusion",
+     "attr": "on_adt",
+     "op": "eq",
+     "value": true,
+     "source": "前列腺癌新型内分泌治疗",
+     "source_kind": "title",
+     "text_zh": "正在接受新型内分泌治疗",
+     "needs_zh": "当前用药",
+     "kernel": {
+      "on_adt": true
+     },
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "full_text",
+     "kind": "inclusion",
+     "source": "前列腺癌新型内分泌治疗对肾上腺皮质功能影响的前瞻性观察性多中心真实世界研究",
+     "source_kind": "title",
+     "text_zh": "完整的入选和排除标准没有取到（注册页不允许自动读取）",
+     "needs_zh": "向研究团队索取完整的入选和排除标准"
+    }
+   ]
+  },
+  {
+   "trial_id": "ChiCTR2600117793",
+   "registry": "chictr",
+   "title": "基于BCW理论的盆底康复教育在低健康素养前列腺癌患者中的应用研究",
+   "title_zh": "基于行为改变轮的盆底康复教育（低健康素养患者）",
+   "phase": "其它",
+   "status": "not_yet_recruiting",
+   "status_zh": "尚未开始",
+   "url": "https://www.chictr.org.cn/showproj.html?proj=306716",
+   "sponsor": "南昌大学第一附属医院",
+   "sites": "申办方：南昌大学第一附属医院（研究点未在注册摘要中列出）",
+   "access": "china",
+   "relevance": 0.45,
+   "what_happens_zh": "为健康知识较少的术后患者提供盆底康复教育，对比教育前后的恢复。",
+   "criteria_source": "title_only",
+   "criteria": {
+    "condition": "prostate_cancer",
+    "prior_prostatectomy": true
+   },
+   "checks": [
+    {
+     "id": "post_rp",
+     "kind": "inclusion",
+     "attr": "prior_prostatectomy",
+     "op": "eq",
+     "value": true,
+     "source": "前列腺癌术后尿失禁",
+     "source_kind": "title",
+     "text_zh": "前列腺癌术后",
+     "needs_zh": "手术记录",
+     "kernel": {
+      "prior_prostatectomy": true
+     },
+     "inferred": false
+    }
+   ],
+   "unresolved": [
+    {
+     "id": "full_text",
+     "kind": "inclusion",
+     "source": "基于BCW理论的盆底康复教育在低健康素养前列腺癌患者中的应用研究",
+     "source_kind": "title",
+     "text_zh": "完整的入选和排除标准没有取到（注册页不允许自动读取）",
+     "needs_zh": "向研究团队索取完整的入选和排除标准"
+    }
+   ]
+  }
+ ]
+}
