@@ -21,6 +21,7 @@ from .. import bus, clock, ids
 TRIALS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "trials.json"
 KERNEL_FIELDS = {"condition", "stage_in", "metastatic", "prior_prostatectomy", "on_adt", "regimen_any", "age_min", "age_max",
                  "ecog_max", "months_since_surgery_min", "months_since_surgery_max", "exclude_diabetes"}
+DIAGNOSIS_AND_AGE_FIELDS = {"condition", "age_min", "age_max"}
 OPS = {"eq", "ge", "le", "between", "contains"}
 ADT_DRUGS = ("曲普瑞林", "戈舍瑞林", "亮丙瑞林", "地加瑞克", "瑞维鲁胺", "比卡鲁胺", "阿帕他胺", "达罗他胺", "恩扎卢胺", "阿比特龙")
 NOTICE = "最终能否参加由研究医生判断"
@@ -63,7 +64,7 @@ def validate(doc: dict) -> list[str]:
         if t.get("criteria_source") not in ("eligibility_text", "title_only"):
             bad.append(f"{tid}: criteria_source")
         crit = t.get("criteria") or {}
-        if crit.get("condition") != "prostate_cancer":
+        if "condition" in crit and crit["condition"] != "prostate_cancer":
             bad.append(f"{tid}: criteria.condition")
         extra = set(crit) - KERNEL_FIELDS
         if extra:
@@ -328,7 +329,18 @@ def prescreen_population(trial_id: str, publish: bool = True) -> dict:
     t = get(trial_id)
     if t is None:
         raise KeyError(trial_id)
-    res = dict(population.prescreen(dict(t["criteria"])))
+    criteria = t["criteria"] or {}
+    if t["criteria_source"] == "title_only":
+        res = population.prescreen({})
+        res["unknown_fields"] = {"criteria": res["uncertain"]} if res["uncertain"] else {}
+    else:
+        res = population.prescreen(criteria)
+        # Diagnosis and age alone cannot resolve a trial with outstanding entry criteria.
+        if criteria.keys() <= DIAGNOSIS_AND_AGE_FIELDS and t["unresolved"] and res["eligible"]:
+            res["uncertain"] += res["eligible"]
+            res["unknown_fields"]["eligibility"] = res["uncertain"]
+            res["eligible"] = 0
+            res["patients_sample"] = []
     res["trial_id"] = trial_id
     res["criteria"] = t["criteria"]
     res["criteria_source"] = t["criteria_source"]

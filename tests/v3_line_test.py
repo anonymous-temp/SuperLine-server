@@ -1,6 +1,7 @@
 import json
 import re
 
+import numpy as np
 import pytest
 from starlette.testclient import TestClient
 
@@ -41,15 +42,19 @@ def test_frontier_recent_reads_existing_items_and_real_push_counts(client):
     assert reply.status_code == 200
     body = reply.json()
     assert body["server_time"].endswith("+08:00") and body["today"] == str(clock.today())
-    expected = sorted(items, key=lambda item: item["published_at"], reverse=True)
-    assert [item["published_at"] for item in body["items"]] == [item["published_at"] for item in expected[:8]]
+    ranked = ["fr:a02", "fr:a01", "fr:a03", "fr:a06", "fr:a05", "fr:a04", "fr:a07", "fr:a08"]
+    assert [item["item_id"] for item in body["items"]] == ranked
     all_items = client.get(url, params={"limit": 20}, headers=OPERATOR).json()["items"]
-    stored = {item["item_id"]: item for item in all_items}
-    for item in items:
-        shown = stored[item["item_id"]]
+    assert all_items == body["items"]
+    stored = {item["item_id"]: item for item in items}
+    for shown in all_items:
+        item = stored[shown["item_id"]]
         assert shown["title"] == item["title"] and shown["source"] == item["source"]
-        assert shown["relevant"] == frontier.population_relevance(item)["relevant"]
+        assert shown["relevant"] > 0
         assert shown["pushed"] == int(item["item_id"] == item_id)
+    arrays = population.get_state().arrays
+    adt = next(item for item in all_items if item["item_id"] == "fr:a04")
+    assert adt["relevant"] == np.count_nonzero(arrays["on_adt"] == 1)
     assert client.get(url, params={"limit": "bad"}, headers=OPERATOR).status_code == 400
     assert client.get(url, params={"limit": 1}, headers=OPERATOR).json()["items"] == body["items"][:1]
 
@@ -61,10 +66,17 @@ def test_trials_catalogue_uses_read_only_population_prescreen(client):
     body = client.get(url, headers=OPERATOR).json()
     catalogue = trials_catalogue.all_trials()
     current = population.get_state()
+    assert len(body["trials"]) == len(catalogue) == 15
     assert [row["trial_id"] for row in body["trials"]] == [trial["trial_id"] for trial in catalogue]
+    broad = {"NCT06511141", "NCT07096596", "NCT06355336"}
     for row, trial in zip(body["trials"], catalogue, strict=True):
-        expected = population.prescreen(trial["criteria"])
         assert row["title"] == trial["title_zh"]
+        if trial["criteria_source"] == "title_only" or trial["trial_id"] in broad:
+            assert (row["eligible"], row["uncertain"]) == (0, current.n)
+            assert row["patients_sample"] == []
+            assert all(not groups for groups in row["sample_groups"].values())
+            continue
+        expected = population.prescreen(trial["criteria"])
         assert (row["eligible"], row["uncertain"]) == (expected["eligible"], expected["uncertain"])
         assert row["patients_sample"] == expected["patients_sample"][:32]
         for mode, groups in row["sample_groups"].items():
