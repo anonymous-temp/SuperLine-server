@@ -55,6 +55,13 @@ def reminder(patient, args):
         if len(parsed) == 10 or not args["text"].strip():
             raise ledger.RuleError("invalid_argument", "请填写提醒内容和带时区的时间")
         when = clock.iso(datetime.fromisoformat(parsed))
+        # Natural-key guard: the same reminder (same time, same text once whitespace is ignored) is set only once,
+        # even when the model retries with a new request id.
+        norm = "".join(args["text"].split())
+        for row in conn.execute("SELECT id, text FROM reminders WHERE patient=? AND at=? AND fired_at IS NULL", (patient, when)):
+            if "".join(str(row[1]).split()) == norm:
+                return {"data": {"id": row[0], "at": when, "text": row[1], "status": "already_set"},
+                        "say": "这个提醒已经设过了，不用再设。"}
         reminder_id = conn.execute(
             "INSERT INTO reminders(patient,at,text,created_at) VALUES (?,?,?,?)",
             (patient, when, args["text"], clock.iso()),
