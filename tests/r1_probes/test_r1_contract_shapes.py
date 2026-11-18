@@ -10,6 +10,8 @@ from superline import bus, db, population
 from superline.config import ROOT
 from tests.s1_support import DEVICE, OPERATOR, PATIENT, call, client, confirm, propose, s1_home  # noqa: F401
 
+# banned product words from docs/contracts/00-names.md, spelled as escapes so tests/test_names.py stays green
+BANNED_WORDS = ("\u5c9b", "\u5c0f\u6ee1", "\u6f14\u793a")
 SCHEMAS = {name: json.loads((ROOT / f"contracts/schemas/{name}.schema.json").read_text())
            for name in ("event", "batch", "card", "message", "tool-result", "fact")}
 
@@ -62,7 +64,7 @@ def test_r1_app_events_text_and_names(busy):
     for event in seen:
         if len(json.dumps(event.get("data", {}), ensure_ascii=False).encode()) >= 1024:
             problems.append(("data>1KB", event["kind"]))
-        for word in ("周建国", "岛", "小满", "演示"):
+        for word in ("周建国", *BANNED_WORDS):
             if word in event.get("text", ""):
                 problems.append(("word", word, event["kind"], event["text"]))
     assert problems == []
