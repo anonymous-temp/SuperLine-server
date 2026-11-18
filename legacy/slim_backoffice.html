@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>Super-Line · 后台</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f4f2ee; color: #18233f; font: 14px/1.45 "Noto Sans CJK SC", "PingFang SC", sans-serif; width: 1400px; height: 1080px; overflow: hidden }
+  header { height: 58px; display: flex; align-items: center; gap: 16px; padding: 0 22px }
+  header h1 { font-size: 22px; margin: 0; letter-spacing: 1px }
+  .pill { padding: 3px 10px; border-radius: 20px; background: #fff; border: 1px solid #e3e0d8; font-size: 13px }
+  .pill b { color: #e8663d }
+  .warn { background: #fff3d6; border-color: #f1dca0; color: #8a5a00 }
+  .rows { display: grid; grid-template-rows: 566px 432px; gap: 12px; padding: 0 14px }
+  .r1 { display: grid; grid-template-columns: 820px 1fr; gap: 12px }
+  .r2 { display: grid; grid-template-columns: 468px 430px 1fr; gap: 12px }
+  .card { background: #fff; border-radius: 16px; padding: 14px 16px; overflow: hidden; position: relative; border: 1px solid #ebe8e0 }
+  h2 { font-size: 16px; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px }
+  h2 small { font-weight: 400; color: #8791a1; font-size: 12.5px }
+  h3 { font-size: 13px; color: #5d6c8f; margin: 10px 0 5px; font-weight: 600 }
+  .dims { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 26px }
+  .dim { display: grid; grid-template-columns: 108px 1fr 122px; align-items: center; gap: 8px; height: 24px }
+  .track { height: 8px; background: #eef0f5; border-radius: 5px; position: relative }
+  .bandbar { position: absolute; top: 0; height: 8px; background: #a9b6e8; border-radius: 5px; transition: all .9s }
+  .tick { position: absolute; top: -4px; width: 4px; height: 16px; background: #18233f; border-radius: 2px; transition: all .9s }
+  .dim .v { text-align: right; font-weight: 600; font-size: 13px }
+  .legend { display: flex; gap: 16px; font-size: 12.5px; color: #5d6c8f; margin: 2px 0 0 44px; flex-wrap: wrap }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 6px }
+  .kpi { background: #f7f8fb; border-radius: 10px; padding: 7px 12px }
+  .kpi .n { font-size: 21px; font-weight: 700 }
+  .kpi .n small { font-size: 12.5px; font-weight: 400; color: #5d6c8f }
+  .kpi .l { font-size: 12px; color: #5d6c8f }
+  .flash { animation: fl 5s ease-out }
+  @keyframes fl { 0%, 35% { background: #ffe5d8 } 100% { background: transparent } }
+  .bar { display: grid; grid-template-columns: 138px 1fr 58px; align-items: center; gap: 8px; height: 22px; font-size: 13px; border-radius: 6px; padding: 0 4px }
+  .bar .t { height: 9px; background: #eef0f5; border-radius: 5px; overflow: hidden }
+  .bar .t i { display: block; height: 100%; background: #a9b6e8; border-radius: 5px; transition: width .9s }
+  .bar.mine .t i { background: #e8663d }
+  .bar .c { font-weight: 600 }
+  .delta { color: #e8663d; font-weight: 700; font-size: 12px; margin-left: 4px }
+  .num { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 4px; border-top: 1px dashed #e6e9ef; border-radius: 6px }
+  .hot { color: #e8663d; font-weight: 700 }
+  .feed { display: flex; flex-direction: column; gap: 0 }
+  .row { padding: 5px 6px; border-bottom: 1px dashed #e9e6df; font-size: 13px; border-radius: 6px; display: grid; grid-template-columns: 62px 1fr; gap: 6px }
+  .row .tm { color: #8791a1; font-variant-numeric: tabular-nums }
+  .pt { color: #3451c6; font-weight: 600 }
+  .src { color: #8791a1 }
+  .tool { padding: 6px 8px; border-radius: 8px; margin-bottom: 5px; background: #f7f8fb; font-size: 13px }
+  .tool b { font-family: ui-monospace, monospace; font-size: 13px }
+  .tool .w { color: #fff; background: #e8663d; border-radius: 5px; padding: 0 6px; font-size: 11.5px; margin-left: 6px }
+  .tool .r { color: #3451c6; background: #e3e8fb; border-radius: 5px; padding: 0 6px; font-size: 11.5px; margin-left: 6px }
+  .tool .a { color: #5d6c8f; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px }
+  .route { border: 1px solid #e6e9ef; border-radius: 10px; padding: 6px 10px; margin-bottom: 6px; font-size: 13px }
+  .route.rec { border-color: #1f9d68; background: #f1faf5 }
+  .route b { font-size: 14px }
+  .route .m { float: right; font-weight: 700 }
+  .tagok { background: #dff5e8; color: #11663a; border-radius: 6px; padding: 0 7px; font-size: 12px }
+  .tagwait { background: #fff3d6; color: #8a5a00; border-radius: 6px; padding: 0 7px; font-size: 12px }
+  .empty { color: #a3abba; font-size: 13px; padding: 6px 0 }
+  .recalc { position: absolute; right: 16px; top: 14px; color: #e8663d; font-weight: 700; font-size: 13px; opacity: 0; transition: opacity .4s }
+  .recalc.on { opacity: 1 }
+</style>
+<header>
+  <h1>Super-Line · 后台</h1>
+  <span class="pill">模拟日期 <b id="now"></b></span>
+  <span class="pill">周叔 · 68 岁 · 根治术后第 <b id="day"></b> 天</span>
+  <span class="pill">账本 <b id="led"></b> 条 · 本次新增 <b id="lednew"></b></span>
+  <span class="pill warn">状态与推演为占位模型 · 患者数据为虚构</span>
+</header>
+<div class="rows">
+  <div class="r1">
+    <div class="card" id="traj">
+      <h2>周叔 · 状态与轨迹推演 <small>线是估计值，色带是把握范围</small></h2>
+      <div class="recalc" id="recalc">刚刚重算</div>
+      <div class="dims" id="dims"></div>
+      <h3 style="margin-top:8px">尿控恢复 · 往后 16 周 · 两种做法各抽样 1,000 条</h3>
+      <div id="chart"></div>
+      <div class="legend"><span><i style="background:#18233f"></i>已记录（7 天均值）</span><span><i style="background:#5d6c8f"></i>照现在这样</span><span><i style="background:#1f9d68"></i><span id="scn"></span></span><span><i style="background:#e8663d"></i>重算前</span></div>
+      <div class="kpis" id="kpis"></div>
+    </div>
+    <div class="card">
+      <h2>队列画像 <small>100 位 · 与样例画像同一口径，实时重算</small></h2>
+      <div id="portrait"></div>
+    </div>
+  </div>
+  <div class="r2">
+    <div class="card"><h2>病程账本 · 变更流 <small>每条事实一行，只追加</small></h2><div class="feed" id="feed"></div></div>
+    <div class="card"><h2>智能体调用的工具 <small>手机上的 Mika → Line服务</small></h2><div id="tools"></div></div>
+    <div class="card"><h2>办事 <small>排期推演 · 临江医院</small></h2><div id="plan"></div></div>
+  </div>
+</div>
+<script src="/chart.js"></script>
+<script>
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+let last = 0, seenEv = 0, seenTool = 0, first = true;
+const short = s => String(s).replace(/（\d分）/, '');
+function render(s) {
+  const fresh = ts => !first && s.server_ts - ts < 6;
+  $('now').textContent = s.now; $('day').textContent = s.day; $('led').textContent = s.ledger_size; $('lednew').textContent = s.ledger_new;
+  $('dims').innerHTML = s.state.dims.map(d => `<div class="dim"><span>${d.name}</span><div class="track"><div class="bandbar" style="left:${Math.max(0, d.value - d.band) * 100}%;width:${(Math.min(1, d.value + d.band) - Math.max(0, d.value - d.band)) * 100}%"></div><div class="tick" style="left:calc(${d.value * 100}% - 2px)"></div></div><span class="v">${d.label}</span></div>`).join('');
+  const recent = s.server_ts - s.forecast_ts < 14 && !first;
+  $('chart').innerHTML = recoveryChart(s, { w: 786, h: 282, ghost: recent });
+  $('recalc').className = 'recalc' + (recent ? ' on' : '');
+  const f = s.forecast, c = f.current, a = f.scenario;
+  $('scn').textContent = `每天练满 ${a.sets_per_day} 组`;
+  const was = recent && s.prev_forecast ? `<span class="delta">原 ${s.prev_forecast.weeks} 周</span>` : '';
+  $('kpis').innerHTML = `<div class="kpi${recent ? ' flash' : ''}"><div class="l">照现在这样，恢复到每天 1 片以内</div><div class="n">${c.weeks_to_one_pad} 周 <small>${c.weeks_to_one_pad_range[0]}–${c.weeks_to_one_pad_range[1]} 周</small>${was}</div></div>
+    <div class="kpi"><div class="l">每天练满 ${a.sets_per_day} 组</div><div class="n" style="color:#1f9d68">${a.weeks_to_one_pad} 周 <small>${a.weeks_to_one_pad_range[0]}–${a.weeks_to_one_pad_range[1]} 周</small></div></div>
+    <div class="kpi"><div class="l">12 周内做到的把握</div><div class="n">${Math.round(c.p_within_12_weeks * 100)}% <small>→ 练满 ${Math.round(a.p_within_12_weeks * 100)}%</small></div></div>`;
+  // cohort portrait
+  let h = '';
+  const lastFactTs = Math.max(0, ...s.events.filter(e => e.kind === 'fact').map(e => e.ts));
+  for (const p of s.portrait) {
+    if (p.kind === 'choice' && ['point_629', 'point_716'].includes(p.field)) {
+      const max = Math.max(...Object.values(p.counts));
+      h += `<h3>${esc(p.name.replace(/^\d+\./, ''))}<span class="src"> · 填写 ${p.n} 人</span></h3>`;
+      const order = Object.keys(p.counts).sort((a, b) => (parseInt((a.match(/（(\d)分）/) || a.match(/(\d)/) || [0, 0])[1]) - parseInt((b.match(/（(\d)分）/) || b.match(/(\d)/) || [0, 0])[1])));
+      for (const o of order) {
+        const d = p.counts[o] - (p.base.counts[o] || 0), mine = p.mine_latest === o;
+        h += `<div class="bar${mine ? ' mine' : ''}${d && fresh(lastFactTs) ? ' flash' : ''}"><span>${esc(short(o))}${mine ? ' ◀ 周叔' : ''}</span><div class="t"><i style="width:${p.counts[o] / max * 100}%"></i></div><span class="c">${p.counts[o]}${d ? `<span class="delta">${d > 0 ? '+' : ''}${d}</span>` : ''}</span></div>`;
+      }
+    }
+  }
+  h += '<h3>数值点位</h3>';
+  for (const p of s.portrait) if (p.kind === 'number') {
+    const ch = p.mean !== p.base.mean;
+    h += `<div class="num${ch && fresh(lastFactTs) ? ' flash' : ''}"><span>${esc(p.name)}</span><span>均值 ${ch ? `${p.base.mean} → <span class="hot">${p.mean}</span>` : p.mean} ${p.unit || ''} · n ${p.n} · 周叔 ${p.mine_latest ?? '—'}</span></div>`;
+  }
+  const pe = s.peers;
+  h += `<h3>术后 6–18 周的同伴（${pe.n} 位）</h3><div class="num"><span>每天 0 片 / 1 片 / 2 片以上</span><span><b>${pe.pads_0}</b> / <b>${pe.pads_1}</b> / <b>${pe.pads_2_plus}</b> 位</span></div>
+    <div class="num"><span>天天练的 ${pe.train_every_day.n} 位里已不用垫</span><span><b>${pe.train_every_day.pads_0}</b> 位　不练的 ${pe.train_none.n} 位里 <b>${pe.train_none.pads_0}</b> 位</span></div>`;
+  $('portrait').innerHTML = h;
+  // change stream
+  const ev = s.events.filter(e => e.kind !== 'plan').slice(-9).reverse();
+  $('feed').innerHTML = ev.map(e => {
+    let body = esc(e.text);
+    if (e.kind === 'fact') body = `<span class="pt">${esc(e.point)}</span> ${esc(e.name.replace(/^\d+\./, '').slice(0, 14))}：${e.old != null && e.old !== e.new ? esc(short(e.old)) + ' → ' : ''}<span class="hot">${esc(short(e.new))}</span> <span class="src">${esc(e.source)}</span>`;
+    return `<div class="row${fresh(e.ts) ? ' flash' : ''}"><span class="tm">${e.t}</span><span>${body}</span></div>`;
+  }).join('') || '<div class="empty">等手机那边说第一句话。</div>';
+  $('tools').innerHTML = s.tools.slice(-6).reverse().map(t => `<div class="tool${fresh(t.ts) ? ' flash' : ''}"><span class="tm" style="color:#8791a1">${t.t}</span> <b>${t.name}</b><span class="${t.write ? 'w' : 'r'}">${t.write ? '写' : '读'}</span>${t.reason ? `<span class="a">${esc(t.reason)}</span>` : ''}<span class="a">${esc(t.args)}</span></div>`).join('') || '<div class="empty">还没有调用。</div>';
+  // errands
+  let p = '';
+  if (s.plan) p += `<h3 style="margin-top:0">${s.plan.date} · 模拟 ${s.plan.samples.toLocaleString()} 次</h3>` + s.plan.routes.map(r => `<div class="route${r.recommended ? ' rec' : ''}${fresh(s.plan.ts) ? ' flash' : ''}"><b>${r.name}</b>${r.recommended ? ' <span class="tagok">推荐</span>' : ''}<span class="m">在院 ${r.on_site_minutes_median} 分钟</span><br><span class="src">${r.steps.map(x => x.date.slice(5) + ' ' + x.time + ' ' + x.service).join(' → ')} · 九成在 ${r.on_site_minutes_p90} 分钟内</span></div>`).join('');
+  else p += '<div class="empty">还没有排期。</div>';
+  if (s.drafts.length) p += `<h3>临江医院 · 待确认</h3>` + s.drafts.map(d => `<div class="num"><span>${esc(d.text)}</span><span class="tagwait">等他点头</span></div>`).join('');
+  if (s.bookings.length) p += `<h3>临江医院 · 已预约</h3>` + s.bookings.map(b => `<div class="num"><span>${esc(b.text)}</span><span class="tagok">${b.done ? '已完成' : b.no}</span></div>`).join('');
+  if (s.reports.length) p += `<h3>检验报告</h3>` + s.reports.map(r => `<div class="num"><span>${esc(r.title)} · ${r.date}</span><span class="${r.seen ? 'tagok' : 'tagwait'}">${r.seen ? '已入账' : '已出，未读'}</span></div>`).join('');
+  $('plan').innerHTML = p;
+  first = false;
+}
+async function tick() {
+  try { const s = await (await fetch('/api/back')).json(); render(s); } catch (e) { }
+  setTimeout(tick, 600);
+}
+tick();
+</script>
+</html>

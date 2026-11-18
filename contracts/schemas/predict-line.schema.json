@@ -1,0 +1,41 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "required": [
+  "type"
+ ],
+ "properties": {
+  "type": {
+   "enum": [
+    "meta",
+    "paths",
+    "summary",
+    "end"
+   ]
+  }
+ },
+ "allOf": [
+  {
+   "if": {
+    "properties": {
+     "type": {
+      "const": "paths"
+     }
+    }
+   },
+   "then": {
+    "required": [
+     "from",
+     "paths"
+    ],
+    "properties": {
+     "paths": {
+      "type": "array",
+      "maxItems": 200
+     }
+    }
+   }
+  }
+ ],
+ "$id": "predict-line.schema.json"
+}

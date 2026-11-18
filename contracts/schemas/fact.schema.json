@@ -1,0 +1,71 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "required": [
+  "id",
+  "patient",
+  "point",
+  "name",
+  "value",
+  "observed_at",
+  "recorded_at",
+  "source_kind",
+  "status"
+ ],
+ "properties": {
+  "id": {
+   "type": "integer"
+  },
+  "patient": {
+   "type": "string",
+   "pattern": "^P\\d{6}$"
+  },
+  "point": {
+   "type": "string",
+   "pattern": "^(point_\\d+|x_[a-z_]+)$"
+  },
+  "name": {
+   "type": "string"
+  },
+  "value": {},
+  "observed_at": {
+   "type": "string"
+  },
+  "recorded_at": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\+08:00$"
+  },
+  "source_kind": {
+   "enum": [
+    "seed",
+    "sim",
+    "checkin",
+    "scale",
+    "lab",
+    "doc",
+    "booking",
+    "medication",
+    "correction"
+   ]
+  },
+  "source_text": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "status": {
+   "enum": [
+    "active",
+    "superseded"
+   ]
+  },
+  "supersedes": {
+   "type": [
+    "integer",
+    "null"
+   ]
+  }
+ },
+ "$id": "fact.schema.json"
+}

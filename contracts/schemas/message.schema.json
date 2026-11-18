@@ -1,0 +1,54 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "required": [
+  "id",
+  "created_at",
+  "kind",
+  "speak",
+  "prompt_hint",
+  "priority"
+ ],
+ "properties": {
+  "id": {
+   "type": "integer"
+  },
+  "created_at": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\+08:00$"
+  },
+  "kind": {
+   "enum": [
+    "lab_result",
+    "news",
+    "trial",
+    "reminder",
+    "task_receipt",
+    "scale_due",
+    "greeting"
+   ]
+  },
+  "speak": {
+   "type": "string",
+   "maxLength": 120
+  },
+  "prompt_hint": {
+   "type": "string",
+   "maxLength": 600
+  },
+  "card": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "priority": {
+   "enum": [
+    "low",
+    "normal",
+    "high"
+   ]
+  }
+ },
+ "$id": "message.schema.json"
+}

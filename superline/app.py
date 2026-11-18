@@ -1,0 +1,86 @@
+"""Starlette application assembly (P0). Each package contributes `routes()`; background coroutines
+register through `register_startup`. Packages are imported lazily so a missing package does not
+block the others during development."""
+from __future__ import annotations
+
+import asyncio
+import importlib
+import logging
+from contextlib import asynccontextmanager
+
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from . import bus, clock, db
+from .config import CONFIG, ROOT
+
+log = logging.getLogger("superline")
+PACKAGES = ["ledger", "tools", "hospital", "appapi", "proxy", "population", "wm", "integrations"]
+_startup: list = []
+_shutdown: list = []
+
+
+def register_startup(fn) -> None:
+    """fn: async callable started as a background task when the app starts."""
+    _startup.append(fn)
+
+
+def register_shutdown(fn) -> None:
+    _shutdown.append(fn)
+
+
+async def healthz(request):
+    return JSONResponse({"ok": True, "server_time": clock.iso(), "today": clock.today().isoformat(), "rate": clock.rate()})
+
+
+def collect_routes() -> list:
+    routes = [Route("/healthz", healthz)]
+    for name in PACKAGES:
+        mod = importlib.import_module(f"superline.{name}")
+        fn = getattr(mod, "routes", None)
+        if fn:
+            routes.extend(fn())
+    web = ROOT / "web"
+    for sub in ("hospital", "m", "line", "vendor"):
+        if (web / sub).is_dir():
+            routes.append(Mount(f"/static/{sub}", app=StaticFiles(directory=str(web / sub)), name=f"static-{sub}"))
+    return routes
+
+
+@asynccontextmanager
+async def lifespan(app):
+    conn = db.connect()
+    clock.restore(conn, CONFIG.start)
+    bus.restore(conn)
+    for name in PACKAGES:
+        mod = importlib.import_module(f"superline.{name}")
+        init = getattr(mod, "init", None)
+        if init:
+            r = init()
+            if asyncio.iscoroutine(r):
+                await r
+    tasks = [asyncio.create_task(fn()) for fn in _startup]
+
+    async def persist():
+        while True:
+            await asyncio.sleep(5)
+            clock.save(conn)
+            bus.save(conn)
+    tasks.append(asyncio.create_task(persist()))
+    try:
+        yield
+    finally:
+        for t in tasks:
+            t.cancel()
+        for fn in _shutdown:
+            r = fn()
+            if asyncio.iscoroutine(r):
+                await r
+        clock.save(conn)
+        bus.save(conn)
+
+
+def create_app() -> Starlette:
+    return Starlette(routes=collect_routes(), lifespan=lifespan)

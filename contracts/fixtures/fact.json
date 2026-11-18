@@ -1,0 +1,15 @@
+[
+ {
+  "id": 5531,
+  "patient": "P000043",
+  "point": "x_pads",
+  "name": "当天用垫片数",
+  "value": 2,
+  "observed_at": "2026-11-18",
+  "recorded_at": "2026-11-18T09:02:11+08:00",
+  "source_kind": "checkin",
+  "source_text": "今天用了两片垫子",
+  "status": "active",
+  "supersedes": null
+ }
+]

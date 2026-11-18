@@ -1,0 +1,117 @@
+# 04 · MCP tools
+
+## Transport
+
+- Endpoint `POST /mcp`, MCP Streamable HTTP with **JSON responses** (no SSE needed), protocol
+  versions accepted: `2025-03-26` (what Mika sends) and `2025-06-18`. Methods: `initialize`,
+  `notifications/initialized`, `tools/list`, `tools/call`, `ping`. `GET /mcp` → 405.
+- Auth: `Authorization: Bearer <device token>`; the patient is the token's patient. Tools never take
+  a patient id from the model.
+- Mika adds an extra `reason` string argument to every call: accept and log it, never fail on it.
+  Unknown extra arguments are ignored and listed in the result's `warnings`.
+- **Tool names are ≤ 22 characters** (Mika hashes longer names and then shows the hash).
+- The catalogue is `contracts/tools.json` — the server serves exactly those tools (name, title,
+  description, inputSchema, annotations) from that file; handlers are looked up by name.
+  `tests/test_contracts.py` checks the file; S1 adds a test that `tools/list` equals the file.
+- Annotations: read tools `readOnlyHint: true`; writes `readOnlyHint: false`; submissions also
+  `destructiveHint: true` and the custom `"x-superline-confirm": true` — the app (A2) must show a
+  confirm card before calling any tool with `x-superline-confirm` and inject the confirm token.
+
+## Result envelope (every tool)
+
+`tools/call` returns MCP `content: [{type: "text", text: <JSON string>}]` plus `structuredContent`
+with the same object, and `isError: true` on errors. The object:
+
+```json
+{
+  "ok": true,
+  "server_time": "2026-11-18T09:02:11+08:00",
+  "today": "2026-11-18",
+  "as_of": "2026-11-18T09:02:11+08:00",
+  "data": { },
+  "say": "一句给小茵的提示（可选）",
+  "card": "card_a1b2c3d4e5f6",
+  "warnings": []
+}
+```
+
+Errors: `{"ok": false, "server_time": …, "today": …, "error": {"code": "…", "message": "中文说明", "retry": false}}`.
+Codes: `invalid_argument`, `invalid_point`, `invalid_value`, `future_observation`, `already_recorded`
+(not an error: `ok: true`, `data.status = "already_recorded"`), `confirm_required`, `confirm_invalid`,
+`confirm_expired`, `not_found`, `unavailable` (an upstream such as the platform is down — the message
+says plainly "现在取不到", never invented content), `rate_limited`.
+
+Rules that every handler follows:
+
+- **Writes carry `request_id`** (required in the schema). Same id → same result, `duplicate: true`.
+- **Numbers are always fresh.** Any result containing a number the patient may be told includes
+  `as_of`; the descriptions tell the model to call the tool again rather than reuse numbers from
+  earlier turns. Results larger than 3,500 characters are truncated with `data.truncated: true`
+  (Mika spills > 4,000 chars to a file).
+- **Forecast numbers are estimates**: any field from the placeholder model sits under a key ending
+  in `_est` or inside an object with `"estimate": true`, and `say` uses the word 估计.
+- `card` (optional) is a card id the model may show by writing a fenced block
+  ```` ```superline-card card_a1b2c3d4e5f6``` ```` on its own line; the app renders it (A3); stock Mika
+  shows it as text, which is acceptable before A3.
+- A write that changes the patient's state publishes an event and, when it changes a forecast,
+  `system.forecast`.
+
+## Catalogue (summary; the authoritative definitions are in `contracts/tools.json`)
+
+| Group | Tool | R/W | What it does |
+|---|---|---|---|
+| ledger | `ledger_add` | W | record one fact (point, value, observed_at, source_text) |
+| ledger | `ledger_query` | R | facts of one point or a group, newest first, with dates and sources |
+| ledger | `ledger_correct` | W | supersede a wrong fact with a corrected one |
+| ledger | `ledger_timeline` | R | the course of illness for a date range |
+| ledger | `doc_recognize` | W | read a lab-report image/PDF already uploaded to the server (by `doc_id`), propose facts; `commit: true` records them |
+| care | `checkin` | W | today's check-in: pads, nocturia, training sets, free-text symptoms; returns due scales |
+| care | `scale_due` | R | which questionnaires are due and their items |
+| care | `scale_submit` | W | submit answers of one questionnaire (ICIQ / EPIC26 / SSRS / PFMT) |
+| care | `status_read` | R | current status: level, last values, next injection, next visit, beacons |
+| care | `forecast` | R | recovery forecast, optionally under a what-if (`pfmt_sets_per_day`); returns summary + card |
+| care | `baseline` | R | his own usual level for one indicator |
+| care | `peers_compare` | R | how similar patients went; his position among them |
+| care | `symptom_triage` | R | rule-based triage of a symptom: self-care / call the clinic / go now; never a diagnosis |
+| schedule | `sched_constraints` | R | rules and windows: injection cycle, fasting for blood tests, clinic hours, his preferences |
+| schedule | `sched_rollout` | R | simulate routes for a date (1,000 samples per route), recommend one |
+| schedule | `booking_propose` | W | hold slots at 临江医院 and create a proposal; returns `proposal_id` and a confirm card |
+| schedule | `booking_submit` | W ✋ | submit a proposal; requires `confirm_token` (never from the model — the app injects it) |
+| schedule | `reminder_set` | W | set a reminder delivered by the app inbox (and optionally the phone's clock app by the agent) |
+| memory | `mem_open` | R | the opening context: who he is, how to address him, standing preferences |
+| memory | `mem_remember` | W | remember one line he asked to be remembered |
+| memory | `mem_recall` | R | search what was remembered |
+| memory | `mem_forget` | W | forget a line (restorable) |
+| memory | `mem_list` | R | list remembered lines grouped 关于我 / 我的习惯 / 我在办的事 |
+| news | `news_search` | R | search frontier items relevant to him (already filtered and rewritten) |
+| news | `news_for_me` | R | today's pushes for him (≤ 2), each with three plain sentences and a source link |
+| news | `news_feedback` | W | "少推点" / "这类不看" → stored as a preference |
+| trials | `trial_prescreen` | R | trials he may fit by structured criteria (fast), with what is unknown |
+| trials | `trial_match_start` | W ✋ | start a per-criterion match on the platform for one trial; requires `confirm_token` (his consent) |
+| trials | `trial_match_result` | R | status and verdicts of his match runs |
+| knowledge | `kb_literature` | R | literature search (EviMed search API) |
+| knowledge | `kb_guideline` | R | guideline search |
+| knowledge | `kb_label` | R | drug label (说明书) lookup |
+| knowledge | `kb_insurance` | R | reimbursement / insurance status of a drug (local table, sourced) |
+| clock | `today` | R | server date and time, his next events — the model calls this when unsure of the date |
+
+✋ = `x-superline-confirm`.
+
+## Confirmation (two gates)
+
+1. **App gate (A2).** Before calling a ✋ tool the app fetches `GET /app/v1/proposals/{id}` (or
+   `/app/v1/consents/{trial_id}`), shows a native confirm card, and only on the patient's tap calls
+   `POST /app/v1/confirm` → `{confirm_token}`; it then calls the tool with `confirm_token` injected.
+   The token never enters the model's context.
+2. **Server gate (S1).** ✋ handlers reject a missing/used/expired/mismatched token with
+   `confirm_required` / `confirm_invalid` / `confirm_expired` and `say` = "请先在 Super-Line 里点确认".
+   Tokens: one-time, bound to `(patient, proposal_id | trial_id)`, valid 10 minutes.
+   Until A2 exists (stock Mika), the operator can mint a token with `POST /admin/confirm` to test the
+   flow; the hospital site's own submit button also requires a token and otherwise shows
+   "请在 Super-Line 里确认后提交".
+
+## Fixture walk (`contracts/fixtures/tools-walk.json`)
+
+A recorded sequence of `tools/call` requests and expected result shapes covering the four flows of
+the plan (check-in + due scale, booking with confirm, lab result + forecast, what-if). S1's replay
+test must pass it; T2 grows it.

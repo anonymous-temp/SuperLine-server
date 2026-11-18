@@ -1,0 +1,14 @@
+Metadata-Version: 2.4
+Name: superline
+Version: 0.1.0
+Summary: Super-Line server: ledger, tools, population engine, forecast interface, integrations, web
+Requires-Python: >=3.12
+Requires-Dist: starlette==0.46.2
+Requires-Dist: uvicorn==0.34.3
+Requires-Dist: numpy==2.2.6
+Requires-Dist: httpx==0.28.1
+Requires-Dist: python-multipart==0.0.20
+Provides-Extra: dev
+Requires-Dist: pytest==8.4.1; extra == "dev"
+Requires-Dist: jsonschema==4.24.0; extra == "dev"
+Requires-Dist: pytest-asyncio==1.0.0; extra == "dev"

@@ -1,0 +1,3414 @@
+{
+    "updatedAt": "2026-11-16 18:07:12",
+    "totalPatients": 100,
+    "distributions": [
+        {
+            "field": "point_2",
+            "name": "药品通用名",
+            "fieldCount": 74,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "瑞维鲁胺片",
+                    "count": 35
+                },
+                {
+                    "value": "注射用双羟萘酸曲普瑞林",
+                    "count": 31
+                },
+                {
+                    "value": "醋酸戈舍瑞林缓释植入剂",
+                    "count": 23
+                },
+                {
+                    "value": "地舒单抗注射液",
+                    "count": 21
+                },
+                {
+                    "value": "比卡鲁胺片",
+                    "count": 16
+                },
+                {
+                    "value": "注射用醋酸地加瑞克",
+                    "count": 11
+                },
+                {
+                    "value": "阿帕他胺片",
+                    "count": 9
+                },
+                {
+                    "value": "达罗他胺片",
+                    "count": 6
+                },
+                {
+                    "value": "恩扎卢胺软胶囊",
+                    "count": 3
+                },
+                {
+                    "value": "注射用醋酸亮丙瑞林微球",
+                    "count": 3
+                },
+                {
+                    "value": "注射用戈舍瑞林微球",
+                    "count": 1
+                },
+                {
+                    "value": "注射用醋酸曲普瑞林微球",
+                    "count": 1
+                },
+                {
+                    "value": "盐酸坦索罗辛缓释胶囊",
+                    "count": 1
+                },
+                {
+                    "value": "醋酸曲普瑞林注射液",
+                    "count": 1
+                },
+                {
+                    "value": "骨化三醇软胶囊",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_3",
+            "name": "药品成分",
+            "fieldCount": 78,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "瑞维鲁胺",
+                    "count": 36
+                },
+                {
+                    "value": "双羟萘酸曲普瑞林",
+                    "count": 31
+                },
+                {
+                    "value": "戈舍瑞林",
+                    "count": 28
+                },
+                {
+                    "value": "地舒单抗",
+                    "count": 21
+                },
+                {
+                    "value": "比卡鲁胺",
+                    "count": 21
+                },
+                {
+                    "value": "地加瑞克",
+                    "count": 12
+                },
+                {
+                    "value": "阿帕他胺",
+                    "count": 11
+                },
+                {
+                    "value": "亮丙瑞林",
+                    "count": 8
+                },
+                {
+                    "value": "达罗他胺",
+                    "count": 7
+                },
+                {
+                    "value": "曲普瑞林",
+                    "count": 6
+                },
+                {
+                    "value": "恩扎卢胺",
+                    "count": 4
+                },
+                {
+                    "value": "多西他赛",
+                    "count": 1
+                },
+                {
+                    "value": "盐酸坦索罗辛",
+                    "count": 1
+                },
+                {
+                    "value": "阿比特龙",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_4",
+            "name": "药品商品名",
+            "fieldCount": 69,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "艾瑞恩",
+                    "count": 33
+                },
+                {
+                    "value": "达菲林",
+                    "count": 27
+                },
+                {
+                    "value": "诺雷得",
+                    "count": 18
+                },
+                {
+                    "value": "费蒙格",
+                    "count": 11
+                },
+                {
+                    "value": "安森珂",
+                    "count": 8
+                },
+                {
+                    "value": "诺倍戈",
+                    "count": 6
+                },
+                {
+                    "value": "安加维",
+                    "count": 5
+                },
+                {
+                    "value": "安可坦",
+                    "count": 3
+                },
+                {
+                    "value": "康士得",
+                    "count": 1
+                },
+                {
+                    "value": "抑那通",
+                    "count": 1
+                },
+                {
+                    "value": "百拓维",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_18",
+            "name": "就诊类型",
+            "fieldCount": 100,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "门急诊",
+                    "count": 97
+                },
+                {
+                    "value": "住院",
+                    "count": 74
+                }
+            ]
+        },
+        {
+            "field": "point_22",
+            "name": "是否吸烟",
+            "fieldCount": 90,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "否",
+                    "count": 47
+                },
+                {
+                    "value": "是",
+                    "count": 43
+                }
+            ]
+        },
+        {
+            "field": "point_25",
+            "name": "是否戒烟",
+            "fieldCount": 43,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 25
+                },
+                {
+                    "value": "否",
+                    "count": 18
+                }
+            ]
+        },
+        {
+            "field": "point_35",
+            "name": "评估情况",
+            "fieldCount": 8,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "有可测量病灶",
+                    "count": 4
+                },
+                {
+                    "value": "有可评估病灶",
+                    "count": 3
+                },
+                {
+                    "value": "无靶病灶\/不能判定",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_53",
+            "name": "药品所属治疗线次",
+            "fieldCount": 78,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "一线",
+                    "count": 40
+                },
+                {
+                    "value": "辅助治疗",
+                    "count": 31
+                },
+                {
+                    "value": "新辅助治疗",
+                    "count": 18
+                },
+                {
+                    "value": "二线",
+                    "count": 4
+                }
+            ]
+        },
+        {
+            "field": "point_55",
+            "name": "给药途径",
+            "fieldCount": 7,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "肌内注射",
+                    "count": 5
+                },
+                {
+                    "value": "口服",
+                    "count": 3
+                },
+                {
+                    "value": "皮下注射",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_56",
+            "name": "用药频次\/时间",
+            "fieldCount": 48,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "每日1次",
+                    "count": 37
+                },
+                {
+                    "value": "每84日1次",
+                    "count": 22
+                },
+                {
+                    "value": "每28日1次",
+                    "count": 7
+                },
+                {
+                    "value": "每日2次",
+                    "count": 3
+                },
+                {
+                    "value": "每30日1次",
+                    "count": 2
+                },
+                {
+                    "value": "即刻",
+                    "count": 1
+                },
+                {
+                    "value": "每21日1次",
+                    "count": 1
+                },
+                {
+                    "value": "每日3次",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_87",
+            "name": "AE分级",
+            "fieldCount": 47,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "1级",
+                    "count": 47
+                }
+            ]
+        },
+        {
+            "field": "point_107",
+            "name": "肿瘤转移部位",
+            "fieldCount": 44,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "骨转移",
+                    "count": 32
+                },
+                {
+                    "value": "淋巴结转移",
+                    "count": 17
+                },
+                {
+                    "value": "远处淋巴结转移",
+                    "count": 5
+                },
+                {
+                    "value": "盆腔转移",
+                    "count": 3
+                },
+                {
+                    "value": "肺转移",
+                    "count": 3
+                },
+                {
+                    "value": "其他部位转移",
+                    "count": 1
+                },
+                {
+                    "value": "肝转移",
+                    "count": 1
+                },
+                {
+                    "value": "腹膜转移",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_141",
+            "name": "诊断名称",
+            "fieldCount": 53,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "原发性高血压",
+                    "count": 11
+                },
+                {
+                    "value": "2型糖尿病",
+                    "count": 10
+                },
+                {
+                    "value": "前列腺癌",
+                    "count": 9
+                },
+                {
+                    "value": "前列腺增生",
+                    "count": 8
+                },
+                {
+                    "value": "糖尿病",
+                    "count": 7
+                },
+                {
+                    "value": "高血压2级",
+                    "count": 7
+                },
+                {
+                    "value": "高血压",
+                    "count": 6
+                },
+                {
+                    "value": "冠状动脉粥样硬化性心脏病",
+                    "count": 5
+                },
+                {
+                    "value": "PSA升高",
+                    "count": 3
+                },
+                {
+                    "value": "冠心病",
+                    "count": 3
+                },
+                {
+                    "value": "高血压病2级",
+                    "count": 3
+                },
+                {
+                    "value": "低钙血症",
+                    "count": 2
+                },
+                {
+                    "value": "甲状腺术后",
+                    "count": 2
+                },
+                {
+                    "value": "脑梗死",
+                    "count": 2
+                },
+                {
+                    "value": "高脂血症",
+                    "count": 2
+                },
+                {
+                    "value": "高血压3级",
+                    "count": 2
+                },
+                {
+                    "value": "中风",
+                    "count": 1
+                },
+                {
+                    "value": "乙型肝炎小三阳",
+                    "count": 1
+                },
+                {
+                    "value": "乙肝",
+                    "count": 1
+                },
+                {
+                    "value": "冠心病 支架术后",
+                    "count": 1
+                },
+                {
+                    "value": "冠状动脉粥样硬化",
+                    "count": 1
+                },
+                {
+                    "value": "前列腺术后",
+                    "count": 1
+                },
+                {
+                    "value": "前列腺术后伤口拆线",
+                    "count": 1
+                },
+                {
+                    "value": "前列腺术后拆线",
+                    "count": 1
+                },
+                {
+                    "value": "前列腺根治性切除术后",
+                    "count": 1
+                },
+                {
+                    "value": "前列腺炎",
+                    "count": 1
+                },
+                {
+                    "value": "前列腺电切术后",
+                    "count": 1
+                },
+                {
+                    "value": "化疗后骨髓抑制",
+                    "count": 1
+                },
+                {
+                    "value": "十二指肠溃疡",
+                    "count": 1
+                },
+                {
+                    "value": "双肾囊肿（后天性）",
+                    "count": 1
+                },
+                {
+                    "value": "反流性食管炎",
+                    "count": 1
+                },
+                {
+                    "value": "右手小指术后",
+                    "count": 1
+                },
+                {
+                    "value": "室性早搏",
+                    "count": 1
+                },
+                {
+                    "value": "尿道炎",
+                    "count": 1
+                },
+                {
+                    "value": "左侧肘关节痛风石切除术后",
+                    "count": 1
+                },
+                {
+                    "value": "左肾挛缩",
+                    "count": 1
+                },
+                {
+                    "value": "心律失常",
+                    "count": 1
+                },
+                {
+                    "value": "心房扑动",
+                    "count": 1
+                },
+                {
+                    "value": "心房颤动",
+                    "count": 1
+                },
+                {
+                    "value": "慢性阻塞性肺病",
+                    "count": 1
+                },
+                {
+                    "value": "房室传导阻滞",
+                    "count": 1
+                },
+                {
+                    "value": "支气管哮喘",
+                    "count": 1
+                },
+                {
+                    "value": "焦虑症",
+                    "count": 1
+                },
+                {
+                    "value": "甲状腺功能减退症",
+                    "count": 1
+                },
+                {
+                    "value": "甲状腺恶性肿瘤",
+                    "count": 1
+                },
+                {
+                    "value": "稳定型心绞痛",
+                    "count": 1
+                },
+                {
+                    "value": "窦性心动过缓",
+                    "count": 1
+                },
+                {
+                    "value": "结肠息肉",
+                    "count": 1
+                },
+                {
+                    "value": "肛门息肉术后",
+                    "count": 1
+                },
+                {
+                    "value": "肝移植术后",
+                    "count": 1
+                },
+                {
+                    "value": "肩周炎",
+                    "count": 1
+                },
+                {
+                    "value": "肺结核",
+                    "count": 1
+                },
+                {
+                    "value": "肺结节",
+                    "count": 1
+                },
+                {
+                    "value": "肾囊肿",
+                    "count": 1
+                },
+                {
+                    "value": "肾恶性肿瘤",
+                    "count": 1
+                },
+                {
+                    "value": "肾结石",
+                    "count": 1
+                },
+                {
+                    "value": "胃恶性肿瘤",
+                    "count": 1
+                },
+                {
+                    "value": "脑动脉狭窄",
+                    "count": 1
+                },
+                {
+                    "value": "腰椎椎管狭窄",
+                    "count": 1
+                },
+                {
+                    "value": "腹股沟疝",
+                    "count": 1
+                },
+                {
+                    "value": "膀胱过度活动症",
+                    "count": 1
+                },
+                {
+                    "value": "贲门恶性肿瘤术后",
+                    "count": 1
+                },
+                {
+                    "value": "阑尾切除术后",
+                    "count": 1
+                },
+                {
+                    "value": "阵发性心房颤动",
+                    "count": 1
+                },
+                {
+                    "value": "陈旧性肺结核",
+                    "count": 1
+                },
+                {
+                    "value": "陈旧性脑梗死",
+                    "count": 1
+                },
+                {
+                    "value": "高尿酸血症",
+                    "count": 1
+                },
+                {
+                    "value": "高血压病3级",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_142",
+            "name": "医院名称",
+            "fieldCount": 99,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "中国人民解放军总医院第三医学中心",
+                    "count": 92
+                },
+                {
+                    "value": "中国人民解放军总医院第一医学中心",
+                    "count": 35
+                },
+                {
+                    "value": "宁夏医科大学总医院",
+                    "count": 3
+                },
+                {
+                    "value": "中国人民解放军总医院",
+                    "count": 2
+                },
+                {
+                    "value": "中国人民解放军总医院第七医学中心",
+                    "count": 2
+                },
+                {
+                    "value": "中国人民解放军总医院第四医学中心",
+                    "count": 2
+                },
+                {
+                    "value": "内蒙古包钢医院",
+                    "count": 2
+                },
+                {
+                    "value": "北京大学首钢医院",
+                    "count": 2
+                },
+                {
+                    "value": "南阳市中心医院",
+                    "count": 2
+                },
+                {
+                    "value": "唐山市工人医院",
+                    "count": 2
+                },
+                {
+                    "value": "邯郸市中心医院",
+                    "count": 2
+                },
+                {
+                    "value": "东胜区人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "中国中医科学院广安门医院",
+                    "count": 1
+                },
+                {
+                    "value": "中国人民解放军总医院第五医学中心",
+                    "count": 1
+                },
+                {
+                    "value": "中国人民解放军联勤保障部队第九八九医院",
+                    "count": 1
+                },
+                {
+                    "value": "乌海市海勃湾区人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "五原县人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "亳州市人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "佳木斯市中心医院",
+                    "count": 1
+                },
+                {
+                    "value": "兰州大学第一医院",
+                    "count": 1
+                },
+                {
+                    "value": "内蒙古医科大学附属医院",
+                    "count": 1
+                },
+                {
+                    "value": "北京京煤集团总医院",
+                    "count": 1
+                },
+                {
+                    "value": "北京大学第一医院",
+                    "count": 1
+                },
+                {
+                    "value": "北京市仁和医院",
+                    "count": 1
+                },
+                {
+                    "value": "北京市房山区良乡医院",
+                    "count": 1
+                },
+                {
+                    "value": "北京清华长庚医院",
+                    "count": 1
+                },
+                {
+                    "value": "华中科技大学同济医学院附属同济医院",
+                    "count": 1
+                },
+                {
+                    "value": "华北理工大学附属医院",
+                    "count": 1
+                },
+                {
+                    "value": "南昌大学第二附属医院",
+                    "count": 1
+                },
+                {
+                    "value": "南阳市第二人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "吉林大学第一医院",
+                    "count": 1
+                },
+                {
+                    "value": "吉林市中心医院",
+                    "count": 1
+                },
+                {
+                    "value": "呼伦贝尔市人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "哈尔滨医科大学附属第一医院",
+                    "count": 1
+                },
+                {
+                    "value": "哈尔滨医科大学附属第二医院",
+                    "count": 1
+                },
+                {
+                    "value": "哈尔滨医科大学附属第四医院",
+                    "count": 1
+                },
+                {
+                    "value": "唐山市中医医院",
+                    "count": 1
+                },
+                {
+                    "value": "商丘市第一人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "复旦大学附属中山医院",
+                    "count": 1
+                },
+                {
+                    "value": "大庆油田总医院",
+                    "count": 1
+                },
+                {
+                    "value": "大庆龙南医院",
+                    "count": 1
+                },
+                {
+                    "value": "孝感市中心医院",
+                    "count": 1
+                },
+                {
+                    "value": "安徽医科大学第一附属医院",
+                    "count": 1
+                },
+                {
+                    "value": "安徽医科大学附属巢湖医院",
+                    "count": 1
+                },
+                {
+                    "value": "宜昌市中心人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "山东大学齐鲁医院(青岛)",
+                    "count": 1
+                },
+                {
+                    "value": "山西省肿瘤医院",
+                    "count": 1
+                },
+                {
+                    "value": "平煤神马医疗集团总医院",
+                    "count": 1
+                },
+                {
+                    "value": "怀安县医院",
+                    "count": 1
+                },
+                {
+                    "value": "朝阳市第二医院",
+                    "count": 1
+                },
+                {
+                    "value": "枣庄市立医院",
+                    "count": 1
+                },
+                {
+                    "value": "武安市第一人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "江苏省人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "河北医科大学第二医院",
+                    "count": 1
+                },
+                {
+                    "value": "河南省人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "河西学院附属张掖人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "泰和县中医院",
+                    "count": 1
+                },
+                {
+                    "value": "涞源县医院",
+                    "count": 1
+                },
+                {
+                    "value": "清河县人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "烟台山医院",
+                    "count": 1
+                },
+                {
+                    "value": "石家庄市人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "福州市第一总医院",
+                    "count": 1
+                },
+                {
+                    "value": "福建医科大学附属协和医院",
+                    "count": 1
+                },
+                {
+                    "value": "空军特色医学中心",
+                    "count": 1
+                },
+                {
+                    "value": "绥化市人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "聊城市人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "聊城市第二人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "虞城县人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "衡水市人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "通辽市第二人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "遵化市人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "邯郸市第一医院",
+                    "count": 1
+                },
+                {
+                    "value": "邯郸市肥乡区中心医院",
+                    "count": 1
+                },
+                {
+                    "value": "郑州大学第一附属医院",
+                    "count": 1
+                },
+                {
+                    "value": "鄂尔多斯市第二人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "鄂托克前旗人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "银川市第一人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "长治医学院附属和平医院",
+                    "count": 1
+                },
+                {
+                    "value": "阳泉市第一人民医院",
+                    "count": 1
+                },
+                {
+                    "value": "青岛大学附属医院",
+                    "count": 1
+                },
+                {
+                    "value": "青海大学附属医院",
+                    "count": 1
+                },
+                {
+                    "value": "黑河市第一人民医院",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_143",
+            "name": "基因名称",
+            "fieldCount": 1,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "微卫星不稳定性（MSI）\/微卫星稳定（MSS）",
+                    "count": 1
+                },
+                {
+                    "value": "肿瘤突变负荷（TMB）\/非TMB-H（非高肿瘤突变负荷）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_144",
+            "name": "厂商",
+            "fieldCount": 60,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "江苏恒瑞医药股份有限公司",
+                    "count": 32
+                },
+                {
+                    "value": "IPSEN PHARMA",
+                    "count": 19
+                },
+                {
+                    "value": "AstraZeneca UK Limited",
+                    "count": 10
+                },
+                {
+                    "value": "Bayer HealthCare Pharmaceuticals Inc.",
+                    "count": 6
+                },
+                {
+                    "value": "Ferring Pharmaceuticals A\/S",
+                    "count": 6
+                },
+                {
+                    "value": "Janssen-Cilag International NV",
+                    "count": 6
+                },
+                {
+                    "value": "Amgen Inc.",
+                    "count": 5
+                },
+                {
+                    "value": "Astellas Pharma Europe B.V.",
+                    "count": 2
+                },
+                {
+                    "value": "Takeda Pharmaceutical Company Limited",
+                    "count": 1
+                },
+                {
+                    "value": "山东绿叶制药有限公司",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_145",
+            "name": "药品规格",
+            "fieldCount": 62,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "80mg",
+                    "count": 37
+                },
+                {
+                    "value": "15mg",
+                    "count": 14
+                },
+                {
+                    "value": "60mg",
+                    "count": 7
+                },
+                {
+                    "value": "10.8mg\/支（以戈舍瑞林计）",
+                    "count": 6
+                },
+                {
+                    "value": "22.5mg",
+                    "count": 6
+                },
+                {
+                    "value": "300mg",
+                    "count": 6
+                },
+                {
+                    "value": "120mg\/1.7ml",
+                    "count": 5
+                },
+                {
+                    "value": "40mg",
+                    "count": 3
+                },
+                {
+                    "value": "50mg",
+                    "count": 2
+                },
+                {
+                    "value": "11.25mg",
+                    "count": 1
+                },
+                {
+                    "value": "3.6mg",
+                    "count": 1
+                },
+                {
+                    "value": "3.6mg\/支(以戈舍瑞林计)",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_146",
+            "name": "是否有肿瘤家族史",
+            "fieldCount": 89,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "无肿瘤家族史",
+                    "count": 82
+                },
+                {
+                    "value": "主疾病家族史",
+                    "count": 7
+                }
+            ]
+        },
+        {
+            "field": "point_147",
+            "name": "TNM分期",
+            "fieldCount": 56,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "IV",
+                    "count": 36
+                },
+                {
+                    "value": "II",
+                    "count": 11
+                },
+                {
+                    "value": "III",
+                    "count": 9
+                }
+            ]
+        },
+        {
+            "field": "point_153",
+            "name": "是否有分期",
+            "fieldCount": 58,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 58
+                }
+            ]
+        },
+        {
+            "field": "point_154",
+            "name": "是否评估",
+            "fieldCount": 10,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 8
+                },
+                {
+                    "value": "否",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_156",
+            "name": "是否有复发\/转移",
+            "fieldCount": 94,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "无",
+                    "count": 47
+                },
+                {
+                    "value": "转移",
+                    "count": 47
+                }
+            ]
+        },
+        {
+            "field": "point_157",
+            "name": "是否有体格检查",
+            "fieldCount": 39,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 39
+                }
+            ]
+        },
+        {
+            "field": "point_158",
+            "name": "ECOG评分",
+            "fieldCount": 95,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "1",
+                    "count": 92
+                },
+                {
+                    "value": "0",
+                    "count": 4
+                },
+                {
+                    "value": "2",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_160",
+            "name": "是否药品治疗",
+            "fieldCount": 100,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 79
+                },
+                {
+                    "value": "否",
+                    "count": 21
+                }
+            ]
+        },
+        {
+            "field": "point_161",
+            "name": "是否免疫组化",
+            "fieldCount": 31,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 31
+                }
+            ]
+        },
+        {
+            "field": "point_162",
+            "name": "是否手术治疗",
+            "fieldCount": 99,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 65
+                },
+                {
+                    "value": "否",
+                    "count": 34
+                }
+            ]
+        },
+        {
+            "field": "point_163",
+            "name": "是否介入治疗",
+            "fieldCount": 2,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "否",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_164",
+            "name": "是否放射治疗",
+            "fieldCount": 20,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 15
+                },
+                {
+                    "value": "否",
+                    "count": 5
+                }
+            ]
+        },
+        {
+            "field": "point_167",
+            "name": "是否其他治疗",
+            "fieldCount": 5,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "否",
+                    "count": 4
+                },
+                {
+                    "value": "是",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_168",
+            "name": "是否有不良事件",
+            "fieldCount": 90,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 76
+                },
+                {
+                    "value": "否",
+                    "count": 14
+                }
+            ]
+        },
+        {
+            "field": "point_169",
+            "name": "是否有病理",
+            "fieldCount": 77,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 77
+                }
+            ]
+        },
+        {
+            "field": "point_171",
+            "name": "病理结论",
+            "fieldCount": 77,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "腺癌",
+                    "count": 77
+                },
+                {
+                    "value": "导管腺癌",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_172",
+            "name": "是否基因检测",
+            "fieldCount": 2,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_174",
+            "name": "免疫组化定性结果",
+            "fieldCount": 31,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "阴性",
+                    "count": 20
+                },
+                {
+                    "value": "阳性",
+                    "count": 11
+                }
+            ]
+        },
+        {
+            "field": "point_175",
+            "name": "免疫组化阳性强度结果",
+            "fieldCount": 11,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "（+）",
+                    "count": 10
+                },
+                {
+                    "value": "（++）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_181",
+            "name": "手术目的",
+            "fieldCount": 32,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "根治性",
+                    "count": 32
+                }
+            ]
+        },
+        {
+            "field": "point_182",
+            "name": "手术名称",
+            "fieldCount": 63,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "前列腺癌根治术",
+                    "count": 29
+                },
+                {
+                    "value": "腹腔镜下前列腺根治切除术",
+                    "count": 13
+                },
+                {
+                    "value": "机器人辅助腹腔镜下前列腺根治性切除术",
+                    "count": 6
+                },
+                {
+                    "value": "机器人辅助腹腔镜下前列腺癌根治性切除术",
+                    "count": 4
+                },
+                {
+                    "value": "机器人辅助腹腔镜下前列腺癌根治术",
+                    "count": 3
+                },
+                {
+                    "value": "机器人辅助经腹腔镜下前列腺癌根治性切除术（双侧筋膜外）",
+                    "count": 2
+                },
+                {
+                    "value": "双侧盆腔淋巴结清扫术（双侧筋膜外）",
+                    "count": 1
+                },
+                {
+                    "value": "机器人辅助根治性前列腺切除术",
+                    "count": 1
+                },
+                {
+                    "value": "机器人辅助腹腔镜下前列腺根治性切除术（双侧筋膜外）",
+                    "count": 1
+                },
+                {
+                    "value": "机器人辅助腹腔镜下前列腺癌根治性切除术（双侧筋膜内）",
+                    "count": 1
+                },
+                {
+                    "value": "机器人辅助腹腔镜下前列腺癌根治性切除术（左侧筋膜内、右侧筋膜外）",
+                    "count": 1
+                },
+                {
+                    "value": "淋巴结清扫术",
+                    "count": 1
+                },
+                {
+                    "value": "盆腔淋巴结根治性切除术",
+                    "count": 1
+                },
+                {
+                    "value": "盆腔淋巴结清扫术",
+                    "count": 1
+                },
+                {
+                    "value": "经尿道前列腺激光切除术-TULIP手术",
+                    "count": 1
+                },
+                {
+                    "value": "胆囊切除术",
+                    "count": 1
+                },
+                {
+                    "value": "腹腔镜前列腺癌根治术",
+                    "count": 1
+                },
+                {
+                    "value": "达芬奇机器人前列腺根治切除术",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_188",
+            "name": "放疗方案",
+            "fieldCount": 2,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "不详",
+                    "count": 1
+                },
+                {
+                    "value": "局部放疗",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_190",
+            "name": "AE结局",
+            "fieldCount": 73,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "持续",
+                    "count": 42
+                },
+                {
+                    "value": "好转",
+                    "count": 30
+                },
+                {
+                    "value": "恢复",
+                    "count": 4
+                }
+            ]
+        },
+        {
+            "field": "point_215",
+            "name": "AE名称",
+            "fieldCount": 76,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "漏尿",
+                    "count": 30
+                },
+                {
+                    "value": "潮热",
+                    "count": 30
+                },
+                {
+                    "value": "乏力",
+                    "count": 13
+                },
+                {
+                    "value": "皮疹",
+                    "count": 5
+                },
+                {
+                    "value": "体重增加",
+                    "count": 3
+                },
+                {
+                    "value": "尿频",
+                    "count": 3
+                },
+                {
+                    "value": "腹泻",
+                    "count": 3
+                },
+                {
+                    "value": "便秘",
+                    "count": 2
+                },
+                {
+                    "value": "关节痛",
+                    "count": 2
+                },
+                {
+                    "value": "骨质疏松",
+                    "count": 2
+                },
+                {
+                    "value": "味觉障碍",
+                    "count": 1
+                },
+                {
+                    "value": "多汗症",
+                    "count": 1
+                },
+                {
+                    "value": "头晕",
+                    "count": 1
+                },
+                {
+                    "value": "左下肢水肿",
+                    "count": 1
+                },
+                {
+                    "value": "心脏不适",
+                    "count": 1
+                },
+                {
+                    "value": "恶心",
+                    "count": 1
+                },
+                {
+                    "value": "皮肤反应",
+                    "count": 1
+                },
+                {
+                    "value": "皮肤干痒",
+                    "count": 1
+                },
+                {
+                    "value": "胃肠道反应",
+                    "count": 1
+                },
+                {
+                    "value": "胃胀",
+                    "count": 1
+                },
+                {
+                    "value": "胸闷",
+                    "count": 1
+                },
+                {
+                    "value": "血尿",
+                    "count": 1
+                },
+                {
+                    "value": "贫血",
+                    "count": 1
+                },
+                {
+                    "value": "转氨酶升高",
+                    "count": 1
+                },
+                {
+                    "value": "高血压",
+                    "count": 1
+                },
+                {
+                    "value": "高血糖症",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_250",
+            "name": "免疫组化名称",
+            "fieldCount": 31,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "HER2",
+                    "count": 31
+                },
+                {
+                    "value": "PD-L1（CPS）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_265",
+            "name": "是否有ECOG评分",
+            "fieldCount": 95,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 95
+                }
+            ]
+        },
+        {
+            "field": "point_291",
+            "name": "是否有检验",
+            "fieldCount": 100,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 100
+                }
+            ]
+        },
+        {
+            "field": "point_292",
+            "name": "检验的具体项目",
+            "fieldCount": 100,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "肿瘤标志物",
+                    "count": 99
+                },
+                {
+                    "value": "肝功能",
+                    "count": 40
+                },
+                {
+                    "value": "肾功能",
+                    "count": 39
+                },
+                {
+                    "value": "血脂",
+                    "count": 26
+                }
+            ]
+        },
+        {
+            "field": "point_351",
+            "name": "前列腺癌-II期具体分期",
+            "fieldCount": 8,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "IIC",
+                    "count": 6
+                },
+                {
+                    "value": "IIB",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_352",
+            "name": "前列腺癌-III期具体分期",
+            "fieldCount": 9,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "IIIA",
+                    "count": 4
+                },
+                {
+                    "value": "IIIC",
+                    "count": 3
+                },
+                {
+                    "value": "IIIB",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_353",
+            "name": "前列腺癌-IV期具体分期",
+            "fieldCount": 28,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "IVB",
+                    "count": 23
+                },
+                {
+                    "value": "IVA",
+                    "count": 5
+                }
+            ]
+        },
+        {
+            "field": "point_373",
+            "name": "分化程度",
+            "fieldCount": 1,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "高分化",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_381",
+            "name": "购药途径",
+            "fieldCount": 7,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "医院",
+                    "count": 7
+                }
+            ]
+        },
+        {
+            "field": "point_397",
+            "name": "药品属性",
+            "fieldCount": 75,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "内分泌治疗药物",
+                    "count": 73
+                },
+                {
+                    "value": "靶向药物",
+                    "count": 17
+                },
+                {
+                    "value": "化疗药物",
+                    "count": 2
+                },
+                {
+                    "value": "ADC药物",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_403",
+            "name": "放疗部位",
+            "fieldCount": 3,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "腹部",
+                    "count": 2
+                },
+                {
+                    "value": "其他",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_474",
+            "name": "基因检测方法",
+            "fieldCount": 1,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "NGS（二代测序）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_476",
+            "name": "样本类型",
+            "fieldCount": 2,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "组织",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_479",
+            "name": "患病亲属关系",
+            "fieldCount": 7,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "父亲",
+                    "count": 3
+                },
+                {
+                    "value": "兄弟姐妹",
+                    "count": 2
+                },
+                {
+                    "value": "其他",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_484",
+            "name": "Gleason评分（主要形态等级）",
+            "fieldCount": 89,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "4分",
+                    "count": 69
+                },
+                {
+                    "value": "3分",
+                    "count": 20
+                },
+                {
+                    "value": "5分",
+                    "count": 9
+                },
+                {
+                    "value": "2分",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_485",
+            "name": "Gleason评分（次要形态等级）",
+            "fieldCount": 89,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "4分",
+                    "count": 49
+                },
+                {
+                    "value": "3分",
+                    "count": 28
+                },
+                {
+                    "value": "5分",
+                    "count": 24
+                }
+            ]
+        },
+        {
+            "field": "point_488",
+            "name": "来源",
+            "fieldCount": 74,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "口述",
+                    "count": 74
+                }
+            ]
+        },
+        {
+            "field": "point_490",
+            "name": "剂量单位",
+            "fieldCount": 43,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "mg",
+                    "count": 38
+                },
+                {
+                    "value": "支",
+                    "count": 3
+                },
+                {
+                    "value": "g",
+                    "count": 2
+                },
+                {
+                    "value": "片",
+                    "count": 1
+                },
+                {
+                    "value": "瓶",
+                    "count": 1
+                },
+                {
+                    "value": "粒",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_567",
+            "name": "确诊前有无糖尿病",
+            "fieldCount": 82,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "无",
+                    "count": 65
+                },
+                {
+                    "value": "有",
+                    "count": 17
+                }
+            ]
+        },
+        {
+            "field": "point_568",
+            "name": "服用2代AR后，有无血糖变化",
+            "fieldCount": 24,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "无",
+                    "count": 20
+                },
+                {
+                    "value": "有",
+                    "count": 4
+                }
+            ]
+        },
+        {
+            "field": "point_579",
+            "name": "病理取材部位",
+            "fieldCount": 54,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "前列腺",
+                    "count": 54
+                }
+            ]
+        },
+        {
+            "field": "point_602",
+            "name": "是否伴随用药",
+            "fieldCount": 3,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "否",
+                    "count": 2
+                },
+                {
+                    "value": "是",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_603",
+            "name": "是否联合治疗",
+            "fieldCount": 2,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_627",
+            "name": "是否有进行ICIQ尿失禁量表评估",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 50
+                }
+            ]
+        },
+        {
+            "field": "point_629",
+            "name": "1.在过去4周内，您漏尿的频率如何",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "每天数次（4分）",
+                    "count": 23
+                },
+                {
+                    "value": "每周两到三次（2分）",
+                    "count": 15
+                },
+                {
+                    "value": "约每周一次或更少（1分）",
+                    "count": 11
+                },
+                {
+                    "value": "从不（0分）",
+                    "count": 10
+                },
+                {
+                    "value": "约每天一次（3分）",
+                    "count": 3
+                }
+            ]
+        },
+        {
+            "field": "point_630",
+            "name": "2.您每次漏尿的量如何",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "少量漏尿（2分）",
+                    "count": 35
+                },
+                {
+                    "value": "不漏尿（0分）",
+                    "count": 10
+                },
+                {
+                    "value": "中量漏尿（4分）",
+                    "count": 10
+                },
+                {
+                    "value": "大量漏尿（6分）",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_632",
+            "name": "您何时发生漏尿",
+            "fieldCount": 42,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "咳嗽\/打喷嚏时",
+                    "count": 36
+                },
+                {
+                    "value": "活动\/运动时",
+                    "count": 33
+                },
+                {
+                    "value": "上厕所前来不及",
+                    "count": 8
+                },
+                {
+                    "value": "没有明显原因",
+                    "count": 3
+                },
+                {
+                    "value": "持续性漏尿",
+                    "count": 1
+                },
+                {
+                    "value": "睡眠时",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_633",
+            "name": "是否有进行尿垫试验",
+            "fieldCount": 48,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 48
+                }
+            ]
+        },
+        {
+            "field": "point_638",
+            "name": "漏尿严重程度分级",
+            "fieldCount": 48,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "正常<2g",
+                    "count": 27
+                },
+                {
+                    "value": "轻度2~10g",
+                    "count": 13
+                },
+                {
+                    "value": "中度 10~50g",
+                    "count": 8
+                },
+                {
+                    "value": "重度>50g",
+                    "count": 3
+                }
+            ]
+        },
+        {
+            "field": "point_640",
+            "name": "是否有进行EPIC-26 QoL",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 50
+                }
+            ]
+        },
+        {
+            "field": "point_642",
+            "name": "1.过去4周内，您是否能控制排尿（漏尿控制能力）",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "大多数时候能控制（4分）",
+                    "count": 29
+                },
+                {
+                    "value": "有时候不能控制（3分）",
+                    "count": 11
+                },
+                {
+                    "value": "只能控制一点（2分）",
+                    "count": 8
+                },
+                {
+                    "value": "完全能控制（5分）",
+                    "count": 8
+                }
+            ]
+        },
+        {
+            "field": "point_643",
+            "name": "2.过去4周内，您平均每天使用几块尿垫\/护垫",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "不使用（0分）",
+                    "count": 32
+                },
+                {
+                    "value": "1块（1分）",
+                    "count": 12
+                },
+                {
+                    "value": "3块及以上（3分）",
+                    "count": 7
+                },
+                {
+                    "value": "2块（2分）",
+                    "count": 4
+                }
+            ]
+        },
+        {
+            "field": "point_644",
+            "name": "3.尿漏对您生活的总体影响程度如何",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "轻微影响（4分）",
+                    "count": 32
+                },
+                {
+                    "value": "中度影响（3分）",
+                    "count": 9
+                },
+                {
+                    "value": "没有影响（5分）",
+                    "count": 8
+                },
+                {
+                    "value": "相当大影响（2分）",
+                    "count": 5
+                },
+                {
+                    "value": "极大影响（1分）",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_645",
+            "name": "4.漏尿（漏尿问题）对您来说是一个多大的烦恼",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "小问题（2分）",
+                    "count": 32
+                },
+                {
+                    "value": "极小问题或无（3分）",
+                    "count": 11
+                },
+                {
+                    "value": "中等问题（1分）",
+                    "count": 9
+                },
+                {
+                    "value": "大问题（0分）",
+                    "count": 6
+                }
+            ]
+        },
+        {
+            "field": "point_646",
+            "name": "5.您总体如何评价目前的尿控情况",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "好（4分）",
+                    "count": 34
+                },
+                {
+                    "value": "一般（3分）",
+                    "count": 11
+                },
+                {
+                    "value": "差（2分）",
+                    "count": 7
+                },
+                {
+                    "value": "极好（5分）",
+                    "count": 5
+                }
+            ]
+        },
+        {
+            "field": "point_647",
+            "name": "6.尿频（频繁排尿）对您的困扰程度",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "大问题（1分）",
+                    "count": 21
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 18
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 16
+                },
+                {
+                    "value": "极小或无（4分）",
+                    "count": 5
+                }
+            ]
+        },
+        {
+            "field": "point_648",
+            "name": "7.排尿时疼痛或烧灼感对您的困扰程度",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 42
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 10
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_649",
+            "name": "8.排尿困难（费劲、尿流弱）对您的困扰程度",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 46
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 5
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_650",
+            "name": "9.夜尿（夜间需起床排尿）对您的困扰程度",
+            "fieldCount": 49,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "大问题（1分）",
+                    "count": 24
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 17
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 14
+                },
+                {
+                    "value": "极小或无（4分）",
+                    "count": 3
+                }
+            ]
+        },
+        {
+            "field": "point_651",
+            "name": "10.大便急迫感（紧迫需要排便）对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 48
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 3
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_652",
+            "name": "11.大便频繁对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 48
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 3
+                },
+                {
+                    "value": "大问题（1分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_653",
+            "name": "12.直肠疼痛或烧灼感对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 50
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 1
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_654",
+            "name": "13.大便出血对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 50
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_655",
+            "name": "14.大便失禁（无法控制大便）对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 50
+                }
+            ]
+        },
+        {
+            "field": "point_656",
+            "name": "15.总体如何评价您的肠道功能",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "好（4分）",
+                    "count": 39
+                },
+                {
+                    "value": "一般（3分）",
+                    "count": 11
+                },
+                {
+                    "value": "极好（5分）",
+                    "count": 4
+                },
+                {
+                    "value": "差（2分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_657",
+            "name": "16.过去4周内，您是否有过勃起",
+            "fieldCount": 25,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "没有（1分）",
+                    "count": 22
+                },
+                {
+                    "value": "有一些（2分）",
+                    "count": 3
+                }
+            ]
+        },
+        {
+            "field": "point_658",
+            "name": "17.您的勃起是否足以进行性生活",
+            "fieldCount": 25,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "完全不足（1分）",
+                    "count": 24
+                },
+                {
+                    "value": "大多数时候足够（3分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_659",
+            "name": "18.射精功能（包括高潮感觉）的总体状况",
+            "fieldCount": 25,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极差（1分）",
+                    "count": 24
+                },
+                {
+                    "value": "差（2分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_660",
+            "name": "19.性功能方面的问题对您困扰程度",
+            "fieldCount": 25,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "大问题（1分）",
+                    "count": 24
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 1
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_661",
+            "name": "20.您的性欲水平",
+            "fieldCount": 25,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "很低\/无（1分）",
+                    "count": 23
+                },
+                {
+                    "value": "中等（3分）",
+                    "count": 1
+                },
+                {
+                    "value": "低（2分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_662",
+            "name": "21.总体如何评价您的性功能",
+            "fieldCount": 25,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极差（1分）",
+                    "count": 23
+                },
+                {
+                    "value": "一般（3分）",
+                    "count": 3
+                }
+            ]
+        },
+        {
+            "field": "point_663",
+            "name": "22.潮热（发热、出汗）对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 33
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 14
+                },
+                {
+                    "value": "中等问题（2分）",
+                    "count": 6
+                }
+            ]
+        },
+        {
+            "field": "point_664",
+            "name": "23.乳房触痛或肿大对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 48
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 2
+                }
+            ]
+        },
+        {
+            "field": "point_665",
+            "name": "24.抑郁情绪对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 48
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 6
+                }
+            ]
+        },
+        {
+            "field": "point_666",
+            "name": "25.缺乏精力\/疲惫对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 40
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 13
+                }
+            ]
+        },
+        {
+            "field": "point_667",
+            "name": "26.体重增加对您的困扰",
+            "fieldCount": 50,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "极小或无（4分）",
+                    "count": 46
+                },
+                {
+                    "value": "小问题（3分）",
+                    "count": 9
+                }
+            ]
+        },
+        {
+            "field": "point_668",
+            "name": "是否有进行社会支持评定量表SSRS评估",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 33
+                }
+            ]
+        },
+        {
+            "field": "point_670",
+            "name": "1.您有多少关系密切、可以得到支持和帮助的朋友",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "6个或6个以上（4分）",
+                    "count": 17
+                },
+                {
+                    "value": "3~5个（3分）",
+                    "count": 7
+                },
+                {
+                    "value": "一个也没有（1分）",
+                    "count": 5
+                },
+                {
+                    "value": "1~2个（2分）",
+                    "count": 4
+                }
+            ]
+        },
+        {
+            "field": "point_671",
+            "name": "2.近一年来您的居住情况",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "与家人同住（4分）",
+                    "count": 33
+                }
+            ]
+        },
+        {
+            "field": "point_672",
+            "name": "3.您与邻居的关系",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "有些邻居很关心您（3分）",
+                    "count": 21
+                },
+                {
+                    "value": "遇到困难可能稍微关心（2分）",
+                    "count": 6
+                },
+                {
+                    "value": "互不关心，只是点头之交（1分）",
+                    "count": 5
+                },
+                {
+                    "value": "大多数邻居都很关心您（4分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_673",
+            "name": "4.您与同事的关系",
+            "fieldCount": 32,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "有些同事很关心您（3分）",
+                    "count": 18
+                },
+                {
+                    "value": "遇到困难可能稍微关心（2分）",
+                    "count": 8
+                },
+                {
+                    "value": "互不关心，只是点头之交（1分）",
+                    "count": 6
+                }
+            ]
+        },
+        {
+            "field": "point_674",
+            "name": "5.1从夫妻\/恋人处得到的支持与照顾",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "全力支持（4分）",
+                    "count": 33
+                }
+            ]
+        },
+        {
+            "field": "point_676",
+            "name": "5.3从儿女处得到的支持与照顾",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "全力支持（4分）",
+                    "count": 32
+                },
+                {
+                    "value": "一般（3分）",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_677",
+            "name": "5.4从兄弟姊妹处得到的支持与照顾",
+            "fieldCount": 32,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "全力支持（4分）",
+                    "count": 28
+                },
+                {
+                    "value": "一般（3分）",
+                    "count": 4
+                }
+            ]
+        },
+        {
+            "field": "point_678",
+            "name": "5.5从其他家庭成员处得到的支持与照顾",
+            "fieldCount": 32,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "全力支持（4分）",
+                    "count": 28
+                },
+                {
+                    "value": "一般（3分）",
+                    "count": 4
+                }
+            ]
+        },
+        {
+            "field": "point_679",
+            "name": "6.过去遇到急难时，曾得到经济\/实际帮助的来源",
+            "fieldCount": 32,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "其他家人",
+                    "count": 32
+                },
+                {
+                    "value": "配偶",
+                    "count": 32
+                },
+                {
+                    "value": "朋友",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_680",
+            "name": "7.过去遇到急难时，曾得到安慰和关心的来源",
+            "fieldCount": 32,
+            "multiple": true,
+            "items": [
+                {
+                    "value": "其他家人",
+                    "count": 32
+                },
+                {
+                    "value": "配偶",
+                    "count": 32
+                }
+            ]
+        },
+        {
+            "field": "point_681",
+            "name": "8.您遇到烦恼时的倾诉方式",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "只向极亲密的1~2人倾诉（2分）",
+                    "count": 19
+                },
+                {
+                    "value": "从不向任何人倾诉（1分）",
+                    "count": 11
+                },
+                {
+                    "value": "主动倾诉以获得支持（4分）",
+                    "count": 3
+                }
+            ]
+        },
+        {
+            "field": "point_682",
+            "name": "9.您遇到烦恼时的求助方式",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "很少请求帮助（2分）",
+                    "count": 18
+                },
+                {
+                    "value": "只靠自己（1分）",
+                    "count": 9
+                },
+                {
+                    "value": "有时请求帮助（3分）",
+                    "count": 6
+                }
+            ]
+        },
+        {
+            "field": "point_683",
+            "name": "10.您对于团体组织活动（如党组织、工会等）",
+            "fieldCount": 33,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "从不参加（1分）",
+                    "count": 15
+                },
+                {
+                    "value": "偶尔参加（2分）",
+                    "count": 13
+                },
+                {
+                    "value": "经常参加（3分）",
+                    "count": 6
+                }
+            ]
+        },
+        {
+            "field": "point_716",
+            "name": "过去一周内，您实际进行盆底肌训练的天数是",
+            "fieldCount": 44,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "7天",
+                    "count": 22
+                },
+                {
+                    "value": "0天",
+                    "count": 16
+                },
+                {
+                    "value": "2天",
+                    "count": 4
+                },
+                {
+                    "value": "3天",
+                    "count": 3
+                },
+                {
+                    "value": "1天",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_717",
+            "name": "您每天大约完成几组训练（每组10~15次收缩为1组）",
+            "fieldCount": 44,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "0组（未做）",
+                    "count": 16
+                },
+                {
+                    "value": "2组",
+                    "count": 11
+                },
+                {
+                    "value": "3组",
+                    "count": 11
+                },
+                {
+                    "value": "5组及以上",
+                    "count": 6
+                },
+                {
+                    "value": "1组",
+                    "count": 4
+                },
+                {
+                    "value": "4组",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_718",
+            "name": "进行盆底肌训练时，您是否能感受到盆底肌的收缩",
+            "fieldCount": 31,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "能明显感受到",
+                    "count": 17
+                },
+                {
+                    "value": "能感受到，但不确定是否正确",
+                    "count": 10
+                },
+                {
+                    "value": "完全感受不到",
+                    "count": 3
+                },
+                {
+                    "value": "很少感受到",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_719",
+            "name": "过去一周内，您未能完成训练的主要原因是",
+            "fieldCount": 23,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "已经能控制，觉得不需要了",
+                    "count": 19
+                },
+                {
+                    "value": "其他",
+                    "count": 2
+                },
+                {
+                    "value": "感觉没有效果",
+                    "count": 1
+                },
+                {
+                    "value": "身体不适",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "field": "point_741",
+            "name": "是否有进行PFMT依从性评估",
+            "fieldCount": 45,
+            "multiple": false,
+            "items": [
+                {
+                    "value": "是",
+                    "count": 44
+                },
+                {
+                    "value": "否",
+                    "count": 1
+                }
+            ]
+        }
+    ],
+    "numericStats": [
+        {
+            "field": "point_23",
+            "name": "烟龄(年)",
+            "fieldCount": 4,
+            "unit": "年",
+            "mean": 35,
+            "sd": 19.1,
+            "median": 40
+        },
+        {
+            "field": "point_24",
+            "name": "日吸烟量(支\/每天)",
+            "fieldCount": 4,
+            "unit": "支\/每天",
+            "mean": 10,
+            "sd": 7,
+            "median": 9
+        },
+        {
+            "field": "point_26",
+            "name": "戒烟年数(年)",
+            "fieldCount": 22,
+            "unit": "年",
+            "mean": 6.5,
+            "sd": 8.2,
+            "median": 3
+        },
+        {
+            "field": "point_36",
+            "name": "原发肿瘤灶最大径（cm）",
+            "fieldCount": 4,
+            "unit": "cm",
+            "mean": 3.45,
+            "sd": 1.01,
+            "median": 3.35
+        },
+        {
+            "field": "point_46",
+            "name": "身高（m）",
+            "fieldCount": 37,
+            "unit": "m",
+            "mean": 1.73,
+            "sd": 0.19,
+            "median": 1.7
+        },
+        {
+            "field": "point_47",
+            "name": "体重(kg)",
+            "fieldCount": 39,
+            "unit": "kg",
+            "mean": 71.95,
+            "sd": 9.22,
+            "median": 70
+        },
+        {
+            "field": "point_109",
+            "name": "体重指数BMI",
+            "fieldCount": 37,
+            "unit": "Kg\/m²",
+            "mean": 24.39,
+            "sd": 3.5,
+            "median": 24.55
+        },
+        {
+            "field": "point_270",
+            "name": "fPSA\/tPSA游离\/总前列腺特异性抗原比值",
+            "fieldCount": 61,
+            "unit": "%",
+            "mean": 68.39,
+            "sd": 96.71,
+            "median": 39.5
+        },
+        {
+            "field": "point_271",
+            "name": "HDL-C高密度脂蛋白胆固醇",
+            "fieldCount": 25,
+            "unit": "mmol\/L",
+            "mean": 1.28,
+            "sd": 0.28,
+            "median": 1.25
+        },
+        {
+            "field": "point_272",
+            "name": "TC总胆固醇",
+            "fieldCount": 24,
+            "unit": "mmol\/L",
+            "mean": 4.84,
+            "sd": 1.07,
+            "median": 4.64
+        },
+        {
+            "field": "point_273",
+            "name": "TG甘油三酯",
+            "fieldCount": 24,
+            "unit": "mmol\/L",
+            "mean": 2.04,
+            "sd": 1.28,
+            "median": 1.52
+        },
+        {
+            "field": "point_274",
+            "name": "apoB载脂蛋白B",
+            "fieldCount": 14,
+            "unit": "g\/L",
+            "mean": 0.7,
+            "sd": 0.21,
+            "median": 0.67
+        },
+        {
+            "field": "point_275",
+            "name": "LDL-C低密度脂蛋白胆固醇",
+            "fieldCount": 24,
+            "unit": "mmol\/L",
+            "mean": 2.95,
+            "sd": 0.96,
+            "median": 2.91
+        },
+        {
+            "field": "point_276",
+            "name": "apoA1载脂蛋白A1",
+            "fieldCount": 13,
+            "unit": "g\/L",
+            "mean": 1.47,
+            "sd": 0.25,
+            "median": 1.51
+        },
+        {
+            "field": "point_277",
+            "name": "AST天门冬氨酸氨基转移酶",
+            "fieldCount": 39,
+            "unit": "U\/L",
+            "mean": 20.36,
+            "sd": 7.24,
+            "median": 18.5
+        },
+        {
+            "field": "point_278",
+            "name": "ALT丙氨酸氨基转移酶",
+            "fieldCount": 40,
+            "unit": "U\/L",
+            "mean": 19.29,
+            "sd": 12.32,
+            "median": 15.6
+        },
+        {
+            "field": "point_279",
+            "name": "ALP碱性磷酸酶",
+            "fieldCount": 32,
+            "unit": "U\/L",
+            "mean": 155.09,
+            "sd": 282.24,
+            "median": 80.1
+        },
+        {
+            "field": "point_280",
+            "name": "TBIL总胆红素",
+            "fieldCount": 36,
+            "unit": "umol\/L",
+            "mean": 14.87,
+            "sd": 12.72,
+            "median": 11.4
+        },
+        {
+            "field": "point_281",
+            "name": "DBIL直接胆红素",
+            "fieldCount": 36,
+            "unit": "umol\/L",
+            "mean": 3.6,
+            "sd": 2.79,
+            "median": 2.7
+        },
+        {
+            "field": "point_282",
+            "name": "IBIL间接胆红素",
+            "fieldCount": 18,
+            "unit": "umol\/L",
+            "mean": 9.93,
+            "sd": 3.25,
+            "median": 9.35
+        },
+        {
+            "field": "point_283",
+            "name": "TP总蛋白",
+            "fieldCount": 39,
+            "unit": "g\/L",
+            "mean": 69.48,
+            "sd": 7.38,
+            "median": 70.2
+        },
+        {
+            "field": "point_284",
+            "name": "ALB白蛋白",
+            "fieldCount": 38,
+            "unit": "g\/L",
+            "mean": 42.86,
+            "sd": 3.63,
+            "median": 43
+        },
+        {
+            "field": "point_285",
+            "name": "GLB球蛋白",
+            "fieldCount": 23,
+            "unit": "g\/L",
+            "mean": 28.08,
+            "sd": 4.92,
+            "median": 28.3
+        },
+        {
+            "field": "point_286",
+            "name": "A\/G白蛋白\/球蛋白比值",
+            "fieldCount": 27,
+            "unit": "",
+            "mean": 1.66,
+            "sd": 0.35,
+            "median": 1.6
+        },
+        {
+            "field": "point_287",
+            "name": "TBA总胆汁酸",
+            "fieldCount": 25,
+            "unit": "umol\/L",
+            "mean": 4.48,
+            "sd": 4.79,
+            "median": 3
+        },
+        {
+            "field": "point_288",
+            "name": "CR肌酐",
+            "fieldCount": 38,
+            "unit": "umol\/L",
+            "mean": 74.82,
+            "sd": 18.2,
+            "median": 71
+        },
+        {
+            "field": "point_289",
+            "name": "UREA尿素",
+            "fieldCount": 36,
+            "unit": "mmol\/L",
+            "mean": 6.05,
+            "sd": 1.58,
+            "median": 5.99
+        },
+        {
+            "field": "point_290",
+            "name": "UA尿酸",
+            "fieldCount": 36,
+            "unit": "umol\/L",
+            "mean": 308.99,
+            "sd": 82.68,
+            "median": 295.86
+        },
+        {
+            "field": "point_409",
+            "name": "空腹血糖",
+            "fieldCount": 25,
+            "unit": "mmol\/L",
+            "mean": 6.07,
+            "sd": 1.33,
+            "median": 5.82
+        },
+        {
+            "field": "point_487",
+            "name": "GFR肾小球滤过率ml\/(min·1.73m²)",
+            "fieldCount": 1,
+            "unit": "",
+            "mean": 75.63,
+            "sd": null,
+            "median": 75.63
+        },
+        {
+            "field": "point_498",
+            "name": "γ-GT谷氨酰转移酶",
+            "fieldCount": 31,
+            "unit": "U\/L",
+            "mean": 28.47,
+            "sd": 13.98,
+            "median": 24.65
+        },
+        {
+            "field": "point_499",
+            "name": "BUN尿素氮",
+            "fieldCount": 1,
+            "unit": "mmol\/L",
+            "mean": 7,
+            "sd": null,
+            "median": 7
+        },
+        {
+            "field": "point_570",
+            "name": "单次剂量",
+            "fieldCount": 42,
+            "unit": "",
+            "mean": 108.014,
+            "sd": 99.563,
+            "median": 80
+        },
+        {
+            "field": "point_631",
+            "name": "3.总体而言，漏尿对您日常生活的影响有多大",
+            "fieldCount": 49,
+            "unit": "",
+            "mean": 4,
+            "sd": 3,
+            "median": 3
+        },
+        {
+            "field": "point_635",
+            "name": "测试前尿垫重量（g）",
+            "fieldCount": 47,
+            "unit": "",
+            "mean": 10.2,
+            "sd": 1.3,
+            "median": 10
+        },
+        {
+            "field": "point_636",
+            "name": "测试后尿垫重量（g）",
+            "fieldCount": 47,
+            "unit": "",
+            "mean": 20.6,
+            "sd": 18.9,
+            "median": 10
+        },
+        {
+            "field": "point_637",
+            "name": "漏尿量（g）",
+            "fieldCount": 47,
+            "unit": "",
+            "mean": 10.6,
+            "sd": 18.9,
+            "median": 0
+        },
+        {
+            "field": "point_639",
+            "name": "24小时使用尿垫数量（块）",
+            "fieldCount": 48,
+            "unit": "",
+            "mean": 1,
+            "sd": 2,
+            "median": 0
+        }
+    ]
+}

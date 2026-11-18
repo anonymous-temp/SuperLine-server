@@ -1,0 +1,2005 @@
+{
+ "source": "ce56f978-4578-407e-ac1f-af1f7fbe79de-0ae57e6d-0ac2-47a4-b486-22fe369b3b44-json.json",
+ "updatedAt": "2026-11-16 18:07:12",
+ "totalPatients": 100,
+ "points": [
+  {
+   "field": "point_2",
+   "name": "药品通用名",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "瑞维鲁胺片",
+    "注射用双羟萘酸曲普瑞林",
+    "醋酸戈舍瑞林缓释植入剂",
+    "地舒单抗注射液",
+    "比卡鲁胺片",
+    "注射用醋酸地加瑞克",
+    "阿帕他胺片",
+    "达罗他胺片",
+    "恩扎卢胺软胶囊",
+    "注射用醋酸亮丙瑞林微球",
+    "注射用戈舍瑞林微球",
+    "注射用醋酸曲普瑞林微球",
+    "盐酸坦索罗辛缓释胶囊",
+    "醋酸曲普瑞林注射液",
+    "骨化三醇软胶囊"
+   ],
+   "group": "drug",
+   "filled": 74
+  },
+  {
+   "field": "point_3",
+   "name": "药品成分",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "瑞维鲁胺",
+    "双羟萘酸曲普瑞林",
+    "戈舍瑞林",
+    "地舒单抗",
+    "比卡鲁胺",
+    "地加瑞克",
+    "阿帕他胺",
+    "亮丙瑞林",
+    "达罗他胺",
+    "曲普瑞林",
+    "恩扎卢胺",
+    "多西他赛",
+    "盐酸坦索罗辛",
+    "阿比特龙"
+   ],
+   "group": "drug",
+   "filled": 78
+  },
+  {
+   "field": "point_4",
+   "name": "药品商品名",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "艾瑞恩",
+    "达菲林",
+    "诺雷得",
+    "费蒙格",
+    "安森珂",
+    "诺倍戈",
+    "安加维",
+    "安可坦",
+    "康士得",
+    "抑那通",
+    "百拓维"
+   ],
+   "group": "drug",
+   "filled": 69
+  },
+  {
+   "field": "point_18",
+   "name": "就诊类型",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "门急诊",
+    "住院"
+   ],
+   "group": "visit",
+   "filled": 100
+  },
+  {
+   "field": "point_22",
+   "name": "是否吸烟",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "否",
+    "是"
+   ],
+   "group": "basic",
+   "filled": 90
+  },
+  {
+   "field": "point_25",
+   "name": "是否戒烟",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是",
+    "否"
+   ],
+   "group": "basic",
+   "filled": 43
+  },
+  {
+   "field": "point_35",
+   "name": "评估情况",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "有可测量病灶",
+    "有可评估病灶",
+    "无靶病灶/不能判定"
+   ],
+   "group": "stage",
+   "filled": 8
+  },
+  {
+   "field": "point_53",
+   "name": "药品所属治疗线次",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "一线",
+    "辅助治疗",
+    "新辅助治疗",
+    "二线"
+   ],
+   "group": "drug",
+   "filled": 78
+  },
+  {
+   "field": "point_55",
+   "name": "给药途径",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "肌内注射",
+    "口服",
+    "皮下注射"
+   ],
+   "group": "drug",
+   "filled": 7
+  },
+  {
+   "field": "point_56",
+   "name": "用药频次/时间",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "每日1次",
+    "每84日1次",
+    "每28日1次",
+    "每日2次",
+    "每30日1次",
+    "即刻",
+    "每21日1次",
+    "每日3次"
+   ],
+   "group": "drug",
+   "filled": 48
+  },
+  {
+   "field": "point_87",
+   "name": "AE分级",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "1级"
+   ],
+   "group": "ae",
+   "filled": 47
+  },
+  {
+   "field": "point_107",
+   "name": "肿瘤转移部位",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "骨转移",
+    "淋巴结转移",
+    "远处淋巴结转移",
+    "盆腔转移",
+    "肺转移",
+    "其他部位转移",
+    "肝转移",
+    "腹膜转移"
+   ],
+   "group": "stage",
+   "filled": 44
+  },
+  {
+   "field": "point_141",
+   "name": "诊断名称",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "原发性高血压",
+    "2型糖尿病",
+    "前列腺癌",
+    "前列腺增生",
+    "糖尿病",
+    "高血压2级",
+    "高血压",
+    "冠状动脉粥样硬化性心脏病",
+    "PSA升高",
+    "冠心病",
+    "高血压病2级",
+    "低钙血症",
+    "甲状腺术后",
+    "脑梗死",
+    "高脂血症",
+    "高血压3级",
+    "中风",
+    "乙型肝炎小三阳",
+    "乙肝",
+    "冠心病 支架术后",
+    "冠状动脉粥样硬化",
+    "前列腺术后",
+    "前列腺术后伤口拆线",
+    "前列腺术后拆线",
+    "前列腺根治性切除术后",
+    "前列腺炎",
+    "前列腺电切术后",
+    "化疗后骨髓抑制",
+    "十二指肠溃疡",
+    "双肾囊肿（后天性）",
+    "反流性食管炎",
+    "右手小指术后",
+    "室性早搏",
+    "尿道炎",
+    "左侧肘关节痛风石切除术后",
+    "左肾挛缩",
+    "心律失常",
+    "心房扑动",
+    "心房颤动",
+    "慢性阻塞性肺病",
+    "房室传导阻滞",
+    "支气管哮喘",
+    "焦虑症",
+    "甲状腺功能减退症",
+    "甲状腺恶性肿瘤",
+    "稳定型心绞痛",
+    "窦性心动过缓",
+    "结肠息肉",
+    "肛门息肉术后",
+    "肝移植术后",
+    "肩周炎",
+    "肺结核",
+    "肺结节",
+    "肾囊肿",
+    "肾恶性肿瘤",
+    "肾结石",
+    "胃恶性肿瘤",
+    "脑动脉狭窄",
+    "腰椎椎管狭窄",
+    "腹股沟疝",
+    "膀胱过度活动症",
+    "贲门恶性肿瘤术后",
+    "阑尾切除术后",
+    "阵发性心房颤动",
+    "陈旧性肺结核",
+    "陈旧性脑梗死",
+    "高尿酸血症",
+    "高血压病3级"
+   ],
+   "group": "stage",
+   "filled": 53
+  },
+  {
+   "field": "point_142",
+   "name": "医院名称",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "中国人民解放军总医院第三医学中心",
+    "中国人民解放军总医院第一医学中心",
+    "宁夏医科大学总医院",
+    "中国人民解放军总医院",
+    "中国人民解放军总医院第七医学中心",
+    "中国人民解放军总医院第四医学中心",
+    "内蒙古包钢医院",
+    "北京大学首钢医院",
+    "南阳市中心医院",
+    "唐山市工人医院",
+    "邯郸市中心医院",
+    "东胜区人民医院",
+    "中国中医科学院广安门医院",
+    "中国人民解放军总医院第五医学中心",
+    "中国人民解放军联勤保障部队第九八九医院",
+    "乌海市海勃湾区人民医院",
+    "五原县人民医院",
+    "亳州市人民医院",
+    "佳木斯市中心医院",
+    "兰州大学第一医院",
+    "内蒙古医科大学附属医院",
+    "北京京煤集团总医院",
+    "北京大学第一医院",
+    "北京市仁和医院",
+    "北京市房山区良乡医院",
+    "北京清华长庚医院",
+    "华中科技大学同济医学院附属同济医院",
+    "华北理工大学附属医院",
+    "南昌大学第二附属医院",
+    "南阳市第二人民医院",
+    "吉林大学第一医院",
+    "吉林市中心医院",
+    "呼伦贝尔市人民医院",
+    "哈尔滨医科大学附属第一医院",
+    "哈尔滨医科大学附属第二医院",
+    "哈尔滨医科大学附属第四医院",
+    "唐山市中医医院",
+    "商丘市第一人民医院",
+    "复旦大学附属中山医院",
+    "大庆油田总医院",
+    "大庆龙南医院",
+    "孝感市中心医院",
+    "安徽医科大学第一附属医院",
+    "安徽医科大学附属巢湖医院",
+    "宜昌市中心人民医院",
+    "山东大学齐鲁医院(青岛)",
+    "山西省肿瘤医院",
+    "平煤神马医疗集团总医院",
+    "怀安县医院",
+    "朝阳市第二医院",
+    "枣庄市立医院",
+    "武安市第一人民医院",
+    "江苏省人民医院",
+    "河北医科大学第二医院",
+    "河南省人民医院",
+    "河西学院附属张掖人民医院",
+    "泰和县中医院",
+    "涞源县医院",
+    "清河县人民医院",
+    "烟台山医院",
+    "石家庄市人民医院",
+    "福州市第一总医院",
+    "福建医科大学附属协和医院",
+    "空军特色医学中心",
+    "绥化市人民医院",
+    "聊城市人民医院",
+    "聊城市第二人民医院",
+    "虞城县人民医院",
+    "衡水市人民医院",
+    "通辽市第二人民医院",
+    "遵化市人民医院",
+    "邯郸市第一医院",
+    "邯郸市肥乡区中心医院",
+    "郑州大学第一附属医院",
+    "鄂尔多斯市第二人民医院",
+    "鄂托克前旗人民医院",
+    "银川市第一人民医院",
+    "长治医学院附属和平医院",
+    "阳泉市第一人民医院",
+    "青岛大学附属医院",
+    "青海大学附属医院",
+    "黑河市第一人民医院"
+   ],
+   "group": "visit",
+   "filled": 99
+  },
+  {
+   "field": "point_143",
+   "name": "基因名称",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "微卫星不稳定性（MSI）/微卫星稳定（MSS）",
+    "肿瘤突变负荷（TMB）/非TMB-H（非高肿瘤突变负荷）"
+   ],
+   "group": "path",
+   "filled": 1
+  },
+  {
+   "field": "point_144",
+   "name": "厂商",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "江苏恒瑞医药股份有限公司",
+    "IPSEN PHARMA",
+    "AstraZeneca UK Limited",
+    "Bayer HealthCare Pharmaceuticals Inc.",
+    "Ferring Pharmaceuticals A/S",
+    "Janssen-Cilag International NV",
+    "Amgen Inc.",
+    "Astellas Pharma Europe B.V.",
+    "Takeda Pharmaceutical Company Limited",
+    "山东绿叶制药有限公司"
+   ],
+   "group": "drug",
+   "filled": 60
+  },
+  {
+   "field": "point_145",
+   "name": "药品规格",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "80mg",
+    "15mg",
+    "60mg",
+    "10.8mg/支（以戈舍瑞林计）",
+    "22.5mg",
+    "300mg",
+    "120mg/1.7ml",
+    "40mg",
+    "50mg",
+    "11.25mg",
+    "3.6mg",
+    "3.6mg/支(以戈舍瑞林计)"
+   ],
+   "group": "drug",
+   "filled": 62
+  },
+  {
+   "field": "point_146",
+   "name": "是否有肿瘤家族史",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "无肿瘤家族史",
+    "主疾病家族史"
+   ],
+   "group": "basic",
+   "filled": 89
+  },
+  {
+   "field": "point_147",
+   "name": "TNM分期",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "IV",
+    "II",
+    "III"
+   ],
+   "group": "stage",
+   "filled": 56
+  },
+  {
+   "field": "point_153",
+   "name": "是否有分期",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "stage",
+   "filled": 58
+  },
+  {
+   "field": "point_154",
+   "name": "是否评估",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是",
+    "否"
+   ],
+   "group": "stage",
+   "filled": 10
+  },
+  {
+   "field": "point_156",
+   "name": "是否有复发/转移",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "无",
+    "转移"
+   ],
+   "group": "stage",
+   "filled": 94
+  },
+  {
+   "field": "point_157",
+   "name": "是否有体格检查",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "stage",
+   "filled": 39
+  },
+  {
+   "field": "point_158",
+   "name": "ECOG评分",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "1",
+    "0",
+    "2"
+   ],
+   "group": "stage",
+   "filled": 95
+  },
+  {
+   "field": "point_160",
+   "name": "是否药品治疗",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是",
+    "否"
+   ],
+   "group": "treat",
+   "filled": 100
+  },
+  {
+   "field": "point_161",
+   "name": "是否免疫组化",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "path",
+   "filled": 31
+  },
+  {
+   "field": "point_162",
+   "name": "是否手术治疗",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是",
+    "否"
+   ],
+   "group": "treat",
+   "filled": 99
+  },
+  {
+   "field": "point_163",
+   "name": "是否介入治疗",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "否"
+   ],
+   "group": "treat",
+   "filled": 2
+  },
+  {
+   "field": "point_164",
+   "name": "是否放射治疗",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是",
+    "否"
+   ],
+   "group": "treat",
+   "filled": 20
+  },
+  {
+   "field": "point_167",
+   "name": "是否其他治疗",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "否",
+    "是"
+   ],
+   "group": "treat",
+   "filled": 5
+  },
+  {
+   "field": "point_168",
+   "name": "是否有不良事件",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是",
+    "否"
+   ],
+   "group": "ae",
+   "filled": 90
+  },
+  {
+   "field": "point_169",
+   "name": "是否有病理",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "path",
+   "filled": 77
+  },
+  {
+   "field": "point_171",
+   "name": "病理结论",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "腺癌",
+    "导管腺癌"
+   ],
+   "group": "path",
+   "filled": 77
+  },
+  {
+   "field": "point_172",
+   "name": "是否基因检测",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "path",
+   "filled": 2
+  },
+  {
+   "field": "point_174",
+   "name": "免疫组化定性结果",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "阴性",
+    "阳性"
+   ],
+   "group": "path",
+   "filled": 31
+  },
+  {
+   "field": "point_175",
+   "name": "免疫组化阳性强度结果",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "（+）",
+    "（++）"
+   ],
+   "group": "path",
+   "filled": 11
+  },
+  {
+   "field": "point_181",
+   "name": "手术目的",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "根治性"
+   ],
+   "group": "treat",
+   "filled": 32
+  },
+  {
+   "field": "point_182",
+   "name": "手术名称",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "前列腺癌根治术",
+    "腹腔镜下前列腺根治切除术",
+    "机器人辅助腹腔镜下前列腺根治性切除术",
+    "机器人辅助腹腔镜下前列腺癌根治性切除术",
+    "机器人辅助腹腔镜下前列腺癌根治术",
+    "机器人辅助经腹腔镜下前列腺癌根治性切除术（双侧筋膜外）",
+    "双侧盆腔淋巴结清扫术（双侧筋膜外）",
+    "机器人辅助根治性前列腺切除术",
+    "机器人辅助腹腔镜下前列腺根治性切除术（双侧筋膜外）",
+    "机器人辅助腹腔镜下前列腺癌根治性切除术（双侧筋膜内）",
+    "机器人辅助腹腔镜下前列腺癌根治性切除术（左侧筋膜内、右侧筋膜外）",
+    "淋巴结清扫术",
+    "盆腔淋巴结根治性切除术",
+    "盆腔淋巴结清扫术",
+    "经尿道前列腺激光切除术-TULIP手术",
+    "胆囊切除术",
+    "腹腔镜前列腺癌根治术",
+    "达芬奇机器人前列腺根治切除术"
+   ],
+   "group": "treat",
+   "filled": 63
+  },
+  {
+   "field": "point_188",
+   "name": "放疗方案",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "不详",
+    "局部放疗"
+   ],
+   "group": "treat",
+   "filled": 2
+  },
+  {
+   "field": "point_190",
+   "name": "AE结局",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "持续",
+    "好转",
+    "恢复"
+   ],
+   "group": "ae",
+   "filled": 73
+  },
+  {
+   "field": "point_215",
+   "name": "AE名称",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "漏尿",
+    "潮热",
+    "乏力",
+    "皮疹",
+    "体重增加",
+    "尿频",
+    "腹泻",
+    "便秘",
+    "关节痛",
+    "骨质疏松",
+    "味觉障碍",
+    "多汗症",
+    "头晕",
+    "左下肢水肿",
+    "心脏不适",
+    "恶心",
+    "皮肤反应",
+    "皮肤干痒",
+    "胃肠道反应",
+    "胃胀",
+    "胸闷",
+    "血尿",
+    "贫血",
+    "转氨酶升高",
+    "高血压",
+    "高血糖症"
+   ],
+   "group": "ae",
+   "filled": 76
+  },
+  {
+   "field": "point_250",
+   "name": "免疫组化名称",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "HER2",
+    "PD-L1（CPS）"
+   ],
+   "group": "path",
+   "filled": 31
+  },
+  {
+   "field": "point_265",
+   "name": "是否有ECOG评分",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "stage",
+   "filled": 95
+  },
+  {
+   "field": "point_291",
+   "name": "是否有检验",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "lab",
+   "filled": 100
+  },
+  {
+   "field": "point_292",
+   "name": "检验的具体项目",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "肿瘤标志物",
+    "肝功能",
+    "肾功能",
+    "血脂"
+   ],
+   "group": "lab",
+   "filled": 100
+  },
+  {
+   "field": "point_351",
+   "name": "前列腺癌-II期具体分期",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "IIC",
+    "IIB"
+   ],
+   "group": "stage",
+   "filled": 8
+  },
+  {
+   "field": "point_352",
+   "name": "前列腺癌-III期具体分期",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "IIIA",
+    "IIIC",
+    "IIIB"
+   ],
+   "group": "stage",
+   "filled": 9
+  },
+  {
+   "field": "point_353",
+   "name": "前列腺癌-IV期具体分期",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "IVB",
+    "IVA"
+   ],
+   "group": "stage",
+   "filled": 28
+  },
+  {
+   "field": "point_373",
+   "name": "分化程度",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "高分化"
+   ],
+   "group": "path",
+   "filled": 1
+  },
+  {
+   "field": "point_381",
+   "name": "购药途径",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "医院"
+   ],
+   "group": "drug",
+   "filled": 7
+  },
+  {
+   "field": "point_397",
+   "name": "药品属性",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "内分泌治疗药物",
+    "靶向药物",
+    "化疗药物",
+    "ADC药物"
+   ],
+   "group": "drug",
+   "filled": 75
+  },
+  {
+   "field": "point_403",
+   "name": "放疗部位",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "腹部",
+    "其他"
+   ],
+   "group": "treat",
+   "filled": 3
+  },
+  {
+   "field": "point_474",
+   "name": "基因检测方法",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "NGS（二代测序）"
+   ],
+   "group": "path",
+   "filled": 1
+  },
+  {
+   "field": "point_476",
+   "name": "样本类型",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "组织"
+   ],
+   "group": "path",
+   "filled": 2
+  },
+  {
+   "field": "point_479",
+   "name": "患病亲属关系",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "父亲",
+    "兄弟姐妹",
+    "其他"
+   ],
+   "group": "basic",
+   "filled": 7
+  },
+  {
+   "field": "point_484",
+   "name": "Gleason评分（主要形态等级）",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "4分",
+    "3分",
+    "5分",
+    "2分"
+   ],
+   "group": "path",
+   "filled": 89
+  },
+  {
+   "field": "point_485",
+   "name": "Gleason评分（次要形态等级）",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "4分",
+    "3分",
+    "5分"
+   ],
+   "group": "path",
+   "filled": 89
+  },
+  {
+   "field": "point_488",
+   "name": "来源",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "口述"
+   ],
+   "group": "drug",
+   "filled": 74
+  },
+  {
+   "field": "point_490",
+   "name": "剂量单位",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "mg",
+    "支",
+    "g",
+    "片",
+    "瓶",
+    "粒"
+   ],
+   "group": "drug",
+   "filled": 43
+  },
+  {
+   "field": "point_567",
+   "name": "确诊前有无糖尿病",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "无",
+    "有"
+   ],
+   "group": "meta",
+   "filled": 82
+  },
+  {
+   "field": "point_568",
+   "name": "服用2代AR后，有无血糖变化",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "无",
+    "有"
+   ],
+   "group": "meta",
+   "filled": 24
+  },
+  {
+   "field": "point_579",
+   "name": "病理取材部位",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "前列腺"
+   ],
+   "group": "path",
+   "filled": 54
+  },
+  {
+   "field": "point_602",
+   "name": "是否伴随用药",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "否",
+    "是"
+   ],
+   "group": "treat",
+   "filled": 3
+  },
+  {
+   "field": "point_603",
+   "name": "是否联合治疗",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "treat",
+   "filled": 2
+  },
+  {
+   "field": "point_627",
+   "name": "是否有进行ICIQ尿失禁量表评估",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "iciq",
+   "filled": 50
+  },
+  {
+   "field": "point_629",
+   "name": "1.在过去4周内，您漏尿的频率如何",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "每天数次（4分）",
+    "每周两到三次（2分）",
+    "约每周一次或更少（1分）",
+    "从不（0分）",
+    "约每天一次（3分）"
+   ],
+   "group": "iciq",
+   "filled": 50
+  },
+  {
+   "field": "point_630",
+   "name": "2.您每次漏尿的量如何",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "少量漏尿（2分）",
+    "不漏尿（0分）",
+    "中量漏尿（4分）",
+    "大量漏尿（6分）"
+   ],
+   "group": "iciq",
+   "filled": 50
+  },
+  {
+   "field": "point_632",
+   "name": "您何时发生漏尿",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "咳嗽/打喷嚏时",
+    "活动/运动时",
+    "上厕所前来不及",
+    "没有明显原因",
+    "持续性漏尿",
+    "睡眠时"
+   ],
+   "group": "iciq",
+   "filled": 42
+  },
+  {
+   "field": "point_633",
+   "name": "是否有进行尿垫试验",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "pad",
+   "filled": 48
+  },
+  {
+   "field": "point_638",
+   "name": "漏尿严重程度分级",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "正常<2g",
+    "轻度2~10g",
+    "中度 10~50g",
+    "重度>50g"
+   ],
+   "group": "pad",
+   "filled": 48
+  },
+  {
+   "field": "point_640",
+   "name": "是否有进行EPIC-26 QoL",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_642",
+   "name": "1.过去4周内，您是否能控制排尿（漏尿控制能力）",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "大多数时候能控制（4分）",
+    "有时候不能控制（3分）",
+    "只能控制一点（2分）",
+    "完全能控制（5分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_643",
+   "name": "2.过去4周内，您平均每天使用几块尿垫/护垫",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "不使用（0分）",
+    "1块（1分）",
+    "3块及以上（3分）",
+    "2块（2分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_644",
+   "name": "3.尿漏对您生活的总体影响程度如何",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "轻微影响（4分）",
+    "中度影响（3分）",
+    "没有影响（5分）",
+    "相当大影响（2分）",
+    "极大影响（1分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_645",
+   "name": "4.漏尿（漏尿问题）对您来说是一个多大的烦恼",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "小问题（2分）",
+    "极小问题或无（3分）",
+    "中等问题（1分）",
+    "大问题（0分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_646",
+   "name": "5.您总体如何评价目前的尿控情况",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "好（4分）",
+    "一般（3分）",
+    "差（2分）",
+    "极好（5分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_647",
+   "name": "6.尿频（频繁排尿）对您的困扰程度",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "大问题（1分）",
+    "小问题（3分）",
+    "中等问题（2分）",
+    "极小或无（4分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_648",
+   "name": "7.排尿时疼痛或烧灼感对您的困扰程度",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）",
+    "中等问题（2分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_649",
+   "name": "8.排尿困难（费劲、尿流弱）对您的困扰程度",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）",
+    "中等问题（2分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_650",
+   "name": "9.夜尿（夜间需起床排尿）对您的困扰程度",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "大问题（1分）",
+    "小问题（3分）",
+    "中等问题（2分）",
+    "极小或无（4分）"
+   ],
+   "group": "epic",
+   "filled": 49
+  },
+  {
+   "field": "point_651",
+   "name": "10.大便急迫感（紧迫需要排便）对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）",
+    "中等问题（2分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_652",
+   "name": "11.大便频繁对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "中等问题（2分）",
+    "大问题（1分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_653",
+   "name": "12.直肠疼痛或烧灼感对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "中等问题（2分）",
+    "小问题（3分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_654",
+   "name": "13.大便出血对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_655",
+   "name": "14.大便失禁（无法控制大便）对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_656",
+   "name": "15.总体如何评价您的肠道功能",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "好（4分）",
+    "一般（3分）",
+    "极好（5分）",
+    "差（2分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_657",
+   "name": "16.过去4周内，您是否有过勃起",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "没有（1分）",
+    "有一些（2分）"
+   ],
+   "group": "epic",
+   "filled": 25
+  },
+  {
+   "field": "point_658",
+   "name": "17.您的勃起是否足以进行性生活",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "完全不足（1分）",
+    "大多数时候足够（3分）"
+   ],
+   "group": "epic",
+   "filled": 25
+  },
+  {
+   "field": "point_659",
+   "name": "18.射精功能（包括高潮感觉）的总体状况",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极差（1分）",
+    "差（2分）"
+   ],
+   "group": "epic",
+   "filled": 25
+  },
+  {
+   "field": "point_660",
+   "name": "19.性功能方面的问题对您困扰程度",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "大问题（1分）",
+    "中等问题（2分）",
+    "小问题（3分）"
+   ],
+   "group": "epic",
+   "filled": 25
+  },
+  {
+   "field": "point_661",
+   "name": "20.您的性欲水平",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "很低/无（1分）",
+    "中等（3分）",
+    "低（2分）"
+   ],
+   "group": "epic",
+   "filled": 25
+  },
+  {
+   "field": "point_662",
+   "name": "21.总体如何评价您的性功能",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极差（1分）",
+    "一般（3分）"
+   ],
+   "group": "epic",
+   "filled": 25
+  },
+  {
+   "field": "point_663",
+   "name": "22.潮热（发热、出汗）对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）",
+    "中等问题（2分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_664",
+   "name": "23.乳房触痛或肿大对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_665",
+   "name": "24.抑郁情绪对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_666",
+   "name": "25.缺乏精力/疲惫对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_667",
+   "name": "26.体重增加对您的困扰",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "极小或无（4分）",
+    "小问题（3分）"
+   ],
+   "group": "epic",
+   "filled": 50
+  },
+  {
+   "field": "point_668",
+   "name": "是否有进行社会支持评定量表SSRS评估",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_670",
+   "name": "1.您有多少关系密切、可以得到支持和帮助的朋友",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "6个或6个以上（4分）",
+    "3~5个（3分）",
+    "一个也没有（1分）",
+    "1~2个（2分）"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_671",
+   "name": "2.近一年来您的居住情况",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "与家人同住（4分）"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_672",
+   "name": "3.您与邻居的关系",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "有些邻居很关心您（3分）",
+    "遇到困难可能稍微关心（2分）",
+    "互不关心，只是点头之交（1分）",
+    "大多数邻居都很关心您（4分）"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_673",
+   "name": "4.您与同事的关系",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "有些同事很关心您（3分）",
+    "遇到困难可能稍微关心（2分）",
+    "互不关心，只是点头之交（1分）"
+   ],
+   "group": "ssrs",
+   "filled": 32
+  },
+  {
+   "field": "point_674",
+   "name": "5.1从夫妻/恋人处得到的支持与照顾",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "全力支持（4分）"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_676",
+   "name": "5.3从儿女处得到的支持与照顾",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "全力支持（4分）",
+    "一般（3分）"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_677",
+   "name": "5.4从兄弟姊妹处得到的支持与照顾",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "全力支持（4分）",
+    "一般（3分）"
+   ],
+   "group": "ssrs",
+   "filled": 32
+  },
+  {
+   "field": "point_678",
+   "name": "5.5从其他家庭成员处得到的支持与照顾",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "全力支持（4分）",
+    "一般（3分）"
+   ],
+   "group": "ssrs",
+   "filled": 32
+  },
+  {
+   "field": "point_679",
+   "name": "6.过去遇到急难时，曾得到经济/实际帮助的来源",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "其他家人",
+    "配偶",
+    "朋友"
+   ],
+   "group": "ssrs",
+   "filled": 32
+  },
+  {
+   "field": "point_680",
+   "name": "7.过去遇到急难时，曾得到安慰和关心的来源",
+   "kind": "choice",
+   "multiple": true,
+   "options": [
+    "其他家人",
+    "配偶"
+   ],
+   "group": "ssrs",
+   "filled": 32
+  },
+  {
+   "field": "point_681",
+   "name": "8.您遇到烦恼时的倾诉方式",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "只向极亲密的1~2人倾诉（2分）",
+    "从不向任何人倾诉（1分）",
+    "主动倾诉以获得支持（4分）"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_682",
+   "name": "9.您遇到烦恼时的求助方式",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "很少请求帮助（2分）",
+    "只靠自己（1分）",
+    "有时请求帮助（3分）"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_683",
+   "name": "10.您对于团体组织活动（如党组织、工会等）",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "从不参加（1分）",
+    "偶尔参加（2分）",
+    "经常参加（3分）"
+   ],
+   "group": "ssrs",
+   "filled": 33
+  },
+  {
+   "field": "point_716",
+   "name": "过去一周内，您实际进行盆底肌训练的天数是",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "7天",
+    "0天",
+    "2天",
+    "3天",
+    "1天"
+   ],
+   "group": "pfmt",
+   "filled": 44
+  },
+  {
+   "field": "point_717",
+   "name": "您每天大约完成几组训练（每组10~15次收缩为1组）",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "0组（未做）",
+    "2组",
+    "3组",
+    "5组及以上",
+    "1组",
+    "4组"
+   ],
+   "group": "pfmt",
+   "filled": 44
+  },
+  {
+   "field": "point_718",
+   "name": "进行盆底肌训练时，您是否能感受到盆底肌的收缩",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "能明显感受到",
+    "能感受到，但不确定是否正确",
+    "完全感受不到",
+    "很少感受到"
+   ],
+   "group": "pfmt",
+   "filled": 31
+  },
+  {
+   "field": "point_719",
+   "name": "过去一周内，您未能完成训练的主要原因是",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "已经能控制，觉得不需要了",
+    "其他",
+    "感觉没有效果",
+    "身体不适"
+   ],
+   "group": "pfmt",
+   "filled": 23
+  },
+  {
+   "field": "point_741",
+   "name": "是否有进行PFMT依从性评估",
+   "kind": "choice",
+   "multiple": false,
+   "options": [
+    "是",
+    "否"
+   ],
+   "group": "pfmt",
+   "filled": 45
+  },
+  {
+   "field": "point_23",
+   "name": "烟龄(年)",
+   "kind": "number",
+   "unit": "年",
+   "group": "basic",
+   "filled": 4
+  },
+  {
+   "field": "point_24",
+   "name": "日吸烟量(支/每天)",
+   "kind": "number",
+   "unit": "支/每天",
+   "group": "basic",
+   "filled": 4
+  },
+  {
+   "field": "point_26",
+   "name": "戒烟年数(年)",
+   "kind": "number",
+   "unit": "年",
+   "group": "basic",
+   "filled": 22
+  },
+  {
+   "field": "point_36",
+   "name": "原发肿瘤灶最大径（cm）",
+   "kind": "number",
+   "unit": "cm",
+   "group": "stage",
+   "filled": 4
+  },
+  {
+   "field": "point_46",
+   "name": "身高（m）",
+   "kind": "number",
+   "unit": "m",
+   "group": "basic",
+   "filled": 37
+  },
+  {
+   "field": "point_47",
+   "name": "体重(kg)",
+   "kind": "number",
+   "unit": "kg",
+   "group": "basic",
+   "filled": 39
+  },
+  {
+   "field": "point_109",
+   "name": "体重指数BMI",
+   "kind": "number",
+   "unit": "Kg/m²",
+   "group": "basic",
+   "filled": 37
+  },
+  {
+   "field": "point_270",
+   "name": "fPSA/tPSA游离/总前列腺特异性抗原比值",
+   "kind": "number",
+   "unit": "%",
+   "group": "lab",
+   "filled": 61
+  },
+  {
+   "field": "point_271",
+   "name": "HDL-C高密度脂蛋白胆固醇",
+   "kind": "number",
+   "unit": "mmol/L",
+   "group": "lab",
+   "filled": 25
+  },
+  {
+   "field": "point_272",
+   "name": "TC总胆固醇",
+   "kind": "number",
+   "unit": "mmol/L",
+   "group": "lab",
+   "filled": 24
+  },
+  {
+   "field": "point_273",
+   "name": "TG甘油三酯",
+   "kind": "number",
+   "unit": "mmol/L",
+   "group": "lab",
+   "filled": 24
+  },
+  {
+   "field": "point_274",
+   "name": "apoB载脂蛋白B",
+   "kind": "number",
+   "unit": "g/L",
+   "group": "lab",
+   "filled": 14
+  },
+  {
+   "field": "point_275",
+   "name": "LDL-C低密度脂蛋白胆固醇",
+   "kind": "number",
+   "unit": "mmol/L",
+   "group": "lab",
+   "filled": 24
+  },
+  {
+   "field": "point_276",
+   "name": "apoA1载脂蛋白A1",
+   "kind": "number",
+   "unit": "g/L",
+   "group": "lab",
+   "filled": 13
+  },
+  {
+   "field": "point_277",
+   "name": "AST天门冬氨酸氨基转移酶",
+   "kind": "number",
+   "unit": "U/L",
+   "group": "lab",
+   "filled": 39
+  },
+  {
+   "field": "point_278",
+   "name": "ALT丙氨酸氨基转移酶",
+   "kind": "number",
+   "unit": "U/L",
+   "group": "lab",
+   "filled": 40
+  },
+  {
+   "field": "point_279",
+   "name": "ALP碱性磷酸酶",
+   "kind": "number",
+   "unit": "U/L",
+   "group": "lab",
+   "filled": 32
+  },
+  {
+   "field": "point_280",
+   "name": "TBIL总胆红素",
+   "kind": "number",
+   "unit": "umol/L",
+   "group": "lab",
+   "filled": 36
+  },
+  {
+   "field": "point_281",
+   "name": "DBIL直接胆红素",
+   "kind": "number",
+   "unit": "umol/L",
+   "group": "lab",
+   "filled": 36
+  },
+  {
+   "field": "point_282",
+   "name": "IBIL间接胆红素",
+   "kind": "number",
+   "unit": "umol/L",
+   "group": "lab",
+   "filled": 18
+  },
+  {
+   "field": "point_283",
+   "name": "TP总蛋白",
+   "kind": "number",
+   "unit": "g/L",
+   "group": "lab",
+   "filled": 39
+  },
+  {
+   "field": "point_284",
+   "name": "ALB白蛋白",
+   "kind": "number",
+   "unit": "g/L",
+   "group": "lab",
+   "filled": 38
+  },
+  {
+   "field": "point_285",
+   "name": "GLB球蛋白",
+   "kind": "number",
+   "unit": "g/L",
+   "group": "lab",
+   "filled": 23
+  },
+  {
+   "field": "point_286",
+   "name": "A/G白蛋白/球蛋白比值",
+   "kind": "number",
+   "unit": "",
+   "group": "lab",
+   "filled": 27
+  },
+  {
+   "field": "point_287",
+   "name": "TBA总胆汁酸",
+   "kind": "number",
+   "unit": "umol/L",
+   "group": "lab",
+   "filled": 25
+  },
+  {
+   "field": "point_288",
+   "name": "CR肌酐",
+   "kind": "number",
+   "unit": "umol/L",
+   "group": "lab",
+   "filled": 38
+  },
+  {
+   "field": "point_289",
+   "name": "UREA尿素",
+   "kind": "number",
+   "unit": "mmol/L",
+   "group": "lab",
+   "filled": 36
+  },
+  {
+   "field": "point_290",
+   "name": "UA尿酸",
+   "kind": "number",
+   "unit": "umol/L",
+   "group": "lab",
+   "filled": 36
+  },
+  {
+   "field": "point_409",
+   "name": "空腹血糖",
+   "kind": "number",
+   "unit": "mmol/L",
+   "group": "meta",
+   "filled": 25
+  },
+  {
+   "field": "point_487",
+   "name": "GFR肾小球滤过率ml/(min·1.73m²)",
+   "kind": "number",
+   "unit": "",
+   "group": "lab",
+   "filled": 1
+  },
+  {
+   "field": "point_498",
+   "name": "γ-GT谷氨酰转移酶",
+   "kind": "number",
+   "unit": "U/L",
+   "group": "lab",
+   "filled": 31
+  },
+  {
+   "field": "point_499",
+   "name": "BUN尿素氮",
+   "kind": "number",
+   "unit": "mmol/L",
+   "group": "lab",
+   "filled": 1
+  },
+  {
+   "field": "point_570",
+   "name": "单次剂量",
+   "kind": "number",
+   "unit": "",
+   "group": "drug",
+   "filled": 42
+  },
+  {
+   "field": "point_631",
+   "name": "3.总体而言，漏尿对您日常生活的影响有多大",
+   "kind": "number",
+   "unit": "",
+   "group": "iciq",
+   "filled": 49
+  },
+  {
+   "field": "point_635",
+   "name": "测试前尿垫重量（g）",
+   "kind": "number",
+   "unit": "",
+   "group": "pad",
+   "filled": 47
+  },
+  {
+   "field": "point_636",
+   "name": "测试后尿垫重量（g）",
+   "kind": "number",
+   "unit": "",
+   "group": "pad",
+   "filled": 47
+  },
+  {
+   "field": "point_637",
+   "name": "漏尿量（g）",
+   "kind": "number",
+   "unit": "",
+   "group": "pad",
+   "filled": 47
+  },
+  {
+   "field": "point_639",
+   "name": "24小时使用尿垫数量（块）",
+   "kind": "number",
+   "unit": "",
+   "group": "pad",
+   "filled": 48
+  }
+ ]
+}

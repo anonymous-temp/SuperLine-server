@@ -1,0 +1,30 @@
+[
+ {
+  "type": "meta",
+  "patient": "P000043",
+  "weeks": 16,
+  "n": 1000
+ },
+ {
+  "type": "paths",
+  "from": 0,
+  "paths": [
+   [
+    2.1,
+    2.0
+   ],
+   [
+    2.1,
+    1.9
+   ]
+  ]
+ },
+ {
+  "type": "summary",
+  "quantiles": {},
+  "goal": {}
+ },
+ {
+  "type": "end"
+ }
+]

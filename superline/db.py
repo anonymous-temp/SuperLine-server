@@ -1,0 +1,53 @@
+"""SQLite access: one connection per thread, WAL, schema applied once per file."""
+from __future__ import annotations
+
+import contextlib
+import sqlite3
+import threading
+from pathlib import Path
+
+from .config import CONFIG
+
+_local = threading.local()
+_applied: set[str] = set()
+SCHEMA = Path(__file__).with_name("db_schema.sql")
+
+
+def connect(path: str | Path | None = None) -> sqlite3.Connection:
+    path = str(path or CONFIG.db_path)
+    conns = getattr(_local, "conns", None)
+    if conns is None:
+        conns = _local.conns = {}
+    conn = conns.get(path)
+    if conn is None:
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        if path not in _applied or path == ":memory:":
+            conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+            _applied.add(path)
+        conns[path] = conn
+    return conn
+
+
+@contextlib.contextmanager
+def tx(conn: sqlite3.Connection | None = None):
+    conn = conn or connect()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
+
+
+def close_all() -> None:
+    for c in getattr(_local, "conns", {}).values():
+        c.close()
+    _local.conns = {}

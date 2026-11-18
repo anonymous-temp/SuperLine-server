@@ -1,0 +1,34 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "required": [
+  "eligible",
+  "uncertain",
+  "patients_sample",
+  "unknown_fields",
+  "ms"
+ ],
+ "properties": {
+  "eligible": {
+   "type": "integer"
+  },
+  "uncertain": {
+   "type": "integer"
+  },
+  "patients_sample": {
+   "type": "array",
+   "maxItems": 200,
+   "items": {
+    "type": "string",
+    "pattern": "^P\\d{6}$"
+   }
+  },
+  "unknown_fields": {
+   "type": "object"
+  },
+  "ms": {
+   "type": "number"
+  }
+ },
+ "$id": "prescreen.schema.json"
+}

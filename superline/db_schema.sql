@@ -1,0 +1,57 @@
+-- Super-Line SQLite schema (P0). Owners: facts/bookings/proposals/confirm_tokens/inbox/cards/tool_calls/model_calls/uploads/frontier_* = S1/C2;
+-- transitions = S2; memory_cache = C1; trial_runs = C3; meta = shared kernel.
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS facts (
+  id           INTEGER PRIMARY KEY,
+  patient      TEXT NOT NULL,
+  point        TEXT NOT NULL,
+  value_json   TEXT NOT NULL,
+  observed_at  TEXT NOT NULL,
+  recorded_at  TEXT NOT NULL,
+  source_kind  TEXT NOT NULL,
+  source_ref   TEXT,
+  source_text  TEXT,
+  request_id   TEXT,
+  supersedes   INTEGER REFERENCES facts(id),
+  status       TEXT NOT NULL DEFAULT 'active'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS facts_request ON facts(patient, request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS facts_patient_point ON facts(patient, point, observed_at);
+
+CREATE TABLE IF NOT EXISTS write_results (      -- idempotency: the first result of every request id
+  patient TEXT NOT NULL, request_id TEXT NOT NULL, tool TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (patient, request_id)
+);
+
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY, patient TEXT NOT NULL, items_json TEXT NOT NULL, status TEXT NOT NULL,  -- held | submitted | declined | expired
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, booking_ids TEXT
+);
+CREATE TABLE IF NOT EXISTS bookings (
+  id TEXT PRIMARY KEY, patient TEXT NOT NULL, service TEXT NOT NULL, dept TEXT, date TEXT NOT NULL, time TEXT NOT NULL,
+  status TEXT NOT NULL, proposal_id TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS confirm_tokens (
+  token_hash TEXT PRIMARY KEY, patient TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL,
+  created_at TEXT NOT NULL, expires_wall REAL NOT NULL, used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS inbox (
+  id INTEGER PRIMARY KEY, patient TEXT NOT NULL, kind TEXT NOT NULL, speak TEXT, prompt_hint TEXT, card TEXT,
+  priority TEXT NOT NULL DEFAULT 'normal', due_at TEXT NOT NULL, created_at TEXT, delivered_at TEXT, acked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, patient TEXT NOT NULL, type TEXT NOT NULL, title TEXT, data_json TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY, patient TEXT NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, fired_at TEXT);
+CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, patient TEXT NOT NULL, path TEXT NOT NULL, mime TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tool_calls (id INTEGER PRIMARY KEY, patient TEXT, tool TEXT NOT NULL, request_id TEXT, ok INTEGER NOT NULL, ms REAL NOT NULL, sim_time TEXT NOT NULL, wall_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS model_calls (id INTEGER PRIMARY KEY, model TEXT NOT NULL, prompt_tokens INTEGER, completion_tokens INTEGER, cached_tokens INTEGER, ms REAL, status INTEGER, wall_ms INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS transitions (
+  event_id INTEGER NOT NULL, patient TEXT NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT, sim_time TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transitions_patient ON transitions(patient);
+
+CREATE TABLE IF NOT EXISTS frontier_items (item_id TEXT PRIMARY KEY, raw_json TEXT NOT NULL, fetched_at TEXT NOT NULL, rewrite_json TEXT, relevance_json TEXT);
+CREATE TABLE IF NOT EXISTS frontier_pushes (patient TEXT NOT NULL, item_id TEXT NOT NULL, pushed_at TEXT NOT NULL, feedback TEXT, PRIMARY KEY (patient, item_id));
+CREATE TABLE IF NOT EXISTS memory_cache (patient TEXT PRIMARY KEY, list_json TEXT NOT NULL, fetched_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS trial_runs (job_id TEXT PRIMARY KEY, patient TEXT NOT NULL, trial_id TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT, started_at TEXT NOT NULL, finished_at TEXT);

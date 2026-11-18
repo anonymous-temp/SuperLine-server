@@ -1,0 +1,97 @@
+[
+ {
+  "seq": 4411,
+  "sim_time": "2026-11-20T09:14:06+08:00",
+  "rate": 30,
+  "events": [
+   {
+    "id": 918273,
+    "sim_time": "2026-11-20T09:14:05+08:00",
+    "wall_ms": 1763600045123,
+    "kind": "patient.checkin",
+    "source": "app",
+    "actor": {
+     "type": "patient",
+     "id": "P000043"
+    },
+    "data": {
+     "point": "x_pads",
+     "value": 2
+    },
+    "text": "周叔打卡：今天用了 2 片垫",
+    "counts": [],
+    "level": {
+     "from": 3,
+     "to": 2
+    }
+   },
+   {
+    "id": 918274,
+    "sim_time": "2026-11-20T09:14:06+08:00",
+    "wall_ms": 1763600045200,
+    "kind": "patient.scale",
+    "source": "sim",
+    "actor": {
+     "type": "patient",
+     "id": "P183311"
+    },
+    "data": {
+     "scale": "ICIQ",
+     "points": {
+      "point_629": "约每天一次（3分）"
+     }
+    },
+    "text": "P183311 完成 ICIQ 问卷",
+    "counts": [
+     {
+      "point": "point_629",
+      "option": "约每天一次（3分）",
+      "delta": 1
+     }
+    ]
+   }
+  ],
+  "dropped": 12,
+  "counts": {
+   "point_629": {
+    "约每天一次（3分）": 1
+   },
+   "point_639": {
+    "sum": -4.0,
+    "sumsq": -20.0,
+    "n": 0
+   }
+  },
+  "current": {
+   "point_629": {
+    "每天数次（4分）": -1,
+    "约每天一次（3分）": 1
+   }
+  },
+  "levels": [
+   41210,
+   88231,
+   120004,
+   90002,
+   40553,
+   20000
+  ],
+  "flows": [
+   [
+    3,
+    2,
+    17
+   ],
+   [
+    2,
+    1,
+    9
+   ]
+  ],
+  "totals": {
+   "patients": 400000,
+   "doctors": 300000,
+   "events_today": 18233
+  }
+ }
+]

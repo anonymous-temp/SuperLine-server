@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的轨迹</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f4f2ee; color: #18233f; font: 16px/1.5 "Noto Sans CJK SC", "PingFang SC", sans-serif }
+  header { padding: 18px 16px 6px }
+  header b { font-size: 22px }
+  header small { display: block; color: #5d6c8f }
+  .card { background: #fff; border-radius: 16px; margin: 10px 12px; padding: 14px; border: 1px solid #ebe8e0 }
+  h2 { font-size: 16px; margin: 0 0 6px }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px }
+  .path { border-radius: 12px; padding: 10px; background: #f7f8fb }
+  .path.g { background: #eef9f3 }
+  .path .n { font-size: 24px; font-weight: 700 }
+  .path .l { font-size: 13px; color: #5d6c8f }
+  .legend { font-size: 12.5px; color: #5d6c8f; display: flex; gap: 12px; flex-wrap: wrap }
+  .legend i { display: inline-block; width: 16px; height: 3px; vertical-align: middle; margin-right: 4px }
+  .muted { color: #8791a1; font-size: 13px }
+  .line { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px dashed #e9e6df; font-size: 15px }
+  #chart svg { width: 100%; height: auto }
+</style>
+<header><b>周叔的Line</b><small id="sub"></small></header>
+<div class="card">
+  <h2>尿控恢复 · 往后两条路</h2>
+  <div id="chart"></div>
+  <div class="legend"><span><i style="background:#18233f"></i>已记录</span><span><i style="background:#5d6c8f"></i>照现在这样</span><span><i style="background:#1f9d68"></i><span id="scn"></span></span></div>
+  <div class="two" id="two"></div>
+  <p class="muted">估计值，带范围看；不是医嘱。</p>
+</div>
+<div class="card"><h2>和相近的人比</h2><div id="peers"></div></div>
+<div class="card"><h2>要办的和办好的</h2><div id="todo"></div></div>
+<script src="/chart.js"></script>
+<script>
+async function load() {
+  const s = await (await fetch('/api/slim')).json(), f = s.forecast, c = f.current, a = f.scenario, pe = s.peers;
+  document.getElementById('sub').textContent = `${s.now} · 术后第 ${s.day} 天 · 现在大约每天 ${f.level.toFixed(1)} 片`;
+  document.getElementById('chart').innerHTML = recoveryChart(s, { w: 520, h: 300, compact: true });
+  document.getElementById('scn').textContent = `每天练满 ${a.sets_per_day} 组`;
+  document.getElementById('two').innerHTML = `<div class="path"><div class="l">照现在这样</div><div class="n">约 ${c.weeks_to_one_pad} 周</div><div class="l">到每天 1 片以内（${c.weeks_to_one_pad_range[0]}–${c.weeks_to_one_pad_range[1]} 周）</div></div>
+    <div class="path g"><div class="l">每天练满 ${a.sets_per_day} 组</div><div class="n" style="color:#1f9d68">约 ${a.weeks_to_one_pad} 周</div><div class="l">到每天 1 片以内（${a.weeks_to_one_pad_range[0]}–${a.weeks_to_one_pad_range[1]} 周）</div></div>`;
+  document.getElementById('peers').innerHTML = `<div class="line"><span>术后 6–18 周的同伴</span><b>${pe.n} 位</b></div><div class="line"><span>已经不用垫</span><b>${pe.pads_0} 位</b></div>
+    <div class="line"><span>天天练的 ${pe.train_every_day.n} 位里不用垫</span><b>${pe.train_every_day.pads_0} 位</b></div><div class="line"><span>不练的 ${pe.train_none.n} 位里不用垫</span><b>${pe.train_none.pads_0} 位</b></div>`;
+  const rows = s.bookings.map(b => `<div class="line"><span>${b.text}</span><b>${b.done ? '已完成' : '已预约'}</b></div>`).concat(s.drafts.map(d => `<div class="line"><span>${d.text}</span><b>待确认</b></div>`));
+  rows.push(`<div class="line"><span>曲普瑞林下一针</span><b>${s.next_injection}</b></div>`);
+  document.getElementById('todo').innerHTML = rows.join('');
+}
+load(); setInterval(load, 3000);
+</script>
+</html>

@@ -1,0 +1,52 @@
+"""Configuration from environment variables. Read once at import; tests may call `reload()`."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _env(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+@dataclass
+class Config:
+    bind: str = field(default_factory=lambda: _env("SUPERLINE_BIND", "0.0.0.0"))
+    port: int = field(default_factory=lambda: int(_env("SUPERLINE_PORT", "8791")))
+    public_base: str = field(default_factory=lambda: _env("SUPERLINE_PUBLIC_BASE", "http://172.17.0.1:8791"))
+    home: Path = field(default_factory=lambda: Path(_env("SUPERLINE_HOME", str(ROOT / "var"))))
+    secrets_dir: Path = field(default_factory=lambda: Path(_env("SUPERLINE_SECRETS_DIR", str(ROOT / "var" / "secrets"))))
+    start: str = field(default_factory=lambda: _env("SUPERLINE_START", "2026-11-18T08:00:00+08:00"))
+    pop_n: int = field(default_factory=lambda: int(_env("SUPERLINE_POP_N", "400000")))
+    doc_n: int = field(default_factory=lambda: int(_env("SUPERLINE_DOC_N", "300000")))
+    detail_n: int = field(default_factory=lambda: int(_env("SUPERLINE_DETAIL_N", "20000")))
+    seed: int = field(default_factory=lambda: int(_env("SUPERLINE_SEED", "20261118")))
+    memory: str = field(default_factory=lambda: _env("SUPERLINE_MEMORY", "fake"))
+    frontier: str = field(default_factory=lambda: _env("SUPERLINE_FRONTIER", "fake"))
+    matching: str = field(default_factory=lambda: _env("SUPERLINE_MATCHING", "fake"))
+    wm_delay_ms: int = field(default_factory=lambda: int(_env("SUPERLINE_WM_DELAY_MS", "0")))
+    engine: bool = field(default_factory=lambda: _env("SUPERLINE_ENGINE", "1") == "1")
+
+    @property
+    def db_path(self) -> Path:
+        return self.home / "superline.db"
+
+    def secret(self, name: str) -> str | None:
+        """Read a secret file; returns None when absent. Never log the value."""
+        p = self.secrets_dir / name
+        try:
+            return p.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return None
+
+
+CONFIG = Config()
+
+
+def reload() -> Config:
+    global CONFIG
+    CONFIG = Config()
+    return CONFIG

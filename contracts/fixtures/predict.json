@@ -1,0 +1,78 @@
+[
+ {
+  "patient": "P000043",
+  "weeks": 16,
+  "n": 1000,
+  "scenario": {
+   "pfmt_sets_per_day": 3
+  },
+  "start": {
+   "week": 12,
+   "level": 2,
+   "pads": 2.1
+  },
+  "quantiles": {
+   "weeks": [
+    12,
+    13,
+    14
+   ],
+   "p10": [
+    1.6,
+    1.3,
+    1.1
+   ],
+   "p25": [
+    1.8,
+    1.6,
+    1.4
+   ],
+   "p50": [
+    2.0,
+    1.8,
+    1.6
+   ],
+   "p75": [
+    2.2,
+    2.1,
+    1.9
+   ],
+   "p90": [
+    2.5,
+    2.4,
+    2.3
+   ]
+  },
+  "goal": {
+   "definition": "连续 7 天每天不超过 1 片垫",
+   "p_by_week": [
+    0.0,
+    0.02,
+    0.05
+   ],
+   "weeks_to_goal": {
+    "median": 9,
+    "p25": 6,
+    "p75": 14,
+    "never_within_horizon": 0.08
+   }
+  },
+  "paths_sample": [
+   [
+    2.1,
+    2.0,
+    1.8
+   ],
+   [
+    2.1,
+    1.9,
+    null
+   ]
+  ],
+  "model": {
+   "name": "placeholder",
+   "version": "0.1",
+   "estimate": true
+  }
+ }
+]

@@ -1,0 +1,41 @@
+[
+ {
+  "ok": true,
+  "server_time": "2026-11-18T09:02:11+08:00",
+  "today": "2026-11-18",
+  "as_of": "2026-11-18T09:02:11+08:00",
+  "data": {
+   "recorded": [
+    5531,
+    5532
+   ],
+   "due_scales": [
+    "ICIQ"
+   ]
+  },
+  "say": "已记下。ICIQ 问卷今天到期，可以顺带问一下。",
+  "warnings": []
+ },
+ {
+  "ok": false,
+  "server_time": "2026-11-18T09:02:11+08:00",
+  "today": "2026-11-18",
+  "error": {
+   "code": "confirm_required",
+   "message": "请先在 Super-Line 里点确认",
+   "retry": false
+  }
+ },
+ {
+  "ok": true,
+  "server_time": "2026-11-18T09:03:00+08:00",
+  "today": "2026-11-18",
+  "data": {
+   "status": "already_recorded",
+   "existing": {
+    "id": 5531
+   }
+  },
+  "duplicate": false
+ }
+]

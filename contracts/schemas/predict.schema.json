@@ -1,0 +1,86 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "required": [
+  "patient",
+  "weeks",
+  "n",
+  "start",
+  "quantiles",
+  "goal",
+  "paths_sample",
+  "model"
+ ],
+ "properties": {
+  "patient": {
+   "type": "string",
+   "pattern": "^P\\d{6}$"
+  },
+  "weeks": {
+   "type": "integer"
+  },
+  "n": {
+   "type": "integer"
+  },
+  "scenario": {
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "start": {
+   "type": "object",
+   "required": [
+    "week",
+    "level",
+    "pads"
+   ]
+  },
+  "quantiles": {
+   "type": "object",
+   "required": [
+    "weeks",
+    "p10",
+    "p25",
+    "p50",
+    "p75",
+    "p90"
+   ]
+  },
+  "goal": {
+   "type": "object",
+   "required": [
+    "definition",
+    "p_by_week",
+    "weeks_to_goal"
+   ]
+  },
+  "paths_sample": {
+   "type": "array",
+   "maxItems": 50,
+   "items": {
+    "type": "array",
+    "items": {
+     "type": [
+      "number",
+      "null"
+     ]
+    }
+   }
+  },
+  "model": {
+   "type": "object",
+   "required": [
+    "name",
+    "version",
+    "estimate"
+   ],
+   "properties": {
+    "estimate": {
+     "const": true
+    }
+   }
+  }
+ },
+ "$id": "predict.schema.json"
+}

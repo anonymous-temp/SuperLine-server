@@ -1,0 +1,201 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "required": [
+  "id",
+  "sim_time",
+  "wall_ms",
+  "kind",
+  "source",
+  "actor",
+  "data",
+  "text"
+ ],
+ "properties": {
+  "id": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "sim_time": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\+08:00$"
+  },
+  "wall_ms": {
+   "type": "integer"
+  },
+  "kind": {
+   "enum": [
+    "patient.checkin",
+    "patient.scale",
+    "patient.lab",
+    "patient.medication",
+    "patient.visit",
+    "patient.adverse",
+    "patient.level",
+    "doctor.reply",
+    "doctor.order_lab",
+    "doctor.adjust",
+    "xiaoyin.memory_add",
+    "xiaoyin.memory_forget",
+    "xiaoyin.task_done",
+    "xiaoyin.news_push",
+    "frontier.publish",
+    "trial.prescreen",
+    "trial.match_result",
+    "system.clock",
+    "system.forecast"
+   ]
+  },
+  "source": {
+   "enum": [
+    "sim",
+    "app",
+    "replay",
+    "system"
+   ]
+  },
+  "actor": {
+   "type": "object",
+   "required": [
+    "type",
+    "id"
+   ],
+   "properties": {
+    "type": {
+     "enum": [
+      "patient",
+      "doctor",
+      "trial",
+      "frontier",
+      "xiaoyin",
+      "system"
+     ]
+    },
+    "id": {
+     "type": "string"
+    }
+   }
+  },
+  "target": {
+   "type": "object",
+   "required": [
+    "type",
+    "id"
+   ],
+   "properties": {
+    "type": {
+     "enum": [
+      "patient",
+      "doctor",
+      "trial",
+      "frontier",
+      "xiaoyin",
+      "system"
+     ]
+    },
+    "id": {
+     "type": "string"
+    }
+   }
+  },
+  "data": {
+   "type": "object"
+  },
+  "text": {
+   "type": "string",
+   "maxLength": 120
+  },
+  "counts": {
+   "type": "array",
+   "items": {
+    "oneOf": [
+     {
+      "type": "object",
+      "required": [
+       "point",
+       "option",
+       "delta"
+      ],
+      "properties": {
+       "point": {
+        "type": "string"
+       },
+       "option": {
+        "type": "string"
+       },
+       "delta": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "required": [
+       "point",
+       "sum",
+       "sumsq",
+       "n"
+      ],
+      "properties": {
+       "point": {
+        "type": "string"
+       },
+       "sum": {
+        "type": "number"
+       },
+       "sumsq": {
+        "type": "number"
+       },
+       "n": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    ]
+   }
+  },
+  "level": {
+   "type": "object",
+   "required": [
+    "from",
+    "to"
+   ],
+   "properties": {
+    "from": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "to": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   }
+  },
+  "beacon": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "properties": {
+    "kind": {
+     "enum": [
+      "glucose_high",
+      "missed_checkins",
+      "overdue_visit"
+     ]
+    },
+    "on": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
+ "additionalProperties": false,
+ "$id": "event.schema.json"
+}

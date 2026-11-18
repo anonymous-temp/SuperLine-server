@@ -1,0 +1,91 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "required": [
+  "ok",
+  "server_time",
+  "today"
+ ],
+ "properties": {
+  "ok": {
+   "type": "boolean"
+  },
+  "server_time": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\+08:00$"
+  },
+  "today": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+  },
+  "as_of": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\+08:00$"
+  },
+  "data": {},
+  "say": {
+   "type": "string"
+  },
+  "card": {
+   "type": "string",
+   "pattern": "^card_[0-9a-f]{12}$"
+  },
+  "warnings": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "duplicate": {
+   "type": "boolean"
+  },
+  "error": {
+   "type": "object",
+   "required": [
+    "code",
+    "message"
+   ],
+   "properties": {
+    "code": {
+     "enum": [
+      "invalid_argument",
+      "invalid_point",
+      "invalid_value",
+      "future_observation",
+      "confirm_required",
+      "confirm_invalid",
+      "confirm_expired",
+      "not_found",
+      "unavailable",
+      "rate_limited",
+      "internal"
+     ]
+    },
+    "message": {
+     "type": "string"
+    },
+    "retry": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
+ "if": {
+  "properties": {
+   "ok": {
+    "const": false
+   }
+  }
+ },
+ "then": {
+  "required": [
+   "error"
+  ]
+ },
+ "else": {
+  "required": [
+   "data"
+  ]
+ },
+ "$id": "tool-result.schema.json"
+}
