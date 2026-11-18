@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Line 星图</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="top-actions">
+        <div class="segmented" aria-label="视图切换">
+          <button id="view-space" type="button">星图</button>
+          <button id="view-flat" class="active" type="button">平面</button>
+        </div>
+        <button id="tour-button" class="tour-button" type="button">一键巡游</button>
+      </div>
+      <div class="brand">
+        <span class="brand-kicker">全域患者实时指挥视图</span>
+        <h1>Line 星图</h1>
+      </div>
+      <div class="time-block">
+        <span class="time-caption">模拟时间</span>
+        <strong id="sim-time">正在同步</strong>
+        <span id="sim-rate" class="rate-pill">1×</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside id="left-panel" class="side-panel left-panel" aria-label="关注与进展">
+        <section class="panel-section attention-section">
+          <div class="section-heading"><h2>需要过问</h2><span id="attention-count" class="count-badge">0</span></div>
+          <p class="section-note">信标按最新事件排序</p>
+          <div id="attention-list" class="attention-list"><div class="empty-state">正在读取信标</div></div>
+        </section>
+        <section class="panel-section frontier-section">
+          <div class="section-heading"><h2>今天的前沿</h2><span class="live-mark">实时</span></div>
+          <div id="frontier-list" class="news-list"><div class="empty-state">今天暂无新进展</div></div>
+        </section>
+        <section class="panel-section trials-section">
+          <div class="section-heading"><h2>今天的试验</h2></div>
+          <div id="trial-list" class="news-list"><div class="empty-state">今天暂无新试验</div></div>
+        </section>
+      </aside>
+
+      <section id="stage" class="stage" aria-label="人群画布">
+        <canvas id="flat-canvas" aria-label="平面人群星图"></canvas>
+        <div id="space-mount" class="space-mount" hidden></div>
+        <div class="stage-topline">
+          <span id="mode-badge" class="mode-badge">平面模式</span>
+          <span id="population-badge">正在装载人群</span>
+        </div>
+        <div id="connection-status" class="connection-status" role="status" hidden></div>
+        <div class="stage-key">
+          <span><i class="key-dot patient-dot"></i>患者</span>
+          <span><i class="key-dot doctor-dot"></i>医生</span>
+          <span><i class="key-dot trial-dot"></i>试验</span>
+          <span><i class="key-line"></i>前沿进展</span>
+        </div>
+      </section>
+
+      <aside id="right-panel" class="side-panel right-panel" aria-label="现状与人物卡">
+        <div id="overview-panel">
+          <section class="panel-section">
+            <div class="section-heading"><h2>全域现状</h2><span class="live-mark">实时</span></div>
+            <div class="metric-grid">
+              <div class="metric"><span>患者数</span><strong data-counter="patients">0</strong></div>
+              <div class="metric"><span>医生数</span><strong data-counter="doctors">0</strong></div>
+              <div class="metric"><span>今天事件</span><strong data-counter="events_today">0</strong></div>
+              <div class="metric memory-metric"><span>今天新记忆 / 撤回</span><strong><b data-counter="memory_added_today">0</b><em>/</em><b data-counter="memory_forgotten_today">0</b></strong></div>
+            </div>
+            <div id="level-list" class="level-list"></div>
+          </section>
+          <section class="panel-section portrait-section">
+            <div class="section-heading"><h2>尿控画像</h2><span class="section-note">当前分布</span></div>
+            <div class="portrait-total"><span>画像累计计数</span><strong data-counter="portrait_total">0</strong></div>
+            <div id="portrait-bars" class="portrait-bars"></div>
+          </section>
+          <section class="panel-section events-section">
+            <div class="section-heading"><h2>最新事件</h2><span class="section-note">每秒合并刷新</span></div>
+            <div id="event-list" class="event-list"><div class="empty-state">等待事件流入</div></div>
+          </section>
+        </div>
+        <div id="person-panel" hidden></div>
+      </aside>
+    </main>
+
+    <footer class="bottom-bar">
+      <div class="group-controls">
+        <span class="footer-label">分组方式</span>
+        <div id="group-buttons" class="segmented">
+          <button class="active" data-mode="level" type="button">尿控档位</button>
+          <button data-mode="stage" type="button">分期</button>
+          <button data-mode="since_surgery" type="button">术后时间</button>
+          <button data-mode="regimen" type="button">用药</button>
+        </div>
+      </div>
+      <div id="level-legend" class="level-legend" aria-label="尿控档位图例"></div>
+      <div class="clock-controls">
+        <span class="footer-label">时间机</span>
+        <div class="segmented" aria-label="时间跳转">
+          <button data-days="1" type="button">拨 1 天</button>
+          <button data-days="2" type="button">拨 2 天</button>
+          <button data-days="7" type="button">拨 7 天</button>
+        </div>
+        <div id="rate-buttons" class="segmented" aria-label="模拟速度">
+          <button class="active" data-rate="1" type="button">1×</button>
+          <button data-rate="30" type="button">30×</button>
+          <button data-rate="300" type="button">300×</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
