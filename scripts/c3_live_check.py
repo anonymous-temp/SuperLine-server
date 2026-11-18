@@ -36,6 +36,7 @@ async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--trial", default="NCT04972669")
     ap.add_argument("--force-new", action="store_true")
+    ap.add_argument("--retry-failed", action="store_true", help="re-open the failed job and continue from its saved phase (same platform run, no new match)")
     ap.add_argument("--poll", type=float, default=60)
     args = ap.parse_args()
     LANE.mkdir(exist_ok=True)
@@ -67,6 +68,10 @@ async def main() -> int:
     client = m.PlatformClient(m._creds_from_secret)
     ad = m.PlatformAdapter(client=client, store=store, poll_s=args.poll, on_report=keep)
     existing = store.for_patient("P000043", args.trial)
+    if args.retry_failed and existing and existing[0]["status"] == "failed":
+        store.update(existing[0]["job_id"], status="running")
+        existing = store.for_patient("P000043", args.trial)
+        log(f"re-opened failed job {existing[0]['job_id']} at phase {existing[0]['phase']}")
     open_ = [j for j in existing if j["status"] in ("queued", "running")]
     if open_:
         jid = open_[0]["job_id"]

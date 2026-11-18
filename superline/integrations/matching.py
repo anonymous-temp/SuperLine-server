@@ -280,7 +280,7 @@ def public_result(j: dict) -> dict:
     out = {"job_id": j["job_id"], "trial_id": j["trial_id"], "patient": j["patient"], "status": j["status"],
            "started_at": j["started_at"], "phase": j.get("phase")}
     if j["status"] == "done":
-        out.update({k: res.get(k) for k in ("verdict", "criteria", "counts", "open_questions", "finished_at", "rounds", "recommendation")})
+        out.update({k: res.get(k) for k in ("verdict", "criteria", "counts", "open_questions", "finished_at", "rounds", "recommendation", "report_artifact")})
     elif j["status"] == "failed":
         out.update({"error": res.get("error") or j.get("error"), "finished_at": res.get("finished_at") or j.get("finished_at")})
     return out
@@ -440,6 +440,18 @@ def _status(run: dict) -> str:
     return str(_first(run, "status", "state", default="")).lower()
 
 
+END_KEYS = ("endedAt", "finishedAt", "completedAt", "ended_at", "finished_at", "completed_at")
+
+
+def _is_terminal(run: dict) -> bool:
+    st = _status(run)
+    return st in TERMINAL_OK or st in TERMINAL_BAD or any(run.get(k) for k in END_KEYS)
+
+
+def _is_bad(run: dict) -> bool:
+    return _status(run) in TERMINAL_BAD or (bool(run.get("error")) and _is_terminal(run))
+
+
 class PlatformExecutor:
     """The conversation flow. Every phase is persisted so a restart continues instead of starting over."""
 
@@ -485,7 +497,7 @@ class PlatformExecutor:
         c = self.client
         for _ in range(60):
             try:
-                r = await c.request("POST", "/api/runtime/sessions", where="create_session", headers={"X-Open-Science-Project": project_id})
+                r = await c.request("POST", "/api/runtime/sessions", where="create_session", json_body={}, headers={"X-Open-Science-Project": project_id})
                 break
             except MatchFailed as e:
                 if e.code not in ("runtime_limit_exceeded", "runtime_capacity_full", "plugin_apply_in_progress", "runtime_reserved_for_autopilot") and not e.retry:
@@ -530,7 +542,7 @@ class PlatformExecutor:
     async def _wait_session_idle(self, ctx: JobContext, session_id: str) -> None:
         for _ in range(120):
             runs = await self._runs(session_id)
-            if not any(_status(r) not in TERMINAL_OK | TERMINAL_BAD for r in runs):
+            if all(_is_terminal(r) for r in runs):
                 return
             await self.sleep(min(5.0, self.poll_s))
 
@@ -574,20 +586,28 @@ class PlatformExecutor:
         while True:
             runs = await self._runs(session_id)
             mine = [r for r in runs if str(r.get("id")) == str(ctx.job["run_id"])]
+            if not mine:                                      # not in the list: ask for the run itself
+                try:
+                    one = _data(await self.client.request("GET", f"/api/runs/{ctx.job['run_id']}", where="poll_run"))
+                    if isinstance(one, dict) and one:
+                        mine = [one]
+                except MatchFailed:
+                    pass
             cont = [r for r in runs if str(_first(r, "dispatchId", default="")).startswith("pm_")]
             for r in cont:
                 rounds.add(str(r.get("id")))
             tracked = mine + [r for r in cont if r not in mine]
             if not tracked:
-                raise MatchFailed("follow_run", "the dispatched run is not in the run list", "run_missing")
-            statuses = {str(r.get("id")): _status(r) for r in tracked}
-            ctx.save(progress={**ctx.job["progress"], "statuses": statuses, "polled_at": clock.iso()})
-            active = [i for i, s in statuses.items() if s not in TERMINAL_OK | TERMINAL_BAD]
-            bad = [r for r in mine if _status(r) in TERMINAL_BAD]
-            if bad and not [r for r in cont if _status(r) in TERMINAL_OK]:
-                if not active:
-                    r = bad[0]
-                    raise MatchFailed("follow_run", f"run ended as '{_status(r)}' {_first(r, 'error', 'failureReason', default='')}".strip(), "run_" + _status(r))
+                keys = sorted({k for r in runs for k in r})
+                raise MatchFailed("follow_run", f"the dispatched run {ctx.job['run_id']} is not in the run list (fields seen: {keys})", "run_missing")
+            statuses = {str(r.get("id")): _status(r) or ("ended" if _is_terminal(r) else "?") for r in tracked}
+            ctx.save(progress={**ctx.job["progress"], "statuses": statuses, "polled_at": clock.iso(), "run_ids": sorted(rounds),
+                               "run_keys": sorted(tracked[0])})
+            active = [str(r.get("id")) for r in tracked if not _is_terminal(r)]
+            bad = [r for r in mine if _is_bad(r)]
+            if bad and not active and not [r for r in cont if _is_terminal(r) and not _is_bad(r)]:
+                r = bad[0]
+                raise MatchFailed("follow_run", f"run ended as '{_status(r) or 'error'}' {_first(r, 'error', 'failureReason', default='')}".strip(), "run_" + (_status(r) or "error"))
             if active:
                 quiet = 0
                 await self._answer_questions(ctx, [r for r in tracked if str(r.get("id")) in active])
@@ -632,8 +652,17 @@ class PlatformExecutor:
                 m = ARTIFACT_RE.findall(tr.text)
             except MatchFailed as e:
                 raise MatchFailed("read_transcript", e.message, e.code) from None
+            if not m:                                   # fall back to the run events of every round
+                for rid in ctx.job["progress"].get("run_ids") or [ctx.job.get("run_id")]:
+                    try:
+                        ev = await c.request("GET", f"/api/runs/{rid}/events", where="read_events", headers={"Accept": "application/json"})
+                    except MatchFailed:
+                        continue
+                    m = ARTIFACT_RE.findall(ev.text)
+                    if m:
+                        break
             if not m:
-                raise MatchFailed("find_report", "no match_report artifact path in the session transcript — the run ended without calling match_report", "report_missing")
+                raise MatchFailed("find_report", "no match_report artifact path in the session transcript or run events — the run ended without calling match_report", "report_missing")
             artifact = m[-1]
             ctx.save(progress={**ctx.job["progress"], "artifact": artifact})
         rep = await c.request("GET", artifact, where="read_report")

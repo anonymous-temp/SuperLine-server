@@ -313,3 +313,85 @@ async def test_result_for_unknown_job(tmp_db):
 def test_selector_returns_fake_by_default():
     from superline.integrations import base
     assert isinstance(base.get_matching(), m.FakeAdapter)
+
+
+# ---- tolerance for platform field names (unverified shapes: never hang, never invent)
+
+def _wrap(p, fn):
+    orig = p.handle
+    p.handle = lambda req: fn(req, orig)
+    return p
+
+
+async def test_run_with_end_timestamp_and_odd_status_counts_as_finished(tmp_db):
+    import httpx
+
+    def fn(req, orig):
+        r = orig(req)
+        if req.url.path == "/api/agent-runs":
+            data = json.loads(r.content)["data"]
+            for run in data:
+                if run["status"] == "completed":
+                    run["status"], run["endedAt"] = "settled", "2026-11-18T09:00:00Z"
+            return httpx.Response(200, json={"data": data})
+        return r
+    p = _wrap(FakePlatform(), fn)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "done"
+
+
+async def test_run_missing_from_list_is_looked_up_directly(tmp_db):
+    import httpx
+
+    def fn(req, orig):
+        if req.url.path == "/api/agent-runs":
+            return httpx.Response(200, json={"data": []})
+        if req.url.path.startswith("/api/runs/run_1") and not req.url.path.endswith("/events"):
+            return httpx.Response(200, json={"data": {"id": "run_1", "status": "completed"}})
+        return orig(req)
+    p = _wrap(FakePlatform(), fn)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "done"
+
+
+async def test_run_missing_everywhere_reports_the_fields_it_saw(tmp_db):
+    import httpx
+
+    def fn(req, orig):
+        if req.url.path == "/api/agent-runs":
+            return httpx.Response(200, json={"data": [{"rid": "x", "phase": "y"}]})
+        if req.url.path.startswith("/api/runs/"):
+            return httpx.Response(404, json={"error": "nope", "code": "not_found"})
+        return orig(req)
+    p = _wrap(FakePlatform(), fn)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["code"] == "run_missing" and "phase" in res["error"]["message"]
+
+
+async def test_report_path_is_found_in_run_events_when_transcript_lacks_it(tmp_db):
+    import httpx
+
+    def fn(req, orig):
+        if req.url.path.endswith("/events"):
+            return httpx.Response(200, text=json.dumps({"type": "tool/output", "output": {"data": {"artifact": FakePlatform.ARTIFACT}}}))
+        return orig(req)
+    p = _wrap(FakePlatform(transcript_has_report=False), fn)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "done" and res["report_artifact"] == FakePlatform.ARTIFACT
+
+
+async def test_failed_job_can_be_reopened_and_continues_the_same_run(tmp_db):
+    p = FakePlatform(transcript_has_report=False)
+    ad, store = make(p, tmp_db)
+    jid, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["where"] == "find_report"
+    p.transcript_has_report = True
+    store.update(jid, status="running")                # what scripts/c3_live_check.py --retry-failed does
+    await ad.resume()
+    await ad.service.wait_idle(5)
+    res = await ad.result(jid)
+    assert res["status"] == "done" and len(p.dispatches) == 1
