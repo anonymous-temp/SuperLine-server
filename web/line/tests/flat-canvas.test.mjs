@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { CaptureClock, exposeCapture } from '../capture.js';
 import { makeBenchStars } from '../dev/bench.js';
 import { FlatCanvas } from '../flat/canvas.js';
 
@@ -124,5 +125,41 @@ test('authoritative refresh reconciles unsampled migrants without rebuilding the
   assert.equal(patients.groups[1], 0);
   assert.equal(renderer.bitmap, bitmap);
   assert.deepEqual(metrics.uploads.slice(-2), [7, 7]);
+  renderer.destroy();
+});
+
+
+test('capture flat canvas renders at CSS size and only ages live effects on steps', async (t) => {
+  const { element, metrics } = canvasHarness();
+  globalThis.devicePixelRatio = 2;
+  t.after(() => { delete globalThis.devicePixelRatio; });
+  const clock = new CaptureClock();
+  const renderer = new FlatCanvas({ canvas: element, capture: clock });
+  renderer.start();
+  assert.equal(metrics.blits, 0);
+  assert.equal(element.width, 320);
+  assert.equal(element.height, 180);
+  const patients = makeBenchStars(2, clusters, 'P');
+  patients.groups.set([0, 1]);
+  renderer.setData({ patients, doctors: makeBenchStars(0, clusters, 'D'), layout: { clusters } });
+  const target = {};
+  exposeCapture(clock, async () => {}, {
+    render: (now) => renderer.draw(now),
+    state: () => ({ rings: renderer.rings.length, flows: renderer.flows.length }),
+  }, target);
+  const api = target.__lineCapture;
+  await api.ready();
+  await api.step(100);
+  renderer.addEvents([{ actor: { type: 'patient', id: 'P000002' }, level: { from: 1, to: 2 } }]);
+  renderer.setFlows([[1, 2, 1]]);
+  assert.equal(metrics.blits, 2);
+  assert.equal(renderer.rings[0].born, 100);
+  assert.equal(renderer.flows[0].born, 100);
+  assert.equal(patients.groups[1], 2);
+  await api.step(1600);
+  assert.deepEqual(api.state(), { rings: 0, flows: 1, ready: true, timeMs: 1700 });
+  await api.step(1400);
+  assert.deepEqual(api.state(), { rings: 0, flows: 0, ready: true, timeMs: 3100 });
+  assert.equal(metrics.blits, 4);
   renderer.destroy();
 });

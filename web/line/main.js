@@ -1,4 +1,5 @@
 /** Line 星图 view coordinator. The optional V2 mount consumes the same live source. */
+import { captureClock, exposeCapture } from './capture.js';
 import { detectFlatMode, mountSpatialView } from './capability.js';
 import { getJson } from './data/api.js';
 import { fetchDoctors, fetchFlatPatients, fetchLayout } from './data/population.js';
@@ -9,9 +10,19 @@ import { Panels } from './panels.js';
 import { createSpaceSource } from './space/source.js';
 import { runFlatTour } from './space/tour.js';
 
-const capability = detectFlatMode();
-const store = new LineStore();
 const pageUrl = new URL(location.href);
+const capture = captureClock(pageUrl.searchParams);
+const forceFlat = pageUrl.searchParams.get('mode') === '2d';
+const capability = capture && !forceFlat ? { flat: false } : detectFlatMode();
+const now = capture?.now ?? (() => performance.now());
+const track = (promise) => capture?.track(promise) ?? promise;
+function after(delay, callback) {
+  if (capture) return capture.after(delay, callback);
+  const timer = setTimeout(callback, delay);
+  return () => clearTimeout(timer);
+}
+if (capture) document.documentElement.classList.add('capture');
+const store = new LineStore();
 const entryToken = pageUrl.searchParams.get('k');
 const live = new LiveConnection(store, {
   snapshotUrl: entryToken ? `/api/v1/snapshot?k=${encodeURIComponent(entryToken)}` : '/api/v1/snapshot',
@@ -33,6 +44,7 @@ const stageStatus = document.getElementById('population-badge');
 const flatCanvas = new FlatCanvas({
   canvas: document.getElementById('flat-canvas'),
   onSelect: selectManually,
+  capture,
 });
 const number = new Intl.NumberFormat('zh-CN');
 const ZHOU = 'P000043';
@@ -47,9 +59,12 @@ let initialized = false;
 let switching = false;
 let unavailable = capability.flat;
 let touring;
+let tourStatus = 'idle';
+let tourStop = null;
+let firstScreen;
 let selectedTrial;
-let toastTimer;
-let layoutTimer;
+let cancelToast;
+let cancelLayout;
 let layoutRequest;
 let layoutDirty = false;
 let refreshAfter = 0;
@@ -64,14 +79,15 @@ const panels = new Panels(store, {
   onGroup: changeGroup,
   onError: showToast,
   fetchPatient: (id, { signal }) => source.patient(id, signal),
+  capture,
 });
 
 function showToast(message) {
   const toast = document.getElementById('toast');
   toast.textContent = message;
   toast.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 3500);
+  cancelToast?.();
+  cancelToast = after(3500, () => { toast.hidden = true; });
 }
 
 function updateView() {
@@ -106,7 +122,9 @@ function updateStageStatus() {
 }
 
 function stopTour() {
+  if (touring && tourStatus === 'running') tourStatus = 'failed';
   touring?.abort();
+  tourStop = null;
   touring = null;
   tourCue.hidden = true;
   flatCanvas.frontierHighlighted = false;
@@ -135,7 +153,7 @@ async function spatialView() {
   stopTour();
   spaceMount.hidden = false;
   spaceMount.style.visibility = 'hidden';
-  const mounted = await mountSpatialView(spaceMount, source, { mode });
+  const mounted = await mountSpatialView(spaceMount, source, { mode, capture });
   const ready = await mounted?.ready;
   spaceMount.style.visibility = '';
   switching = false;
@@ -152,8 +170,8 @@ async function spatialView() {
     flatView();
   });
   layoutRequest?.abort();
-  clearTimeout(layoutTimer);
-  layoutTimer = null;
+  cancelLayout?.();
+  cancelLayout = null;
   updateView();
   if (selectedTrial) space.highlightTrial(selectedTrial);
   else if (panels.selected) void space.flyTo(panels.selected);
@@ -161,13 +179,13 @@ async function spatialView() {
 
 function selectManually(id) {
   if (id) stopTour();
-  selectPatient(id);
+  return selectPatient(id);
 }
 
 function selectPatient(id, fly = true) {
   flatCanvas.select(id);
   if (id && panels.selected !== id) panels.showPerson(id);
-  if (id && fly) space?.flyTo?.(id);
+  if (id && fly) return space?.flyTo(id);
 }
 
 function highlightTrial(trial) {
@@ -177,14 +195,17 @@ function highlightTrial(trial) {
 }
 
 async function startFlatTour() {
+  if (touring) stopTour();
   const controller = new AbortController();
   touring = controller;
+  tourStatus = 'running';
   tourButton.textContent = '停止巡游';
   tourButton.classList.add('active');
   tourButton.setAttribute('aria-pressed', 'true');
   tourCue.hidden = false;
   try {
     await runFlatTour(async (stop) => {
+      tourStop = stop;
       tourCue.textContent = TOUR_CAPTIONS[stop];
       if (stop === 'patient') {
         panels.selectTrial(null);
@@ -197,7 +218,8 @@ async function startFlatTour() {
         flatCanvas.frontierHighlighted = stop === 'frontier';
         panels.focusFeed(stop);
       }
-    }, undefined, controller.signal);
+    }, capture?.wait, controller.signal);
+    if (touring === controller && !controller.signal.aborted) tourStatus = 'complete';
   } finally {
     if (touring === controller) stopTour();
   }
@@ -205,11 +227,11 @@ async function startFlatTour() {
 
 function scheduleLayout(delay) {
   layoutDirty = true;
-  if (!initialized || space || layoutRequest || layoutTimer != null) return;
-  layoutTimer = setTimeout(() => {
-    layoutTimer = null;
-    loadFlatLayout(mode);
-  }, delay);
+  if (!initialized || space || layoutRequest || cancelLayout) return;
+  cancelLayout = after(delay, () => {
+    cancelLayout = null;
+    void track(loadFlatLayout(mode));
+  });
 }
 
 async function loadFlatLayout(nextMode) {
@@ -230,6 +252,7 @@ async function loadFlatLayout(nextMode) {
     }
     flatCanvas.setBeacons(store.state.beacons);
     updateStageStatus();
+    return true;
   } catch {
     if (request.signal.aborted) return;
     if (flatCanvas.patients.count && mode === nextMode && nextMode !== previousMode) {
@@ -241,7 +264,7 @@ async function loadFlatLayout(nextMode) {
   } finally {
     if (layoutRequest === request) {
       layoutRequest = null;
-      refreshAfter = performance.now() + 6000;
+      refreshAfter = now() + 6000;
       if (layoutDirty) scheduleLayout(6000);
     }
   }
@@ -267,15 +290,15 @@ async function changeGroup(nextMode) {
       flatView();
     }
   } else if (initialized) {
-    clearTimeout(layoutTimer);
-    layoutTimer = null;
-    loadFlatLayout(mode);
+    cancelLayout?.();
+    cancelLayout = null;
+    void track(loadFlatLayout(mode));
   }
 }
 
 async function refreshAttention() {
-  if (performance.now() < nextAttentionRead) return;
-  nextAttentionRead = performance.now() + 12_000;
+  if (now() < nextAttentionRead) return;
+  nextAttentionRead = now() + 12_000;
   const expected = store.state.beacons;
   try {
     const result = await getJson('/api/v1/attention');
@@ -291,9 +314,18 @@ store.on('change', ({ type, batch, state }) => {
   if (type === 'snapshot') {
     flatCanvas.rings = [];
     flatCanvas.flows = [];
-    if (fresh && !unavailable) spatialView();
+    if (fresh && capture) {
+      firstScreen = (async () => {
+        if (!unavailable) await spatialView();
+        if (space) return true;
+        updateView();
+        cancelLayout?.();
+        cancelLayout = null;
+        return loadFlatLayout(mode);
+      })();
+    } else if (fresh && !unavailable) void spatialView();
     else if (fresh) updateView();
-    scheduleLayout(switching ? 350 : 0);
+    if (!fresh || !capture) scheduleLayout(switching ? 350 : 0);
   } else if (type === 'batch' && !space) {
     const events = batch.events || [];
     const flows = batch.flows || [];
@@ -306,10 +338,10 @@ store.on('change', ({ type, batch, state }) => {
       || (mode === 'stage' && (batch.dropped || Object.hasOwn(batch.counts || {}, 'point_147')))
       || events.some(({ kind }) => kind === 'trial.prescreen');
     if (layoutChanged || (mode === 'level' && (migrations > sampled || (layoutRequest && migrations)))) {
-      scheduleLayout(Math.max(2000, refreshAfter - performance.now()));
+      scheduleLayout(Math.max(2000, refreshAfter - now()));
     }
   }
-  if (type === 'batch' && batch.dropped) refreshAttention();
+  if (type === 'batch' && batch.dropped) void track(refreshAttention());
   if (beacons !== state.beacons) {
     beacons = state.beacons;
     flatCanvas.setBeacons(beacons);
@@ -318,7 +350,7 @@ store.on('change', ({ type, batch, state }) => {
 });
 
 flatButton.addEventListener('click', () => { if (space) flatView(); });
-spaceButton.addEventListener('click', spatialView);
+spaceButton.addEventListener('click', () => void track(spatialView()));
 tourButton.addEventListener('click', () => {
   if (space) {
     space.tour();
@@ -330,7 +362,8 @@ tourButton.addEventListener('click', () => {
 
 window.addEventListener('pagehide', ({ persisted }) => {
   if (persisted) return;
-  clearTimeout(layoutTimer);
+  cancelLayout?.();
+  cancelToast?.();
   layoutRequest?.abort();
   stopTour();
   live.stop();
@@ -341,4 +374,25 @@ window.addEventListener('pagehide', ({ persisted }) => {
 
 markGroup();
 updateView();
-live.start();
+const starting = live.start();
+if (capture) exposeCapture(capture, async () => {
+  await starting;
+  if (!(await firstScreen)) throw new Error('Unable to load the initial star map');
+  panels.refresh();
+}, {
+  advance(time) {
+    panels.refresh(time);
+    space?.advanceFrame(time);
+  },
+  render(time, delta) {
+    if (space) space.renderFrame(time, delta);
+    else flatCanvas.draw(time);
+  },
+  state: () => space?.captureState() ?? {
+    mode: '2d', view: 'flat', grouping: flatCanvas.mode, patient: flatCanvas.selected,
+    tour: tourStatus, tourStop, seq: store.state.seq, points: flatCanvas.patients.count + (doctors?.count ?? 0),
+    effects: flatCanvas.rings.length, flows: flatCanvas.flows.length,
+  },
+  flyTo: selectManually,
+  tour: () => space ? space.tour() : startFlatTour(),
+});

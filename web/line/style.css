@@ -163,3 +163,5 @@ button.news-item:focus-visible { outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
   .level-track i, .bar-track i { transition: none; }
 }
+
+.capture .level-track i, .capture .bar-track i { transition: none; }

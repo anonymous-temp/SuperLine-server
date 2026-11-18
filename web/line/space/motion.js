@@ -44,7 +44,7 @@ export class SpaceMotion {
     for (const event of snapshot.recent_events ?? []) {
       if (this.seen.has(event.id)) continue;
       const patient = this.patient(event);
-      const type = this.record(event, patient, 0);
+      const type = this.record(event, patient, null);
       if (type) this.remember({ type, event, patient, at: 0 });
       this.seen.add(event.id);
     }

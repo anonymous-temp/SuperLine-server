@@ -25,7 +25,7 @@ export function detectFlatMode(search = globalThis.location?.search || '', docum
 export async function mountSpatialView(container, source, options, load = () => import('./space/mount.js')) {
   try {
     const { detectRenderTier, mountSpace } = await load();
-    if (await detectRenderTier?.() === 'software') return null;
+    if (!options?.capture && await detectRenderTier?.() === 'software') return null;
     return await mountSpace(container, source, options) || null;
   } catch {
     return null;

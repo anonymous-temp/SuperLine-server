@@ -1,13 +1,18 @@
+import { captureClock, exposeCapture } from '../../capture.js';
 import { launchSource } from '../launch.js';
 import { mountSpace } from '../mount.js';
 import { waitFor } from '../tour.js';
 
 const { source, params } = launchSource();
+const capture = captureClock(params);
+const hold = capture?.wait ?? waitFor;
 const cue = document.querySelector('#cue');
 const restart = document.querySelector('#restart');
 const name = params.get('script') ?? 'seven-motions';
 let controller;
 let space;
+let replayStatus = 'idle';
+let replayStep = null;
 
 async function play() {
   controller?.abort();
@@ -15,9 +20,17 @@ async function play() {
   controller = new AbortController();
   const { signal } = controller;
   restart.disabled = true;
+  replayStatus = 'loading';
+  replayStep = null;
   if (!['seven-motions', 'guided-tour'].includes(name)) {
     cue.textContent = '找不到该事件脚本。';
-    return;
+    replayStatus = 'failed';
+    return false;
+  }
+  function fail() {
+    if (signal.aborted) return;
+    replayStatus = 'failed';
+    cue.textContent = '回放载入中断，请检查授权后重试。';
   }
   try {
     const response = await fetch(new URL(`./${name}.json`, import.meta.url), { signal });
@@ -39,7 +52,7 @@ async function play() {
         return () => { batch = null; };
       },
     };
-    space = mountSpace(document.querySelector('#viewport'), replay, { force3d: true });
+    space = mountSpace(document.querySelector('#viewport'), replay, { force3d: true, capture });
     const localSpace = space;
     const tourCues = {
       overview: '巡游 · 全景', cluster: '巡游 · 飞入周叔所在星团', orbit: '巡游 · 个人轨道',
@@ -50,44 +63,71 @@ async function play() {
       if (!signal.aborted && running) cue.textContent = tourCues[stop];
     });
     localSpace.on('error', ({ message }) => { if (!signal.aborted) cue.textContent = message; });
-    if (!(await localSpace.ready) || signal.aborted) return;
-    restart.disabled = false;
-    for (const step of script.steps) {
-      if (signal.aborted) return;
-      cue.textContent = step.caption;
-      if (step.flows || step.events) {
-        const levels = [...baseline.levels];
-        const flows = [];
-        for (const [from, to, fraction] of step.flows ?? []) {
-          const count = Math.floor(levels[from] * fraction);
-          flows.push([from, to, count]);
-          levels[from] -= count;
-          levels[to] += count;
-        }
-        const events = (step.events ?? []).map((event) => ({
-          id: id++, sim_time: baseline.sim_time, source: 'replay', ...event,
-        }));
-        batch({ seq: ++seq, levels, flows, events });
-        baseline = { ...baseline, levels };
-      }
-      if (step.action === 'patient') await localSpace.flyTo(script.patient);
-      if (step.action === 'training') void localSpace.compareTraining();
-      if (step.action === 'back' || step.action === 'overview') await localSpace.setMode(step.action);
-      if (step.action === 'tour') await localSpace.tour();
-      await waitFor(step.hold ?? 1000, signal);
+    if (!(await localSpace.ready) || signal.aborted) {
+      fail();
+      return false;
     }
-    if (!signal.aborted) cue.textContent = '回放完成';
-  } catch (error) {
-    if (!signal.aborted) cue.textContent = '回放载入中断，请检查授权后重试。';
+    replayStatus = 'running';
+    void runScript().catch(fail);
+    return true;
+
+    async function runScript() {
+      for (const [index, step] of script.steps.entries()) {
+        if (signal.aborted) return;
+        replayStep = index;
+        cue.textContent = step.caption;
+        if (step.flows || step.events) {
+          const levels = [...baseline.levels];
+          const flows = [];
+          for (const [from, to, fraction] of step.flows ?? []) {
+            const count = Math.floor(levels[from] * fraction);
+            flows.push([from, to, count]);
+            levels[from] -= count;
+            levels[to] += count;
+          }
+          const events = (step.events ?? []).map((event) => ({
+            id: id++, sim_time: baseline.sim_time, source: 'replay', ...event,
+          }));
+          batch({ seq: ++seq, levels, flows, events });
+          baseline = { ...baseline, levels };
+        }
+        let completed;
+        if (step.action === 'patient') completed = await localSpace.flyTo(script.patient);
+        if (step.action === 'training') void localSpace.compareTraining();
+        if (step.action === 'back' || step.action === 'overview') completed = await localSpace.setMode(step.action);
+        if (step.action === 'tour') completed = await localSpace.tour();
+        if (capture && completed === false) throw new Error('Replay action interrupted');
+        await hold(step.hold ?? 1000, signal);
+      }
+      if (!signal.aborted) {
+        replayStatus = 'complete';
+        cue.textContent = '回放完成';
+      }
+    }
+  } catch {
+    fail();
+    return false;
   } finally {
     if (!signal.aborted) restart.disabled = false;
   }
 }
 
-restart.addEventListener('click', () => void play());
+restart.addEventListener('click', () => {
+  const starting = play();
+  capture?.track(starting);
+});
 window.addEventListener('pagehide', (event) => {
   if (event.persisted) return;
   controller?.abort();
   space?.dispose();
 });
-void play();
+const starting = play();
+if (capture) exposeCapture(capture, async () => {
+  if (!(await starting)) throw new Error('Unable to load replay');
+}, {
+  advance: (time) => space?.advanceFrame?.(time),
+  render: (time, delta) => space?.renderFrame?.(time, delta),
+  state: () => ({ ...space?.captureState?.(), replay: replayStatus, replayStep }),
+  flyTo: (id) => space?.flyTo(id),
+  tour: () => space?.tour(),
+});

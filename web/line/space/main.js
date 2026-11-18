@@ -1,10 +1,12 @@
+import { captureClock, exposeCapture } from '../capture.js';
 import { mountSpace, detectRenderTier } from './mount.js';
 import { launchSource } from './launch.js';
 
 const { source, params } = launchSource();
-const tier = detectRenderTier();
+const capture = captureClock(params);
+const tier = capture ? 'hardware' : detectRenderTier();
 const force3d = params.get('force3d') === '1';
-const space = mountSpace(document.querySelector('#viewport'), source, { tier, force3d });
+const space = mountSpace(document.querySelector('#viewport'), source, { tier, force3d, capture });
 const back = document.querySelector('#back');
 const training = document.querySelector('#training');
 const tour = document.querySelector('#tour');
@@ -48,5 +50,14 @@ if (tier === 'software' && !force3d) {
   force.hidden = false;
   if (params.has('k')) void source.snapshot().then(setForceLink).catch(() => {});
 }
+if (capture) exposeCapture(capture, async () => {
+  if (!(await space.ready)) throw new Error('Unable to load the spatial view');
+}, {
+  advance: space.advanceFrame,
+  render: space.renderFrame,
+  state: space.captureState ?? (() => ({ mode: '3d' })),
+  flyTo: space.flyTo,
+  tour: space.tour,
+});
 if (await space.ready) tour.disabled = patient.disabled = false;
 window.addEventListener('pagehide', (event) => { if (!event.persisted) space.dispose(); });

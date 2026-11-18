@@ -38,7 +38,7 @@ function styleSheet() {
  * on(type, listener) returns an unsubscribe. Events pass a payload:
  * view {view,group,patient}, patient {patient,card,orbit}, forecast {patient,scenario,line},
  * batch (wire batch), status {connected}, error {error,message}, tour {stop,running}.
- * ready resolves to whether a 3D scene started. Pass {force3d, tier, mode, tourPatient}.
+ * ready resolves to whether a 3D scene started. Pass {force3d, tier, mode, tourPatient, capture}.
  */
 export function mountSpace(container, source, options = {}) {
   styleSheet();
@@ -51,7 +51,10 @@ export function mountSpace(container, source, options = {}) {
   }
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  const tier = options.tier ?? detectRenderTier();
+  const capture = options.capture;
+  const tier = capture ? 'hardware' : options.tier ?? detectRenderTier();
+  const now = capture?.now ?? (() => performance.now());
+  const track = (promise) => capture?.track(promise) ?? promise;
   const stats = { fps: 0, points: 0, mode: 'overview' };
   window.__lineStats = stats;
   const host = node('div', 'line-space');
@@ -102,7 +105,9 @@ export function mountSpace(container, source, options = {}) {
 
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({
+      canvas, alpha: true, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: Boolean(capture),
+    });
   } catch (error) {
     return unavailable('当前浏览器无法开启 3D，请使用平面模式。', error);
   }
@@ -136,6 +141,8 @@ export function mountSpace(container, source, options = {}) {
   let grouping = MODES.includes(options.mode) ? options.mode : 'level';
   let currentAction;
   let roaming;
+  let tourStatus = 'idle';
+  let tourStop = null;
   let connection;
   let resetRetry;
   let paused = false;
@@ -148,7 +155,7 @@ export function mountSpace(container, source, options = {}) {
   let lastFrame;
   let sampleAt;
   let frames = 0;
-  let forecastRefreshTimer;
+  let cancelForecastRefresh;
   let training = null;
   let scenarioId;
   const activeForecasts = new Map();
@@ -171,7 +178,7 @@ export function mountSpace(container, source, options = {}) {
     width = Math.max(1, host.clientWidth);
     height = Math.max(1, host.clientHeight);
     camera.aspect = width / height;
-    const dpr = Math.min(window.devicePixelRatio || 1, tier === 'software' ? 0.76 : 1.5);
+    const dpr = capture ? 1 : Math.min(window.devicePixelRatio || 1, tier === 'software' ? 0.76 : 1.5);
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     unit.value = dpr * THREE.MathUtils.clamp(height / 820, 0.74, 1.16);
@@ -324,31 +331,38 @@ export function mountSpace(container, source, options = {}) {
   }
 
   function paint() {
-    if (paused || contextLost || signal.aborted || frameId !== undefined) return;
+    if (capture || paused || contextLost || signal.aborted || frameId !== undefined) return;
     clearTimeout(frameTimer);
     frameId = requestAnimationFrame(draw);
   }
 
-  function draw(now) {
-    frameId = undefined;
-    if (paused || contextLost || signal.aborted) return;
-    const delta = Math.min(160, now - (lastFrame ?? now - 16));
-    lastFrame = now;
-    let fast = false;
-    let active = false;
-    if (animation) {
-      const progress = flight.update(now);
-      camera.lookAt(controls.target);
-      if (activeView === 'cluster') map.show('cluster', currentGroup, map.pages.length ? progress : 0);
-      fast = true;
-      if (progress === 1) {
-        const completed = animation;
-        animation = null;
-        controls.enabled = !roaming;
-        controls.update();
-        completed(true);
-      }
+  function advanceFrame(time) {
+    if (paused || contextLost || signal.aborted || !animation) return;
+    const progress = flight.update(time);
+    camera.lookAt(controls.target);
+    if (activeView === 'cluster') map.show('cluster', currentGroup, map.pages.length ? progress : 0);
+    if (progress === 1) {
+      const completed = animation;
+      animation = null;
+      controls.enabled = !roaming;
+      controls.update();
+      completed(true);
     }
+  }
+
+  function draw(time) {
+    frameId = undefined;
+    const delta = Math.min(160, time - (lastFrame ?? time - 16));
+    lastFrame = time;
+    const flying = Boolean(animation);
+    advanceFrame(time);
+    renderFrame(time, delta, flying);
+  }
+
+  function renderFrame(now, delta, fast = Boolean(animation)) {
+    if (capture && contextLost) throw new Error('Capture WebGL context lost');
+    if (paused || contextLost || signal.aborted) return;
+    let active = false;
     camera.updateMatrixWorld();
     motion.expire(now);
     if (orbit?.root.visible) {
@@ -373,6 +387,8 @@ export function mountSpace(container, source, options = {}) {
     updateLabels();
     updateTrialLabel();
     renderer.render(scene, camera);
+    stats.points = renderer.info.render.points;
+    if (capture) return;
     frames += 1;
     sampleAt ??= now;
     const elapsed = now - sampleAt;
@@ -381,7 +397,6 @@ export function mountSpace(container, source, options = {}) {
       frames = 0;
       sampleAt = now;
     }
-    stats.points = renderer.info.render.points;
     const delay = fast ? (tier === 'software' ? 22 : 0) : active ? 75 : 500;
     if (delay) frameTimer = setTimeout(paint, delay);
     else paint();
@@ -389,7 +404,7 @@ export function mountSpace(container, source, options = {}) {
 
   function travel(pose) {
     animation?.(false);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!capture && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       camera.position.copy(pose.position);
       controls.target.copy(pose.target);
       controls.update();
@@ -397,7 +412,7 @@ export function mountSpace(container, source, options = {}) {
       return Promise.resolve(true);
     }
     controls.enabled = false;
-    flight.start(pose, performance.now());
+    flight.start(pose, now());
     paint();
     return new Promise((resolve) => { animation = resolve; });
   }
@@ -408,7 +423,7 @@ export function mountSpace(container, source, options = {}) {
   }
 
   function clearOrbit() {
-    clearTimeout(forecastRefreshTimer);
+    cancelForecastRefresh?.();
     for (const controller of activeForecasts.values()) controller.abort();
     activeForecasts.clear();
     orbitRefresh?.abort();
@@ -456,24 +471,29 @@ export function mountSpace(container, source, options = {}) {
       after,
       batch: (batch) => {
         if (generation !== streamGeneration || signal.aborted || batch.seq <= motion.seq) return;
-        const effects = motion.batch(batch, performance.now());
+        const effects = motion.batch(batch, now());
         if (orbit) {
           const update = effects.findLast(({ type, patient }) => type === 'forecast' && patient === person.patient);
           if (update) {
             syncScenario();
-            clearTimeout(forecastRefreshTimer);
-            forecastRefreshTimer = setTimeout(() => void refreshForecast(), 100);
+            cancelForecastRefresh?.();
+            const refresh = () => void refreshForecast();
+            if (capture) cancelForecastRefresh = capture.after(100, refresh);
+            else {
+              const timer = setTimeout(refresh, 100);
+              cancelForecastRefresh = () => clearTimeout(timer);
+            }
           }
           if (batch.events?.some((event) => motion.patient(event) === person.patient &&
               ['patient.visit', 'patient.medication', 'doctor.adjust', 'xiaoyin.task_done',
                 'xiaoyin.memory_add', 'xiaoyin.memory_forget', 'trial.match_result'].includes(event.kind))) {
-            void refreshOrbit();
+            void track(refreshOrbit());
           }
         }
         emit('batch', batch);
         paint();
       },
-      reset: () => { if (generation === streamGeneration) void recoverStream(); },
+      reset: () => { if (generation === streamGeneration) void track(recoverStream()); },
       status: (connected) => { if (generation === streamGeneration) emit('status', { connected }); },
     });
   }
@@ -489,7 +509,7 @@ export function mountSpace(container, source, options = {}) {
       subscribe(snapshot.seq);
       if (orbit) {
         syncScenario();
-        void refreshOrbit();
+        void track(refreshOrbit());
         void refreshForecast();
       }
       paint();
@@ -551,7 +571,7 @@ export function mountSpace(container, source, options = {}) {
     const localMap = map;
     let first;
     const firstPage = new Promise((resolve) => { first = resolve; });
-    const loading = (async () => {
+    const loading = track((async () => {
       try {
         for await (const page of source.cluster(grouping, group, localMap.layout.clusters.length, requestSignal)) {
           if (requestSignal.aborted || map !== localMap) break;
@@ -567,7 +587,7 @@ export function mountSpace(container, source, options = {}) {
         first(false);
         if (!requestSignal.aborted) report(error, '患者星点载入中断。');
       }
-    })();
+    })());
     const target = new THREE.Vector3(...cluster.centre);
     const offset = Math.max(cluster.radius * 1.54, 9) * Math.max(1, 0.67 / camera.aspect);
     controls.minDistance = 0;
@@ -606,7 +626,7 @@ export function mountSpace(container, source, options = {}) {
     try {
       for await (const line of source.predict(patient, scenario, controller.signal)) {
         if (controller.signal.aborted || localForecast !== forecast) return false;
-        localForecast.push(key, line, performance.now());
+        localForecast.push(key, line, now());
         emit('forecast', { patient, scenario, line });
         paint();
       }
@@ -622,8 +642,8 @@ export function mountSpace(container, source, options = {}) {
 
   async function refreshForecast() {
     if (!orbit) return false;
-    const pending = [readForecast('current', null)];
-    if (training) pending.push(readForecast('training', training));
+    const pending = [track(readForecast('current', null))];
+    if (training) pending.push(track(readForecast('training', training)));
     return (await Promise.all(pending)).every(Boolean);
   }
 
@@ -667,7 +687,7 @@ export function mountSpace(container, source, options = {}) {
 
   async function findPerson(id, requestSignal) {
     try {
-      return await source.patient(id, requestSignal);
+      return await track(source.patient(id, requestSignal));
     } catch (error) {
       if (!requestSignal.aborted) report(error, '无法读取该患者。');
       return null;
@@ -678,7 +698,7 @@ export function mountSpace(container, source, options = {}) {
     if (requestSignal.aborted) return false;
     const id = card.patient;
     try {
-      const rows = await readOrbit(id, requestSignal);
+      const rows = await track(readOrbit(id, requestSignal));
       if (requestSignal.aborted) return false;
       const group = map.layout.clusters[currentGroup];
       let anchor = map.locate(id);
@@ -708,12 +728,12 @@ export function mountSpace(container, source, options = {}) {
       syncScenario();
       emit('patient', { patient: id, card, orbit: rows });
       void refreshForecast();
-      void Promise.allSettled((rows.peers ?? []).slice(0, 12)
+      void track(Promise.allSettled((rows.peers ?? []).slice(0, 12)
         .map((peer) => source.patient(peer.patient, requestSignal))).then((results) => {
         if (!requestSignal.aborted && person?.patient === id) {
           peers = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
         }
-      });
+      }));
       const ok = await travel(pose);
       if (ok && !requestSignal.aborted) paint();
       return ok && !requestSignal.aborted;
@@ -764,7 +784,7 @@ export function mountSpace(container, source, options = {}) {
     if (mode === 'back' && activeView === 'orbit') return Boolean(await showCluster(currentGroup, requestSignal));
     if (MODES.includes(mode) && mode !== grouping) {
       try {
-        if (!(await loadMap(mode, requestSignal))) return false;
+        if (!(await track(loadMap(mode, requestSignal)))) return false;
       } catch (error) {
         if (!requestSignal.aborted) report(error, '无法切换分组。');
         return false;
@@ -777,7 +797,7 @@ export function mountSpace(container, source, options = {}) {
     if (!orbit) return false;
     training = enabled ? { pfmt_sets_per_day: 3 } : null;
     emit('comparison', { scenario: training });
-    if (enabled) return readForecast('training', training);
+    if (enabled) return track(readForecast('training', training));
     activeForecasts.get('training')?.abort();
     forecast.streams.delete('training');
     paint();
@@ -801,6 +821,8 @@ export function mountSpace(container, source, options = {}) {
     const controller = new AbortController();
     const requestSignal = action(true);
     roaming = controller;
+    tourStatus = 'running';
+    tourStop = null;
     controller.signal.addEventListener('abort', () => {
       if (roaming === controller) currentAction?.abort();
     }, { once: true });
@@ -812,6 +834,7 @@ export function mountSpace(container, source, options = {}) {
       controls.enabled = false;
       await runTour(async (stop) => {
         if (requestSignal.aborted) return;
+        tourStop = stop;
         emit('tour', { stop, running: true });
         if (stop === 'overview' || stop === 'return') completed = await showOverview(requestSignal);
         if (stop === 'cluster') {
@@ -827,7 +850,7 @@ export function mountSpace(container, source, options = {}) {
           const target = new THREE.Vector3(...section).multiplyScalar(0.19).add(orbit.root.position);
           completed = await travel(orbitPose(target, section[0] * 0.22));
           if (!completed || requestSignal.aborted) return;
-          const time = performance.now();
+          const time = now();
           if (stop === 'memory') {
             const last = motion.memory(person.patient, orbit.orbit.memory ?? []).at(-1);
             if (last) orbit.memoryFocus = { id: last.line_id ?? last.id, at: time };
@@ -842,11 +865,15 @@ export function mountSpace(container, source, options = {}) {
         }
         if (!completed) controller.abort();
         paint();
-      }, undefined, controller.signal);
-      return completed && !controller.signal.aborted;
+      }, capture?.wait, requestSignal);
+      const success = completed && !requestSignal.aborted;
+      if (roaming === controller && success) tourStatus = 'complete';
+      return success;
     } finally {
       if (roaming === controller) {
         roaming = null;
+        if (tourStatus === 'running') tourStatus = 'failed';
+        tourStop = null;
         controls.enabled = !animation;
         emit('tour', { stop: null, running: false });
       }
@@ -961,5 +988,13 @@ export function mountSpace(container, source, options = {}) {
     if (window.__lineStats === stats) window.__lineStats = { fps: 0, points: 0, mode: '2d' };
   }
 
-  return { ready, on, setMode, flyTo, tour, compareTraining, highlightTrial, dispose };
+  const captureState = () => ({
+    mode: '3d', view: activeView, grouping, group: currentGroup ?? null,
+    patient: person?.patient ?? null, tour: tourStatus, tourStop,
+    camera: camera.position.toArray(), target: controls.target.toArray(),
+    flying: Boolean(animation), seq: motion.seq, points: stats.points,
+    flows: motion.flows.size, effects: motion.effects.length,
+  });
+  return { ready, on, setMode, flyTo, tour, compareTraining, highlightTrial, dispose,
+    advanceFrame, renderFrame, captureState };
 }

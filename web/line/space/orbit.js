@@ -237,7 +237,7 @@ export class OrbitScene {
         });
         let entries = [...list, ...ghosts];
         if (category === 'memory') {
-          const featured = entries.filter((row) => row.forgottenAt || row.addedAt > 0);
+          const featured = entries.filter((row) => row.forgottenAt != null || row.addedAt != null);
           entries = [...entries.filter((row) => !featured.includes(row)), ...featured];
         }
         entries.slice(-9).forEach((row, i, visible) => {
@@ -256,12 +256,12 @@ export class OrbitScene {
     let active = false;
     for (const { row, star } of this.nodeStars) {
       let opacity = 0.96;
-      if (row.forgottenAt) {
+      if (row.forgottenAt != null) {
         opacity *= Math.max(0, (row.until - now) / (row.until - row.forgottenAt));
         active = true;
       } else {
         const addedAt = pulses.get(row.line_id ?? row.id) ?? row.addedAt;
-        if (addedAt && now - addedAt < 2050) {
+        if (addedAt != null && now - addedAt < 2050) {
           opacity += 1.1 * Math.exp(-(now - addedAt) / 550);
           active = true;
         }

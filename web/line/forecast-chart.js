@@ -5,7 +5,11 @@ const FADE_MS = 480;
 const MAX_PATHS = 72;
 
 export class ForecastChart {
-  constructor(canvas) {
+  constructor(canvas, capture) {
+    this.capture = capture;
+    this.now = capture?.now ?? (() => performance.now());
+    this.requestFrame = capture?.requestFrame ?? ((callback) => requestAnimationFrame(callback));
+    this.cancelFrame = capture?.cancelFrame ?? ((id) => cancelAnimationFrame(id));
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.paths = [];
@@ -19,7 +23,7 @@ export class ForecastChart {
 
   resize() {
     const bounds = this.canvas.getBoundingClientRect();
-    this.ratio = Math.min(globalThis.devicePixelRatio || 1, 1.5);
+    this.ratio = this.capture ? 1 : Math.min(globalThis.devicePixelRatio || 1, 1.5);
     this.canvas.width = Math.max(1, Math.floor(bounds.width * this.ratio));
     this.canvas.height = Math.max(1, Math.floor(bounds.height * this.ratio));
     this.scheduleDraw();
@@ -27,7 +31,7 @@ export class ForecastChart {
 
   scheduleDraw() {
     if (!this.ctx || this.frame != null) return;
-    this.frame = requestAnimationFrame((time) => {
+    this.frame = this.requestFrame((time) => {
       this.frame = null;
       if (this.draw(time)) this.scheduleDraw();
     });
@@ -38,7 +42,7 @@ export class ForecastChart {
     this.scheduleDraw();
   }
 
-  addPaths(paths, now = performance.now()) {
+  addPaths(paths, now = this.now()) {
     const sampleSize = this.totalPaths ? Math.min(6, paths.length) : Math.min(40, paths.length);
     this.totalPaths += paths.length;
     for (let i = 0; i < sampleSize; i += 1) {
@@ -52,7 +56,7 @@ export class ForecastChart {
     this.scheduleDraw();
   }
 
-  setSummary(summary, now = performance.now()) {
+  setSummary(summary, now = this.now()) {
     this.quantiles = summary.quantiles;
     this.fadeAt = Math.max(now, ...this.paths.map(({ begins }) => begins + GROW_MS));
     this.maximum = Math.max(this.maximum, ...(this.quantiles?.p90 || []).filter(Number.isFinite));
@@ -171,7 +175,7 @@ export class ForecastChart {
   }
 
   destroy() {
-    cancelAnimationFrame(this.frame);
+    this.cancelFrame(this.frame);
     this.observer.disconnect();
   }
 }

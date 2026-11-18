@@ -26,3 +26,17 @@ test('forced flat bypasses detection and unavailable or software WebGL falls bac
     getExtension: () => ({}), getParameter: () => 'Mesa llvmpipe',
   })).reason, 'software');
 });
+
+
+test('capture requests the spatial mount without rejecting a software renderer', async () => {
+  const capture = {};
+  const space = {};
+  const load = async () => ({
+    detectRenderTier: () => assert.fail('Capture applies the hardware point budget inside the mount'),
+    mountSpace: (_container, _source, options) => {
+      assert.equal(options.capture, capture);
+      return space;
+    },
+  });
+  assert.equal(await mountSpatialView({}, {}, { capture }, load), space);
+});
