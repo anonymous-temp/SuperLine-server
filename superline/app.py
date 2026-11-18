@@ -61,8 +61,10 @@ def collect_routes() -> list:
     web = ROOT / "web"
     for sub in ("hospital", "m", "line", "vendor"):
         if (web / sub).is_dir():
-            assets = (StaticFiles(directory=web / sub) if sub == "hospital"
-                      else ProtectedAssets(web / sub, patient_pages=sub == "m"))
+            # Static assets (HTML shells, CSS, JS, vendored libraries) carry no patient data and are public;
+            # every data API stays behind its token. Page cookies are path-scoped to /m, so protecting
+            # /static/m would break the pages.
+            assets = StaticFiles(directory=web / sub)
             routes.append(Mount(f"/static/{sub}", app=assets, name=f"static-{sub}"))
     return routes
 

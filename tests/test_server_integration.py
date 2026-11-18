@@ -56,8 +56,7 @@ def test_access_on_every_mounted_route(client):
               "/static/hospital/hospital.css"}
     for route in client.app.routes:
         if isinstance(route, Mount):
-            path = route.path + ("/hospital.css" if route.path == "/static/hospital" else "/three/three.module.min.js")
-            methods = ["GET"]
+            continue  # static assets are public by design (no patient data); see superline/app.py
         else:
             path = re.sub(r"\{[^}]+\}", "1", route.path).replace("/book/1", "/book/lab")
             methods = route.methods - {"HEAD"}
