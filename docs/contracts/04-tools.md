@@ -115,3 +115,28 @@ Rules that every handler follows:
 A recorded sequence of `tools/call` requests and expected result shapes covering the four flows of
 the plan (check-in + due scale, booking with confirm, lab result + forecast, what-if). S1's replay
 test must pass it; T2 grows it.
+
+## Handler registry (S1 provides; C1–C3 register their groups)
+
+```python
+# superline/tools/registry.py
+@dataclass
+class ToolContext:
+    patient: str              # from the device token
+    request_id: str | None    # args["request_id"] for writes
+    reason: str | None        # Mika's extra argument, logged only
+
+class ToolError(Exception):
+    def __init__(self, code: str, message: str, retry: bool = False): ...
+
+def register(name: str, handler) -> None
+# handler: async def handler(ctx: ToolContext, args: dict) -> dict
+#   returns {"data": {...}, "say"?: str, "card"?: "card_…", "as_of"?: iso, "warnings"?: [...]}
+#   raises ToolError(...) for errors (code from the list above); the transport builds the envelope,
+#   adds server_time/today, enforces request-id idempotency for writes and truncation.
+```
+
+C1 registers `mem_*` in `superline/tools/memory.py`, C2 `news_*` in `superline/tools/news.py`, C3
+`trial_*` in `superline/tools/trials.py`; S1's transport imports those three modules at startup if present.
+Cards are created with `superline.appapi.cards.create(patient, type, title, data) -> card_id` (S1).
+Inbox messages with `superline.appapi.inbox.post(patient, kind, speak, prompt_hint, card=None, priority="normal", due_at=None) -> id` (S1).
