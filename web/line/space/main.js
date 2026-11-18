@@ -26,6 +26,9 @@ space.on('tour', ({ stop, running }) => {
   cue.textContent = captions[stop] ?? '';
   tour.disabled = running;
 });
+space.on('comparison', ({ scenario }) => {
+  training.setAttribute('aria-pressed', String(scenario?.pfmt_sets_per_day === 3));
+});
 back.addEventListener('click', () => void space.setMode('back'));
 patient.addEventListener('click', () => void space.flyTo('P000043'));
 tour.addEventListener('click', () => void space.tour());

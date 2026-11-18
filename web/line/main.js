@@ -1,12 +1,13 @@
 /** Line 星图 view coordinator. The optional V2 mount consumes the same live source. */
 import { detectFlatMode, mountSpatialView } from './capability.js';
 import { getJson } from './data/api.js';
-import { fetchCluster, fetchDoctors, fetchFlatPatients, fetchLayout, fetchOverview } from './data/population.js';
-import { streamPredict } from './data/predict.js';
+import { fetchDoctors, fetchFlatPatients, fetchLayout } from './data/population.js';
 import { LineStore } from './data/store.js';
 import { LiveConnection } from './data/stream.js';
 import { FlatCanvas } from './flat/canvas.js';
 import { Panels } from './panels.js';
+import { createSpaceSource } from './space/source.js';
+import { runFlatTour } from './space/tour.js';
 
 const capability = detectFlatMode();
 const store = new LineStore();
@@ -21,37 +22,32 @@ const live = new LiveConnection(store, {
   },
 });
 
-// V2 source: state is the latest LineStore state; on() uses store event envelopes.
-// Layout, star, patient and forecast reads use the same-origin operator session.
-const source = {
-  store,
-  get state() { return store.state; },
-  on: store.on.bind(store),
-  fetchLayout, fetchOverview, fetchCluster, fetchDoctors, streamPredict,
-  fetchPatient: (id, options) => getJson(`/api/v1/patients/${encodeURIComponent(id)}`, options),
-  fetchOrbit: (id, options) => getJson(`/api/v1/patients/${encodeURIComponent(id)}/orbit`, options),
-};
-
+const source = createSpaceSource();
 const spaceMount = document.getElementById('space-mount');
 const spaceButton = document.getElementById('view-space');
 const flatButton = document.getElementById('view-flat');
 const tourButton = document.getElementById('tour-button');
+const tourCue = document.getElementById('tour-cue');
 const modeBadge = document.getElementById('mode-badge');
 const stageStatus = document.getElementById('population-badge');
 const flatCanvas = new FlatCanvas({
   canvas: document.getElementById('flat-canvas'),
-  onSelect: (id) => selectPatient(id),
+  onSelect: selectManually,
 });
 const number = new Intl.NumberFormat('zh-CN');
+const ZHOU = 'P000043';
+const TOUR_CAPTIONS = {
+  patient: '定位周叔', card: '周叔的人物卡', forecast: '推演路径重新展开',
+  frontier: '最近的前沿', trial: '试验初筛',
+};
 
 let mode = 'level';
 let space = null;
 let initialized = false;
 let switching = false;
 let unavailable = capability.flat;
-let spacesUnsubscribe;
-let tourTimer = null;
-let tourIndex = 0;
+let touring;
+let selectedTrial;
 let toastTimer;
 let layoutTimer;
 let layoutRequest;
@@ -63,10 +59,11 @@ let beacons;
 let nextAttentionRead = 0;
 
 const panels = new Panels(store, {
-  onSelect: selectPatient,
+  onSelect: selectManually,
+  onTrial: highlightTrial,
   onGroup: changeGroup,
   onError: showToast,
-  fetchPatient: source.fetchPatient,
+  fetchPatient: (id, { signal }) => source.patient(id, signal),
 });
 
 function showToast(message) {
@@ -82,6 +79,7 @@ function updateView() {
   spaceMount.hidden = !space;
   spaceButton.disabled = unavailable || switching;
   flatButton.disabled = switching;
+  tourButton.disabled = !initialized || switching;
   for (const [button, active] of [[spaceButton, Boolean(space)], [flatButton, !space]]) {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
@@ -108,8 +106,11 @@ function updateStageStatus() {
 }
 
 function stopTour() {
-  clearInterval(tourTimer);
-  tourTimer = null;
+  touring?.abort();
+  touring = null;
+  tourCue.hidden = true;
+  flatCanvas.frontierHighlighted = false;
+  panels.focusFeed();
   tourButton.textContent = '一键巡游';
   tourButton.classList.remove('active');
   tourButton.setAttribute('aria-pressed', 'false');
@@ -117,8 +118,6 @@ function stopTour() {
 
 function flatView() {
   stopTour();
-  if (typeof spacesUnsubscribe === 'function') spacesUnsubscribe();
-  spacesUnsubscribe = null;
   try {
     space?.dispose?.();
   } finally {
@@ -136,35 +135,72 @@ async function spatialView() {
   stopTour();
   spaceMount.hidden = false;
   spaceMount.style.visibility = 'hidden';
-  space = await mountSpatialView(spaceMount, source, {
-    mode,
-    onSelect: selectFromSpace,
-    onError() { unavailable = true; if (space) flatView(); },
-  });
+  const mounted = await mountSpatialView(spaceMount, source, { mode });
+  const ready = await mounted?.ready;
   spaceMount.style.visibility = '';
   switching = false;
-  if (!space || unavailable) {
+  if (!ready) {
+    mounted?.dispose?.();
     unavailable = true;
     flatView();
     return;
   }
-  spacesUnsubscribe = space.on?.('select', selectFromSpace);
+  space = mounted;
+  space.on('patient', ({ patient }) => selectPatient(patient, false));
+  space.on('contextlost', () => {
+    unavailable = true;
+    flatView();
+  });
   layoutRequest?.abort();
   clearTimeout(layoutTimer);
   layoutTimer = null;
   updateView();
-  if (panels.selected) space.flyTo?.(panels.selected);
+  if (selectedTrial) space.highlightTrial(selectedTrial);
+  else if (panels.selected) void space.flyTo(panels.selected);
 }
 
-function selectFromSpace(event) {
-  const id = typeof event === 'string' ? event : event?.patientId ?? event?.patient ?? event?.id;
-  if (/^P\d{6}$/.test(id)) selectPatient(id, false);
+function selectManually(id) {
+  if (id) stopTour();
+  selectPatient(id);
 }
 
 function selectPatient(id, fly = true) {
   flatCanvas.select(id);
   if (id && panels.selected !== id) panels.showPerson(id);
   if (id && fly) space?.flyTo?.(id);
+}
+
+function highlightTrial(trial) {
+  selectedTrial = trial;
+  flatCanvas.highlightTrial(trial);
+  void space?.highlightTrial(trial);
+}
+
+async function startFlatTour() {
+  const controller = new AbortController();
+  touring = controller;
+  tourButton.textContent = '停止巡游';
+  tourButton.classList.add('active');
+  tourButton.setAttribute('aria-pressed', 'true');
+  tourCue.hidden = false;
+  try {
+    await runFlatTour(async (stop) => {
+      tourCue.textContent = TOUR_CAPTIONS[stop];
+      if (stop === 'patient') {
+        panels.selectTrial(null);
+        panels.showOverview();
+        flatCanvas.select(ZHOU);
+      }
+      if (stop === 'card') await panels.showPerson(ZHOU);
+      if (stop === 'forecast') panels.restartForecast();
+      if (stop === 'frontier' || stop === 'trial') {
+        flatCanvas.frontierHighlighted = stop === 'frontier';
+        panels.focusFeed(stop);
+      }
+    }, undefined, controller.signal);
+  } finally {
+    if (touring === controller) stopTour();
+  }
 }
 
 function scheduleLayout(delay) {
@@ -256,6 +292,7 @@ store.on('change', ({ type, batch, state }) => {
     flatCanvas.rings = [];
     flatCanvas.flows = [];
     if (fresh && !unavailable) spatialView();
+    else if (fresh) updateView();
     scheduleLayout(switching ? 350 : 0);
   } else if (type === 'batch' && !space) {
     const events = batch.events || [];
@@ -287,19 +324,8 @@ tourButton.addEventListener('click', () => {
     space.tour();
     return;
   }
-  if (tourTimer != null) {
-    stopTour();
-    return;
-  }
-  const visit = () => {
-    const patients = [...new Set(store.state.beacons.slice(0, 200).map(({ patient }) => patient))];
-    selectPatient(patients.length ? patients[tourIndex++ % patients.length] : 'P000043');
-  };
-  visit();
-  tourTimer = setInterval(visit, 4500);
-  tourButton.textContent = '停止巡游';
-  tourButton.classList.add('active');
-  tourButton.setAttribute('aria-pressed', 'true');
+  if (touring) stopTour();
+  else void startFlatTour();
 });
 
 window.addEventListener('pagehide', ({ persisted }) => {

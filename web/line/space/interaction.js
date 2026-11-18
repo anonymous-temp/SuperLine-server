@@ -4,6 +4,24 @@ const FLIGHT_MS = 1500;
 const PICK_RADIUS = 5;
 const CELL_SIZE = 16;
 
+export function pickTrial(stars, camera, width, height, x, y) {
+  const projected = new Vector3();
+  let star = null;
+  let distance = 12 ** 2;
+  let depth = Infinity;
+  for (const trial of stars) {
+    projected.fromArray(trial.pos).project(camera);
+    if (Math.abs(projected.z) >= 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) continue;
+    const d = ((projected.x + 1) * width / 2 - x) ** 2 + ((1 - projected.y) * height / 2 - y) ** 2;
+    if (d < distance || (d === distance && projected.z < depth)) {
+      star = trial;
+      distance = d;
+      depth = projected.z;
+    }
+  }
+  return star;
+}
+
 export class CameraFlight {
   constructor(position, target) {
     this.position = position;

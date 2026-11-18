@@ -25,6 +25,7 @@ export class SpaceMotion {
   memberships = new Map();
   memories = new Map();
   trials = new Map();
+  scenarios = new Map();
   recent = new Map();
   trialStars = new Set();
   frontierItems = [];
@@ -75,7 +76,7 @@ export class SpaceMotion {
   memory(patient, baseline) {
     const rows = new Map(baseline.map((row) => [row.line_id ?? row.id, row]));
     for (const [id, { row }] of this.memories.get(patient) ?? []) {
-      if (row) rows.set(id, row);
+      if (row) rows.set(id, { ...rows.get(id), ...row });
       else rows.delete(id);
     }
     return [...rows.values()];
@@ -125,7 +126,16 @@ export class SpaceMotion {
     }
     if (kind === 'trial.prescreen' && data.eligible > 0) return 'trial:scan';
     if ((kind === 'frontier.publish' && (data.relevant || data.pushed)) || kind === 'xiaoyin.news_push') return 'frontier';
-    if (kind === 'system.forecast') return 'forecast';
+    if (kind === 'system.forecast') {
+      const sets = data.scenario?.pfmt_sets_per_day;
+      if (patient && Number.isInteger(sets) && sets >= 0 && sets <= 6
+          && (this.scenarios.get(patient)?.id ?? -Infinity) < event.id) {
+        this.scenarios.delete(patient);
+        this.scenarios.set(patient, { id: event.id, scenario: { pfmt_sets_per_day: sets } });
+        if (this.scenarios.size > LIMIT) this.scenarios.delete(this.scenarios.keys().next().value);
+      }
+      return 'forecast';
+    }
     if (kind.startsWith('doctor.') || (kind === 'patient.visit' && event.target?.type === 'doctor')) return 'visit';
     return null;
   }

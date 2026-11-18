@@ -7,6 +7,7 @@
   <meta name="color-scheme" content="dark">
   <title>Line 星图</title>
   <link rel="stylesheet" href="/static/line/style.css">
+  <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.min.js"}}</script>
 </head>
 <body>
   <div id="app">
@@ -16,7 +17,7 @@
           <button id="view-space" type="button">星图</button>
           <button id="view-flat" class="active" type="button">平面</button>
         </div>
-        <button id="tour-button" class="tour-button" type="button">一键巡游</button>
+        <button id="tour-button" class="tour-button" type="button" disabled aria-pressed="false">一键巡游</button>
       </div>
       <div class="brand">
         <h1>Line 星图</h1>
@@ -35,12 +36,12 @@
           <div id="attention-list" class="attention-list"><div class="empty-state">正在读取信标</div></div>
         </section>
         <section class="panel-section frontier-section">
-          <div class="section-heading"><h2>今天的前沿</h2></div>
-          <div id="frontier-list" class="news-list"><div class="empty-state">今天暂无新进展</div></div>
+          <div class="section-heading"><h2>最近的前沿</h2></div>
+          <div id="frontier-list" class="news-list"><div class="empty-state">正在读取前沿进展</div></div>
         </section>
         <section class="panel-section trials-section">
-          <div class="section-heading"><h2>今天的试验</h2></div>
-          <div id="trial-list" class="news-list"><div class="empty-state">今天暂无新试验</div></div>
+          <div class="section-heading"><h2>试验目录</h2></div>
+          <div id="trial-list" class="news-list"><div class="empty-state">正在读取试验目录</div></div>
         </section>
       </aside>
 
@@ -52,6 +53,7 @@
           <span id="population-badge">正在装载人群</span>
         </div>
         <div id="connection-status" class="connection-status" role="status" hidden></div>
+        <div id="tour-cue" class="tour-cue" role="status" hidden></div>
         <div class="stage-key">
           <span><i class="key-dot patient-dot"></i>患者</span>
           <span><i class="key-dot doctor-dot"></i>医生</span>

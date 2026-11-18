@@ -64,6 +64,18 @@ test('reset hydrates a snapshot without replaying flashes or resurrecting forgot
   assert.equal(state.spotlight('frontier', 100, zhou.id), true);
 });
 
+test('phone scenario survives an ordinary forecast update and a stream reset', () => {
+  const state = new SpaceMotion();
+  const phone = { id: 10, kind: 'system.forecast', source: 'app', target: zhou,
+    data: { reason: 'what_if', scenario: { pfmt_sets_per_day: 3 } } };
+  const ledger = { id: 11, kind: 'system.forecast', source: 'system', target: zhou, data: { reason: 'ledger' } };
+  assert.equal(state.batch({ seq: 1, events: [phone, ledger] }, 100).length, 2);
+  assert.deepEqual(state.scenarios.get(zhou.id)?.scenario, { pfmt_sets_per_day: 3 });
+  state.reset({ seq: 2, recent_events: [phone, ledger] });
+  assert.deepEqual(state.scenarios.get(zhou.id)?.scenario, { pfmt_sets_per_day: 3 });
+  assert.equal(state.effects.length, 0);
+});
+
 test('forecast batches grow over 1.2 seconds, retain the previous bundle and share a comparison origin', () => {
   const forecast = new ForecastMotion();
   const meta = { type: 'meta', n: 1000, weeks: 4, start: { pads: 3, level: 3 } };

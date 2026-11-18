@@ -1,4 +1,6 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { isUnassessed } from '../data/population.js';
+import { patientPosition } from '../flat/canvas.js';
 import { patientLabel } from './binary.js';
 import { levelTrail } from './motion.js';
 import { curveBetween, fade, FRONTIER_COLOUR, DOCTOR_COLOURS, MovingStars,
@@ -36,6 +38,8 @@ export function groupFor(layout, state) {
 
 const centreVector = (cluster) => new THREE.Vector3(...cluster.centre);
 const pointAt = (rows, index) => rows.positions.subarray(index * 3, index * 3 + 3);
+const UNASSESSED_COLOUR = '#555960';
+const mutedStars = { opacity: 0.105, blending: THREE.NormalBlending };
 
 function cloud(parent, rows, cluster, colour, style, unit) {
   const root = new THREE.Group();
@@ -78,10 +82,12 @@ export class MapScene {
     this.root.add(this.overview, this.detail, this.paths, this.fx);
     scene.add(this.root);
     this.clouds = layout.clusters.map((cluster) => {
-      const colour = PATIENT_COLOURS[cluster.colour_index];
+      const muted = isUnassessed(layout.mode, cluster.key);
+      const colour = muted ? UNASSESSED_COLOUR : PATIENT_COLOURS[cluster.colour_index];
       const style = { opacity: 0.36, size: 2.2, maxSize: tier === 'hardware' ? 3.9 : 2.6 };
+      if (muted) Object.assign(style, mutedStars);
       const result = cloud(this.overview, patients[cluster.key], cluster, colour, style, unit);
-      if (tier === 'hardware') result.halo = starLayer(result.root, new Float32Array(3), [77], colour, {
+      if (tier === 'hardware' && !muted) result.halo = starLayer(result.root, new Float32Array(3), [77], colour, {
         opacity: 0.12, size: cluster.radius * 8.6, maxSize: 155, feather: 3.4,
       }, unit);
       return result;
@@ -106,6 +112,8 @@ export class MapScene {
     this.detailProjection = new THREE.Matrix4();
     this.trialPositions = new Map();
     for (const trial of layout.trial_stars) this.addTrial(trial.trial_id, trial.pos);
+    this.trialHighlight = new THREE.Group();
+    this.overview.add(this.trialHighlight);
     for (const beam of layout.beams) {
       const a = this.locate(beam.from);
       const b = this.locate(beam.to);
@@ -153,6 +161,21 @@ export class MapScene {
       opacity: 1.6, size: 10.5, maxSize: 14, feather: 2.65,
     }, this.unit);
     return pos;
+  }
+
+  highlightTrial(trial) {
+    for (const node of [...this.trialHighlight.children]) removeObject(node);
+    if (!trial) return;
+    const from = this.addTrial(trial.trial_id);
+    const groups = trial.sample_groups?.[this.layout.mode];
+    trial.patients_sample.forEach((id, i) => {
+      const cluster = this.layout.clusters[groups?.[i]];
+      const to = this.locate(id) ?? (cluster && patientPosition(Number(id.slice(1)), cluster));
+      if (to) stroke(this.trialHighlight, curveBetween(from, to, 9).getPoints(24), TRIAL_COLOUR, 0.56);
+    });
+    starLayer(this.trialHighlight, new Float32Array(from), [77], TRIAL_COLOUR, {
+      opacity: 1.35, size: 20, maxSize: 24, feather: 2.65,
+    }, this.unit);
   }
 
   locate(id, motion, level) {
@@ -211,11 +234,15 @@ export class MapScene {
     for (const { positions, ids } of cells) {
       if (!ids.length) continue;
       const coordinates = new Float32Array(positions);
-      const { object } = starLayer(this.detail, coordinates, ids, PATIENT_COLOURS[cluster.colour_index], {
+      const muted = isUnassessed(this.layout.mode, group);
+      const style = {
         opacity: 0.58, size: 0.43, maxSize: this.tier === 'hardware' ? 5 : 3, depthFade: 0.7,
-      }, this.unit);
+      };
+      if (muted) Object.assign(style, mutedStars);
+      const { object, opacity } = starLayer(this.detail, coordinates, ids,
+        muted ? UNASSESSED_COLOUR : PATIENT_COLOURS[cluster.colour_index], style, this.unit);
       object.geometry.computeBoundingSphere();
-      this.detailBatches.push({ object, coordinates, ids: Uint32Array.from(ids) });
+      this.detailBatches.push({ object, opacity, coordinates, ids: Uint32Array.from(ids) });
     }
   }
 
@@ -254,7 +281,7 @@ export class MapScene {
     const reveal = level === 'cluster' ? THREE.MathUtils.smoothstep(progress, 0.42, 0.95) : 0;
     this.overview.visible = reveal < 1;
     this.detail.visible = reveal > 0;
-    for (const point of this.detail.children) point.material.uniforms.opacity.value = 0.58 * reveal;
+    for (const batch of this.detailBatches) fade(batch, reveal);
     for (const [id, { points, halo }] of this.clouds.entries()) {
       fade(points, 1 - (id === group ? reveal : reveal * 0.9));
       if (halo) fade(halo, 1 - reveal);
@@ -295,16 +322,19 @@ export class MapScene {
       const from = this.layout.clusters[flow.from];
       const to = this.layout.clusters[flow.to];
       if (!from || !to) continue;
+      const muted = isUnassessed(this.layout.mode, flow.from) || isUnassessed(this.layout.mode, flow.to);
       let item = this.flows.get(key);
       const size = Math.min(7, Math.floor(Math.log2(flow.count)) + 1);
       if (item?.size !== size) {
         if (item) removeObject(item.layer.object);
         const curve = curveBetween(from.centre, to.centre, flow.from < flow.to ? 8 : -8);
-        const layer = ribbonLayer(this.flowRoot, curve, 0.27 * size, '#89d6d2', 0.52, 28);
+        const layer = ribbonLayer(this.flowRoot, curve, 0.27 * size,
+          muted ? '#85919c' : '#89d6d2', muted ? 0.16 : 0.52, 28);
         item = { curve, layer, size };
         this.flows.set(key, item);
       }
       fade(item.layer, Math.min(1, (flow.until - now) / 800));
+      if (muted) continue;
       const n = Math.min(this.tier === 'hardware' ? 18 : 5, size * 3);
       for (let i = 0; i < n && points.length < this.flowStars.capacity; i += 1) {
         const progress = (i / n + (now - flow.at) / (3650 - size * 205)) % 1;

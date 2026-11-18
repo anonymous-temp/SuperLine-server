@@ -1,9 +1,10 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { OrbitControls } from '/static/vendor/three/OrbitControls.js';
+import { isUnassessed, UNASSESSED_LABEL } from '../data/population.js';
 import { patientLabel } from './binary.js';
 import { ForecastMotion } from './forecast.js';
 import { DOCTOR_COLOURS, FRONTIER_COLOUR, PATIENT_COLOURS, TRIAL_COLOUR } from './graphics.js';
-import { CameraFlight, ClickGesture, ScreenPicker } from './interaction.js';
+import { CameraFlight, ClickGesture, pickTrial, ScreenPicker } from './interaction.js';
 import { groupFor, MapScene } from './map.js';
 import { SpaceMotion } from './motion.js';
 import { OrbitScene } from './orbit.js';
@@ -57,13 +58,15 @@ export function mountSpace(container, source, options = {}) {
   const canvas = node('canvas', 'line-space-canvas');
   canvas.setAttribute('aria-label', 'Line 星图三维视口');
   const labelHost = node('div', 'line-space-labels');
+  const trialLabel = node('span', 'line-space-label line-space-trial-label');
+  trialLabel.hidden = true;
   const info = node('div', 'line-space-info');
   const summary = node('div', 'line-space-summary');
   const selection = node('div', 'line-space-selection');
   info.append(selection, summary);
   const notice = node('div', 'line-space-notice');
   notice.setAttribute('role', 'status');
-  host.append(canvas, labelHost, info, notice);
+  host.append(canvas, labelHost, trialLabel, info, notice);
   container.append(host);
 
   function setNotice(message) {
@@ -146,7 +149,8 @@ export function mountSpace(container, source, options = {}) {
   let sampleAt;
   let frames = 0;
   let forecastRefreshTimer;
-  let training = false;
+  let training = null;
+  let scenarioId;
   const activeForecasts = new Map();
   let labels = [];
   let detailLabelsDirty = true;
@@ -154,6 +158,8 @@ export function mountSpace(container, source, options = {}) {
   let picker;
   let orbitLabelSource;
   let hoverId;
+  let trialPointer;
+  let selectedTrial;
   let streamGeneration = 0;
 
   const overviewPose = () => ({
@@ -225,20 +231,33 @@ export function mountSpace(container, source, options = {}) {
     }
   }
 
+  function updateTrialLabel() {
+    const trial = trialPointer && activeView === 'overview' && !animation
+      ? pickTrial(map.layout.trial_stars, camera, width, height, ...trialPointer) : null;
+    trialLabel.hidden = !trial?.title;
+    if (trialLabel.hidden) return;
+    const characters = Array.from(trial.title);
+    trialLabel.textContent = characters.length > 26 ? `${characters.slice(0, 26).join('')}…` : trial.title;
+    projection.fromArray(trial.pos).project(camera);
+    const inset = Math.min(width / 2, 140);
+    trialLabel.style.left = `${THREE.MathUtils.clamp((projection.x + 1) * width / 2, inset, width - inset)}px`;
+    trialLabel.style.top = `${Math.max(14, (1 - projection.y) * height / 2 - 17)}px`;
+  }
+
+  function clusterName(group) {
+    return isUnassessed(grouping, group.key) ? UNASSESSED_LABEL : group.label;
+  }
+
   function overviewLabels() {
     clearLabels();
     for (const group of map.layout.clusters) {
       const [x, y, z] = group.centre;
-      label(group.label, [x, y - group.radius * 0.93, z], PATIENT_COLOURS[group.colour_index],
+      label(clusterName(group), [x, y - group.radius * 0.93, z], PATIENT_COLOURS[group.colour_index],
         { action: () => void navigateCluster(group.key) });
     }
     for (const dept of map.layout.doctor_clusters) {
       const [x, y, z] = dept.centre;
       label(dept.label, [x, y + 8, z], DOCTOR_COLOURS[dept.colour_index]);
-    }
-    for (const trial of map.layout.trial_stars.slice(0, 8)) {
-      const [x, y, z] = trial.pos;
-      label(trial.trial_id, [x, y + 3, z], TRIAL_COLOUR, { detail: [trial.title] });
     }
     const [x, y, z] = map.layout.frontier_band.centre;
     label('前沿进展', [x, y - 8, z], FRONTIER_COLOUR);
@@ -249,7 +268,7 @@ export function mountSpace(container, source, options = {}) {
     if (!map.detail.visible) return;
     const rows = map.visibleRows();
     if (!rows.ids.length) {
-      label(map.layout.clusters[currentGroup].label, map.layout.clusters[currentGroup].centre,
+      label(clusterName(map.layout.clusters[currentGroup]), map.layout.clusters[currentGroup].centre,
         PATIENT_COLOURS[currentGroup]);
       return;
     }
@@ -281,14 +300,16 @@ export function mountSpace(container, source, options = {}) {
 
   function caption() {
     let text = '';
-    if (activeView === 'cluster') text = [map.layout.clusters[currentGroup]?.label, hoverId].filter(Boolean).join(' · ');
+    if (activeView === 'cluster') text = [clusterName(map.layout.clusters[currentGroup]), hoverId].filter(Boolean).join(' · ');
     if (activeView === 'orbit') text = [person.alias, person.patient, '个人轨道'].filter(Boolean).join(' · ');
     if (selection.textContent !== text) selection.textContent = text;
   }
 
   function setSummary(frames) {
     const rows = [];
-    for (const [key, title] of [['current', '按当前情况'], ['training', '每天练满三组']]) {
+    const sets = training?.pfmt_sets_per_day;
+    const trainingTitle = sets === 3 ? '每天练满三组' : `每天练 ${sets} 组`;
+    for (const [key, title] of [['current', '按当前情况'], ['training', trainingTitle]]) {
       const frame = frames[key];
       if (!frame) continue;
       let text = '路径生成中';
@@ -350,6 +371,7 @@ export function mountSpace(container, source, options = {}) {
     }
     caption();
     updateLabels();
+    updateTrialLabel();
     renderer.render(scene, camera);
     frames += 1;
     sampleAt ??= now;
@@ -393,7 +415,8 @@ export function mountSpace(container, source, options = {}) {
     orbit?.dispose();
     orbit = undefined;
     forecast = undefined;
-    training = false;
+    training = null;
+    scenarioId = undefined;
     orbitLabelSource = undefined;
     summary.textContent = '';
   }
@@ -420,6 +443,7 @@ export function mountSpace(container, source, options = {}) {
     const next = new MapScene(scene, layout, patients, doctors, tier, unit);
     map?.dispose();
     map = next;
+    map.highlightTrial(selectedTrial);
     picker = pickRows = null;
     grouping = mode;
     return true;
@@ -436,12 +460,13 @@ export function mountSpace(container, source, options = {}) {
         if (orbit) {
           const update = effects.findLast(({ type, patient }) => type === 'forecast' && patient === person.patient);
           if (update) {
-            if (update.event.data?.scenario?.pfmt_sets_per_day === 3) training = true;
+            syncScenario();
             clearTimeout(forecastRefreshTimer);
             forecastRefreshTimer = setTimeout(() => void refreshForecast(), 100);
           }
           if (batch.events?.some((event) => motion.patient(event) === person.patient &&
-              ['patient.visit', 'patient.medication', 'doctor.adjust', 'xiaoyin.task_done'].includes(event.kind))) {
+              ['patient.visit', 'patient.medication', 'doctor.adjust', 'xiaoyin.task_done',
+                'xiaoyin.memory_add', 'xiaoyin.memory_forget', 'trial.match_result'].includes(event.kind))) {
             void refreshOrbit();
           }
         }
@@ -463,6 +488,7 @@ export function mountSpace(container, source, options = {}) {
       map.resetBeaconFlags();
       subscribe(snapshot.seq);
       if (orbit) {
+        syncScenario();
         void refreshOrbit();
         void refreshForecast();
       }
@@ -496,6 +522,7 @@ export function mountSpace(container, source, options = {}) {
     clearOrbit();
     currentGroup = undefined;
     hoverId = undefined;
+    trialPointer = undefined;
     activeView = 'overview';
     map.clearDetail();
     picker = pickRows = null;
@@ -596,8 +623,25 @@ export function mountSpace(container, source, options = {}) {
   async function refreshForecast() {
     if (!orbit) return false;
     const pending = [readForecast('current', null)];
-    if (training) pending.push(readForecast('training', { pfmt_sets_per_day: 3 }));
+    if (training) pending.push(readForecast('training', training));
     return (await Promise.all(pending)).every(Boolean);
+  }
+
+  function syncScenario() {
+    const latest = motion.scenarios.get(person.patient);
+    if (!latest || latest.id === scenarioId) return;
+    scenarioId = latest.id;
+    training = latest.scenario;
+    emit('comparison', { scenario: training });
+  }
+
+  async function readOrbit(patient, requestSignal) {
+    try {
+      return await source.orbit(patient, requestSignal);
+    } catch (error) {
+      if (requestSignal.aborted) throw error;
+      return { unavailable: true };
+    }
   }
 
   async function refreshOrbit() {
@@ -608,7 +652,7 @@ export function mountSpace(container, source, options = {}) {
     const requestSignal = orbitRefresh.signal;
     try {
       const [card, rows] = await Promise.all([
-        source.patient(person.patient, requestSignal), source.orbit(person.patient, requestSignal),
+        source.patient(person.patient, requestSignal), readOrbit(person.patient, requestSignal),
       ]);
       if (orbit !== localOrbit || requestSignal.aborted) return;
       person = card;
@@ -634,7 +678,7 @@ export function mountSpace(container, source, options = {}) {
     if (requestSignal.aborted) return false;
     const id = card.patient;
     try {
-      const rows = await source.orbit(id, requestSignal);
+      const rows = await readOrbit(id, requestSignal);
       if (requestSignal.aborted) return false;
       const group = map.layout.clusters[currentGroup];
       let anchor = map.locate(id);
@@ -661,6 +705,7 @@ export function mountSpace(container, source, options = {}) {
       map.show('orbit', currentGroup);
       activeView = 'orbit';
       updateView();
+      syncScenario();
       emit('patient', { patient: id, card, orbit: rows });
       void refreshForecast();
       void Promise.allSettled((rows.peers ?? []).slice(0, 12)
@@ -730,12 +775,20 @@ export function mountSpace(container, source, options = {}) {
 
   async function compareTraining(enabled = true) {
     if (!orbit) return false;
-    training = enabled;
-    if (enabled) return readForecast('training', { pfmt_sets_per_day: 3 });
+    training = enabled ? { pfmt_sets_per_day: 3 } : null;
+    emit('comparison', { scenario: training });
+    if (enabled) return readForecast('training', training);
     activeForecasts.get('training')?.abort();
     forecast.streams.delete('training');
     paint();
     return true;
+  }
+
+  function highlightTrial(trial) {
+    selectedTrial = trial;
+    map?.highlightTrial(trial);
+    if (trial && activeView !== 'overview') return setMode('overview');
+    paint();
   }
 
   function orbitPose(target = orbit.root.position.clone(), side = 0) {
@@ -817,17 +870,28 @@ export function mountSpace(container, source, options = {}) {
     return index < 0 ? '' : patientLabel(pickRows.ids[index]);
   }
 
-  canvas.addEventListener('pointerdown', (event) => gesture.start(event.pointerId, ...screenPoint(event)), { signal });
+  canvas.addEventListener('pointerdown', (event) => {
+    trialPointer = undefined;
+    gesture.start(event.pointerId, ...screenPoint(event));
+    paint();
+  }, { signal });
   canvas.addEventListener('pointermove', (event) => {
     const [x, y] = screenPoint(event);
     gesture.move(event.pointerId, x, y);
-    if (!map || animation || event.buttons || roaming || activeView !== 'cluster') return;
+    if (!map || animation || event.buttons || roaming) return;
+    if (activeView === 'overview') {
+      trialPointer = [x, y];
+      paint();
+      return;
+    }
+    if (activeView !== 'cluster') return;
     hoverId = pickPatient(x, y);
     canvas.style.cursor = hoverId ? 'pointer' : '';
     paint();
   }, { signal });
   canvas.addEventListener('pointerleave', () => {
     hoverId = '';
+    trialPointer = undefined;
     canvas.style.cursor = '';
     paint();
   }, { signal });
@@ -871,6 +935,7 @@ export function mountSpace(container, source, options = {}) {
     stats.mode = '2d';
     stats.fps = stats.points = 0;
     report(new Error('WebGL context lost'), '3D 连接中断，请使用平面模式或刷新。');
+    emit('contextlost');
   }, { signal });
   const observer = new ResizeObserver(resize);
   observer.observe(host);
@@ -896,5 +961,5 @@ export function mountSpace(container, source, options = {}) {
     if (window.__lineStats === stats) window.__lineStats = { fps: 0, points: 0, mode: '2d' };
   }
 
-  return { ready, on, setMode, flyTo, tour, compareTraining, dispose };
+  return { ready, on, setMode, flyTo, tour, compareTraining, highlightTrial, dispose };
 }

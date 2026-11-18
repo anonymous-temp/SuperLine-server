@@ -9,16 +9,20 @@ const clusters = Array.from({ length: 6 }, (_, key) => ({
 }));
 
 function canvasHarness() {
-  const metrics = { blits: 0, uploads: [] };
+  const metrics = { blits: 0, uploads: [], curves: [] };
   const context = new Proxy({
     drawImage() { metrics.blits += 1; },
+    quadraticCurveTo(...points) { metrics.curves.push(points); },
     putImageData(...args) { metrics.uploads.push(args.length); },
     getImageData(_x, _y, width, height) { return { data: new Uint8ClampedArray(width * height * 4) }; },
   }, {
     get: (target, key) => target[key] ?? (() => {}),
   });
   const element = {
-    ownerDocument: { createElement: () => ({ getContext: () => context }) },
+    ownerDocument: { createElement: () => ({ getContext: (_type, attributes) => {
+      metrics.baseAttributes = attributes;
+      return context;
+    } }) },
     getContext: () => context,
     getBoundingClientRect: () => ({ width: 320, height: 180 }),
     addEventListener() {},
@@ -27,6 +31,38 @@ function canvasHarness() {
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   return { element, metrics };
 }
+
+test('flat canvas uses a readback context and darkens unassessed points without reducing their count', () => {
+  const { element, metrics } = canvasHarness();
+  const renderer = new FlatCanvas({ canvas: element });
+  const patients = makeBenchStars(6, clusters, 'P');
+  patients.groups.set([0, 1, 2, 3, 4, 5]);
+  renderer.setData({ patients, doctors: makeBenchStars(0, clusters, 'D'), layout: { clusters } });
+  assert.equal(metrics.baseAttributes.willReadFrequently, true);
+  assert.equal(renderer.patients.count, 6);
+  const maximum = (group) => Math.max(...renderer.patientRgb[group]);
+  assert.ok(maximum(5) < Math.min(...[0, 1, 2, 3, 4].map(maximum)) / 2);
+  renderer.destroy();
+});
+
+test('flat selection draws a connection only to the selected trial sample', () => {
+  const { element, metrics } = canvasHarness();
+  const renderer = new FlatCanvas({ canvas: element });
+  const patients = makeBenchStars(2, clusters, 'P');
+  renderer.setData({ patients, doctors: makeBenchStars(0, clusters, 'D'), layout: {
+    clusters, trial_stars: [{ trial_id: 'SLT-0007', pos: [10, 30, 0] }],
+  } });
+  renderer.highlightTrial({ trial_id: 'SLT-0007', patients_sample: ['P000002'] });
+  renderer.draw();
+  assert.equal(metrics.curves.length, 1);
+  assert.deepEqual(metrics.curves[0].slice(2), [
+    renderer.screenX(patients.positions[3]), renderer.screenY(patients.positions[4]),
+  ]);
+  renderer.highlightTrial(null);
+  renderer.draw();
+  assert.equal(metrics.curves.length, 1);
+  renderer.destroy();
+});
 
 test('flat renderer rasterises 700000 points once and frames only composite bounded effects', () => {
   const { element, metrics } = canvasHarness();

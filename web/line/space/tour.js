@@ -9,6 +9,10 @@ export const TOUR_STOPS = Object.freeze([
   ['return', 0],
 ]);
 
+const FLAT_STOPS = [
+  ['patient', 1300], ['card', 2200], ['forecast', 3200], ['frontier', 2800], ['trial', 3000],
+];
+
 export function waitFor(ms, signal) {
   if (!ms || signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
@@ -22,11 +26,14 @@ export function waitFor(ms, signal) {
   });
 }
 
-export async function runTour(visit, wait = waitFor, signal) {
-  for (const [stop, hold] of TOUR_STOPS) {
+async function runStops(stops, visit, wait, signal) {
+  for (const [stop, hold] of stops) {
     if (signal?.aborted) return;
     await visit(stop);
     if (signal?.aborted) return;
     await wait(hold, signal);
   }
 }
+
+export const runTour = (visit, wait = waitFor, signal) => runStops(TOUR_STOPS, visit, wait, signal);
+export const runFlatTour = (visit, wait = waitFor, signal) => runStops(FLAT_STOPS, visit, wait, signal);
