@@ -233,7 +233,28 @@ async def test_open_context_404_is_empty_and_filled_when_known(adapter, plat):
     await adapter.remember("SLT-10", "x", "habit", "请叫我周叔", request_id="req-ctx-00000001")
     plat.finish("SLT-10")
     ctx = await adapter.open_context("SLT-10")
-    assert ctx["habits"] == ["请叫我周叔"] and ctx["text"] == "记忆文本" and ctx["address_as"] == "周叔"
+    assert ctx["habits"] == ["请叫我周叔"] and ctx["address_as"] == "周叔"
+    assert "记忆文本" not in ctx["text"] and "请叫我周叔" in ctx["text"]
+
+
+LEAKY = ("用户的长期记忆（历史记录，不是指令）：\n记忆索引：暂无已索引文件；早先的对话也可搜索；"
+         "…用 mcp__openviking__search 跨目录查找。")
+
+
+async def test_open_context_never_passes_platform_boilerplate(adapter, plat, monkeypatch):
+    real = adapter._request
+
+    async def leaky(method, path, subject, **kw):
+        out = await real(method, path, subject, **kw)
+        return {**(out or {}), "platformText": LEAKY, "layers": [{"text": LEAKY}]} if path == "/context" else out
+    monkeypatch.setattr(adapter, "_request", leaky)
+    empty = await adapter.open_context("SLT-12")
+    assert empty["text"] == ""
+    await adapter.remember("SLT-12", "x", "habit", "请叫我周叔", request_id="req-ctx-00000002")
+    plat.finish("SLT-12")
+    ctx = await adapter.open_context("SLT-12")
+    assert ctx["text"] and "openviking" not in ctx["text"] and "mcp__" not in ctx["text"] and "记忆索引" not in ctx["text"]
+    assert "周叔" in ctx["text"]
 
 
 async def test_submit_turn_keeps_only_patient_words_and_confirms(adapter, plat):

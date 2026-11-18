@@ -25,7 +25,7 @@ def page(title, body, *, status=200, operator=False):
     brand = "Super-Line" if operator else "临江医院"
     root = "/admin/" if operator else "/hospital/"
     nav = "" if operator else '<a href="/hospital/mine">我的</a>'
-    foot = "运维服务" if operator else "模拟就诊服务"
+    foot = "运维服务" if operator else "就诊服务"
     return HTMLResponse(f"""<!doctype html>
 <html lang="zh-CN">
 <head>

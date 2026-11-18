@@ -734,7 +734,7 @@ class FakeExecutor:
                          "reason": c["evidence_zh"] or "病历里没有这一项", "missingFact": c["needs_zh"]})
         elig = {"eligible": "eligible", "ineligible": "ineligible", "uncertain": "uncertain"}[r["status"]]
         report = {"rows": [{"trialId": trial["trial_id"], "clinicalEligibility": elig, "criteria": rows, "state": "complete",
-                            "recommendation": {"priority": 0.5, "rationale": "模拟结果"}}],
+                            "recommendation": {"priority": 0.5, "rationale": "初步结果"}}],
                   "openQuestions": [{"fact": n} for n in r["needs"]]}
         res = map_report(report, trial["trial_id"], trial)
         res["rounds"] = 1

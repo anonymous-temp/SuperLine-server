@@ -192,28 +192,28 @@ def _dedupe(items: list[dict]) -> list[dict]:
 # Fixture items: clearly fictional sources under example.org. (id, hours_ago, title, summary, topics, source)
 _FIXTURES = [
     ("a01", 5, "瑞维鲁胺用于高危前列腺癌根治术后辅助治疗的随访结果",
-     "一项多中心研究随访了前列腺癌根治术后接受瑞维鲁胺辅助治疗的高危患者，报告了无进展生存和常见不良反应。", ["前列腺癌", "泌尿外科"], "示例泌尿学杂志"),
+     "一项多中心研究随访了前列腺癌根治术后接受瑞维鲁胺辅助治疗的高危患者，报告了无进展生存和常见不良反应。", ["前列腺癌", "泌尿外科"], "泌尿学杂志"),
     ("a02", 9, "三个月缓释曲普瑞林与一个月制剂的睾酮抑制比较",
-     "前列腺癌内分泌治疗中，每 84 天一次的双羟萘酸曲普瑞林与每月制剂在睾酮去势率上相近，注射次数更少。", ["前列腺癌", "GnRH"], "示例内分泌学报"),
+     "前列腺癌内分泌治疗中，每 84 天一次的双羟萘酸曲普瑞林与每月制剂在睾酮去势率上相近，注射次数更少。", ["前列腺癌", "GnRH"], "内分泌学报"),
     ("a03", 14, "盆底肌训练对前列腺癌根治术后尿失禁恢复的随机试验",
-     "随机试验显示，术后早期开始盆底肌训练的患者，三个月时每日用垫量下降更明显。", ["尿失禁", "前列腺癌", "康复"], "示例康复医学杂志"),
+     "随机试验显示，术后早期开始盆底肌训练的患者，三个月时每日用垫量下降更明显。", ["尿失禁", "前列腺癌", "康复"], "康复医学杂志"),
     ("a04", 20, "雄激素剥夺治疗与心血管风险的系统评价",
-     "系统评价汇总了前列腺癌雄激素剥夺治疗期间心血管事件的发生情况，合并高血压的患者需要更多随访。", ["前列腺癌", "心血管"], "示例循证泌尿学"),
+     "系统评价汇总了前列腺癌雄激素剥夺治疗期间心血管事件的发生情况，合并高血压的患者需要更多随访。", ["前列腺癌", "心血管"], "循证泌尿学"),
     ("a05", 30, "新型雄激素受体抑制剂在非转移性前列腺癌中的疗效综述",
-     "综述总结了雄激素受体抑制剂用于局部晚期、非转移性前列腺癌的证据和安全性。", ["前列腺癌", "AR 抑制剂"], "示例肿瘤学评论"),
+     "综述总结了雄激素受体抑制剂用于局部晚期、非转移性前列腺癌的证据和安全性。", ["前列腺癌", "AR 抑制剂"], "肿瘤学评论"),
     ("a06", 40, "前列腺癌根治术后早期控尿恢复的预测因素",
-     "队列研究发现，术前膜部尿道长度和术后第一个月的盆底肌力与一年控尿恢复相关。", ["尿失禁", "前列腺癌"], "示例泌尿外科年鉴"),
+     "队列研究发现，术前膜部尿道长度和术后第一个月的盆底肌力与一年控尿恢复相关。", ["尿失禁", "前列腺癌"], "泌尿外科年鉴"),
     ("a07", 50, "前列腺特异性膜抗原 PET 在术后复发评估中的价值",
-     "PSMA PET 在前列腺癌术后 PSA 升高患者中检出复发灶的比例高于传统影像。", ["前列腺癌", "影像"], "示例核医学杂志"),
+     "PSMA PET 在前列腺癌术后 PSA 升高患者中检出复发灶的比例高于传统影像。", ["前列腺癌", "影像"], "核医学杂志"),
     ("a08", 60, "转移性去势抵抗性前列腺癌的放射性配体治疗新数据",
-     "一项研究报告了 177Lu 放射性配体在转移性去势抵抗性前列腺癌中的结果。", ["前列腺癌", "晚期"], "示例核医学杂志"),
-    ("b01", 6, "CDK4/6 抑制剂用于乳腺癌辅助治疗的五年结果", "多中心试验报告了激素受体阳性乳腺癌患者的无病生存。", ["乳腺癌"], "示例肿瘤学评论"),
-    ("b02", 12, "GLP-1 受体激动剂对 2 型糖尿病患者体重的影响", "荟萃分析显示 GLP-1 受体激动剂可降低体重和糖化血红蛋白。", ["糖尿病"], "示例内分泌学报"),
-    ("b03", 18, "新冠加强针在老年人群中的保护效果", "观察性研究比较了不同接种间隔的保护效果。", ["感染"], "示例公共卫生"),
-    ("b04", 24, "人工膝关节置换术后康复路径的比较", "快速康复路径缩短了住院天数。", ["骨科"], "示例骨科杂志"),
-    ("b05", 36, "人工智能辅助肺结节良恶性判断的多中心验证", "模型在外部数据集上的曲线下面积为 0.91。", ["肺癌", "影像"], "示例影像学杂志"),
-    ("b06", 48, "女性压力性尿失禁的吊带手术长期随访", "十年随访显示尿道中段吊带的主观治愈率保持稳定。", ["尿失禁", "女性"], "示例妇产学杂志"),
-    ("b07", 70, "胃癌围手术期化疗方案的 III 期试验", "试验比较了两种围手术期化疗方案的总生存。", ["胃癌"], "示例肿瘤学评论"),
+     "一项研究报告了 177Lu 放射性配体在转移性去势抵抗性前列腺癌中的结果。", ["前列腺癌", "晚期"], "核医学杂志"),
+    ("b01", 6, "CDK4/6 抑制剂用于乳腺癌辅助治疗的五年结果", "多中心试验报告了激素受体阳性乳腺癌患者的无病生存。", ["乳腺癌"], "肿瘤学评论"),
+    ("b02", 12, "GLP-1 受体激动剂对 2 型糖尿病患者体重的影响", "荟萃分析显示 GLP-1 受体激动剂可降低体重和糖化血红蛋白。", ["糖尿病"], "内分泌学报"),
+    ("b03", 18, "新冠加强针在老年人群中的保护效果", "观察性研究比较了不同接种间隔的保护效果。", ["感染"], "公共卫生"),
+    ("b04", 24, "人工膝关节置换术后康复路径的比较", "快速康复路径缩短了住院天数。", ["骨科"], "骨科杂志"),
+    ("b05", 36, "人工智能辅助肺结节良恶性判断的多中心验证", "模型在外部数据集上的曲线下面积为 0.91。", ["肺癌", "影像"], "影像学杂志"),
+    ("b06", 48, "女性压力性尿失禁的吊带手术长期随访", "十年随访显示尿道中段吊带的主观治愈率保持稳定。", ["尿失禁", "女性"], "妇产学杂志"),
+    ("b07", 70, "胃癌围手术期化疗方案的 III 期试验", "试验比较了两种围手术期化疗方案的总生存。", ["胃癌"], "肿瘤学评论"),
 ]
 
 
@@ -470,33 +470,62 @@ def _json_obj(text: str):
         return None
 
 
+def _drug_name(key: str) -> str:
+    return next((d['terms'][0] for d in TERMS['drugs'] if d['key'] == key), key)
+
+
+def similar_drug(item: dict, prof: dict) -> bool:
+    """True when the item names a drug of one of his drug classes that he is not on, and none of his own drugs."""
+    hay = _hay(item)
+    mine = set(prof.get("drugs") or [])
+    classes = set(prof.get("classes") or [])
+    named = {d["key"]: d for d in TERMS["drugs"] if _hits(hay, d["terms"])}
+    if not named or mine & set(named):
+        return False
+    return any(d["class"] in classes for d in named.values())
+
+
+CHECK_SYSTEM = (
+    "你是医学资讯筛选员，要替这一位患者把关。只回答一个问题：这条资讯对这位患者本人有没有用？"
+    "判断只看他的病种、他现在正在用的具体药物、他所处的阶段（前列腺癌根治术后辅助治疗期、控尿恢复）。"
+    "同一类别但不是他正在用的药，只有当资讯的结论确实可能影响他这一类治疗时才算有关；"
+    "只是别的药、别的病种、别的癌分期、或一般性科普，一律回答 false。拿不准就回答 false。"
+    "只输出一行 JSON，不要任何其他文字，不要思考过程："
+    "{\"yes\": true或false, \"similar\": 资讯讲的是同类别但不是他正在用的药则为true否则false, "
+    "\"why\": \"不超过 30 字的中文理由，说明和他本人的关系\"}。")
+
+
 async def llm_check(item: dict, prof: dict, interests: list[str]) -> dict:
-    """yes/no + why, cached per item + patient profile hash."""
+    """yes/no + similar-drug flag + why, cached per item + patient profile hash."""
     key = f"{prof['patient']}:{profile_hash(prof, interests)}"
     cache = _json_col(item["item_id"], "relevance_json")
     if key in cache:
-        return cache[key]
+        hit = cache[key]
+        return {**hit, "similar": bool(hit.get("similar")) or similar_drug(item, prof)}
     desc = (f"病种：{prof['disease']}；年龄：{prof.get('age') or '未知'}；阶段：{prof.get('phase') or '未知'}；"
-            f"分期：{prof.get('stage') or '未知'}；用药：{'、'.join(prof['drugs']) or '未知'}；"
+            f"分期：{prof.get('stage') or '未知'}；他正在用的药：{'、'.join(_drug_name(k) for k in prof['drugs']) or '未知'}；"
+            f"药物类别：{'、'.join(prof.get('classes') or []) or '未知'}；"
             f"合并症记录：{'、'.join(prof['comorbid']) or '未提供'}。")
-    msgs = [{"role": "system", "content": "你是医学资讯筛选员。只判断这条资讯是否直接涉及这位患者的疾病、用药或康复。只输出一行 JSON，不要任何其他文字，不要思考过程：{\"yes\": true或false, \"why\": \"不超过 30 字的中文理由\"}。"},
+    msgs = [{"role": "system", "content": CHECK_SYSTEM},
             {"role": "user", "content": f"{desc}\n资讯标题：{item['title']}\n导读：{item.get('summary') or ''}"}]
     out = await llm_chat(msgs, 600)
     m = re.search(r'"yes"\s*:\s*"?(true|false)', out, re.I)
     if not m:
-        return {"yes": False, "why": "模型没有给出明确判断"}  # not cached: asked again next time
+        return {"yes": False, "similar": False, "why": "模型没有给出明确判断"}  # not cached: asked again next time
     why = re.search(r'"why"\s*:\s*"([^"]*)', out)
-    verdict = {"yes": m.group(1).lower() == "true", "why": (why.group(1) if why else "")[:80]}
+    sim = re.search(r'"similar"\s*:\s*"?(true|false)', out, re.I)
+    verdict = {"yes": m.group(1).lower() == "true", "similar": bool(sim and sim.group(1).lower() == "true"),
+               "why": (why.group(1) if why else "")[:80]}
     cache[key] = verdict
     _save_col(item["item_id"], "relevance_json", cache)
-    return verdict
+    return {**verdict, "similar": verdict["similar"] or similar_drug(item, prof)}
 
 
 last_reject = ""
 _SENT_SPLIT = re.compile(r"(?<=[。！？!?])")
 
 
-def validate_rewrite(text: str) -> tuple[list[str] | None, str]:
+def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None, str]:
     """Return (three sentences, "") or (None, reason)."""
     text = text.strip()
     obj = _json_obj(text) if text[:1] in "[{" or "```" in text else None
@@ -526,25 +555,37 @@ def validate_rewrite(text: str) -> tuple[list[str] | None, str]:
         for p in TERMS["advice_patterns"]:
             if p in s:
                 return None, f"advice wording {p}"
+    if similar and not any("类似" in s and "不是你" in s for s in sents):
+        return None, "must say it is about a similar drug, not his"
     return sents, ""
 
 
-async def rewrite(item: dict) -> dict | None:
-    """Three plain sentences, cached per item; None when the model cannot produce a valid one (item skipped)."""
+SIMILAR_RULE = ("这条研究讲的是和他在用的药同一类、但不是他在用的药。三句话里必须有一句明确写出“这说的是类似的药，不是你在用的药”，"
+                "不能让人以为这是他正在用的药。")
+
+
+async def rewrite(item: dict, similar: bool = False) -> dict | None:
+    """Three plain sentences, cached per item (and per variant); None when the model cannot produce a valid one."""
     cached = _json_col(item["item_id"], "rewrite_json")
-    if cached.get("sentences"):
-        return cached
-    base = [{"role": "system", "content": "你把医学研究进展改写成给老年患者看的大白话。严格写三句中文，每句不超过 50 字，只说研究做了什么、发现了什么、证据有多确定；不要给任何建议、不要出现“建议”“请”“应该”“停药”“服用”等词；不要写链接。只输出这三句话。"},
+    slot = cached.get("similar") if similar else cached
+    if isinstance(slot, dict) and slot.get("sentences"):
+        return slot
+    base = [{"role": "system", "content": "你把医学研究进展改写成给老年患者看的大白话。严格写三句中文，每句不超过 50 字，只说研究做了什么、发现了什么、证据有多确定；不要给任何建议、不要出现“建议”“请”“应该”“停药”“服用”等词；不要写链接。"
+             + (SIMILAR_RULE if similar else "") + "只输出这三句话。"},
             {"role": "user", "content": f"标题：{item['title']}\n导读：{item.get('summary') or ''}\n来源：{item.get('source') or ''}"}]
     reason = ""
     for attempt in range(2):
         msgs = list(base)
         if attempt:
-            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词。"})
-        sents, reason = validate_rewrite(await llm_chat(msgs, 2000))
+            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词" + ("，其中一句要写明这说的是类似的药、不是你在用的药。" if similar else "。")})
+        sents, reason = validate_rewrite(await llm_chat(msgs, 2000), similar)
         if sents:
             rec = {"sentences": sents, "made_at": clock.iso()}
-            _save_col(item["item_id"], "rewrite_json", rec)
+            if similar:
+                cached["similar"] = rec
+                _save_col(item["item_id"], "rewrite_json", cached)
+            else:
+                _save_col(item["item_id"], "rewrite_json", {**cached, **rec})
             return rec
     log.info("rewrite rejected for %s: %s", item["item_id"], reason)
     global last_reject
@@ -630,7 +671,7 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
             verdict = await llm_check(it, prof, interests)
             if not verdict["yes"]:
                 continue
-            rw = await rewrite(it)
+            rw = await rewrite(it, verdict.get("similar", False))
         except Unavailable as e:
             log.info("push deferred, model unavailable: %s", e)
             return []
@@ -652,7 +693,8 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
         if sent.fetchone() or not _can_push_today(patient, n) or sc["topic"] in blocked_topics(patient):
             return []
         card = _make_card(patient, "给你看看一条新进展", data)
-        speak = "我看到一条和你有关的新进展：" + rw["sentences"][0]
+        lead = next((x for x in rw["sentences"] if "类似" in x and "不是你" in x), rw["sentences"][0])
+        speak = "我看到一条和你有关的新进展：" + lead
         hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用两三句大白话告诉他，说明出处（" + (it.get("source") or "") +
                 "），不要给用药或治疗建议；他问细节时可以用 news_search 再查。")
         _post_message(patient, speak, hint, card, conn)
@@ -786,9 +828,10 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> list[di
     for _, it, sc in scored[: max(limit * 2, 4)]:
         if len(out) >= limit:
             break
-        if not (await llm_check(it, prof, interests))["yes"]:
+        verdict = await llm_check(it, prof, interests)
+        if not verdict["yes"]:
             continue
-        rw = await rewrite(it)
+        rw = await rewrite(it, verdict.get("similar", False))
         if rw:
             out.append(_card_item(it, rw, sc))
     return out

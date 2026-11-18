@@ -52,51 +52,76 @@ function band(svg, low, high, project, color) {
   }
 }
 
+const HISTORY_DAYS = 31;
+const SHOW_WEEKS = 26;
+const MIN_AXIS = 4;
+
+function percentile90(forecast) {
+  const q = forecast.summary?.quantiles;
+  return q ? [...(q.p90 || []), ...(q.p50 || [])].filter(Number.isFinite).slice(0, SHOW_WEEKS + 1) : [];
+}
+
+// The y axis follows the history and the p90 of the futures, never the single worst path.
+export function axisTop(pastValues, forecasts) {
+  const values = [...pastValues];
+  for (const forecast of Object.values(forecasts)) values.push(...percentile90(forecast));
+  const top = Math.max(0, ...values.filter(Number.isFinite));
+  return Math.max(MIN_AXIS, Math.ceil(top * 1.2));
+}
+
 export function drawRecovery(svg, history, forecasts) {
   clear(svg);
   const width = 640, height = 330, left = 48, right = 18, top = 18, bottom = 55;
-  const past = history.filter(row => typeof row.value === "number" && Number.isFinite(row.value)).slice(-30);
-  const lengths = Object.values(forecasts).flatMap(f => [f.paths.map(p => p.length), f.summary?.quantiles?.weeks?.length || 0]).flat();
-  const futureLength = Math.max(0, ...lengths);
-  const futureOffset = Math.max(0, past.length - 1);
-  const count = Math.max(2, past.length + Math.max(0, futureLength - 1));
-  const x = index => left + index * (width - left - right) / (count - 1);
-  const values = past.map(row => row.value);
-  for (const forecast of Object.values(forecasts)) {
-    values.push(...forecast.paths.flat().filter(value => typeof value === "number"));
-    const q = forecast.summary?.quantiles;
-    if (q) values.push(...(q.p10 || []), ...(q.p90 || []), ...(q.p50 || []));
-  }
-  const maxY = Math.max(3, Math.ceil(Math.max(0, ...values.filter(Number.isFinite))));
+  const past = history.filter(row => typeof row.value === "number" && Number.isFinite(row.value)).slice(-HISTORY_DAYS);
+  const hasFuture = Object.values(forecasts).some(f => f.paths.length || f.summary);
+  const plotWidth = width - left - right;
+  const historyWidth = hasFuture ? plotWidth * 0.4 : plotWidth;
+  const todayX = left + historyWidth;
+  const xPast = index => left + (past.length > 1 ? index * historyWidth / (past.length - 1) : historyWidth);
+  const xFuture = week => todayX + week * (width - right - todayX) / SHOW_WEEKS;
+  const maxY = axisTop(past.map(row => row.value), forecasts);
   const y = value => top + (maxY - value) * (height - top - bottom) / maxY;
-  const projectFuture = (value, index) => [x(futureOffset + index), y(value)];
+  const projectFuture = (value, index) => [xFuture(index), y(value)];
 
-  for (const tick of [...new Set([0, 1, maxY])]) {
+  svg.append(node("clipPath", {id: "plot-clip"}));
+  svg.querySelector("#plot-clip").append(node("rect", {x: left, y: top, width: plotWidth, height: height - top - bottom}));
+
+  const ticks = new Set([0, 1, maxY, Math.round(maxY / 2)]);
+  for (const tick of [...ticks].sort((a, b) => a - b)) {
     svg.append(node("line", {x1: left, y1: y(tick), x2: width - right, y2: y(tick),
       class: "grid", ...(tick === 1 ? {"stroke-dasharray": "6 5"} : {})}));
     text(svg, left - 10, y(tick) + 6, `${tick}片`, {"text-anchor": "end", class: "axis-label"});
   }
-  text(svg, left, height - 14, "历史：每天", {class: "axis-label"});
-  text(svg, width - right, height - 14, "往后：每周 · 估计", {"text-anchor": "end", class: "axis-label"});
+  text(svg, left, height - 14, "过去 31 天：每天", {class: "axis-label"});
+  if (hasFuture) {
+    svg.append(node("line", {x1: todayX, y1: top, x2: todayX, y2: height - bottom, stroke: "#263b31",
+      "stroke-width": 2, "stroke-dasharray": "3 4"}));
+    text(svg, todayX, height - bottom + 22, "今天", {"text-anchor": "middle", style: "font-weight:700"});
+    text(svg, width - right, height - 14, `往后 ${SHOW_WEEKS} 周：每周 · 估计`, {"text-anchor": "end", class: "axis-label"});
+  }
 
+  const clipped = node("g", {"clip-path": "url(#plot-clip)"});
+  svg.append(clipped);
   for (const [name, forecast] of Object.entries(forecasts)) {
     const q = forecast.summary?.quantiles;
-    if (q) band(svg, q.p10, q.p90, projectFuture, COLORS[name]);
+    if (q) band(clipped, q.p10, q.p90, projectFuture, COLORS[name]);
   }
   for (const [name, forecast] of Object.entries(forecasts)) {
     const stride = Math.max(1, Math.ceil(forecast.paths.length / 160));
     forecast.paths.forEach((values, index) => {
-      if (index % stride === 0) for (const points of segments(values, projectFuture)) path(svg, points, COLORS[name], 1.5, .16);
+      if (index % stride === 0) {
+        for (const points of segments(values.slice(0, SHOW_WEEKS + 1), projectFuture)) path(clipped, points, COLORS[name], 1.5, .14);
+      }
     });
     const q = forecast.summary?.quantiles;
-    if (q) for (const points of segments(q.p50 || [], projectFuture)) path(svg, points, COLORS[name], 4, 1);
+    if (q) for (const points of segments((q.p50 || []).slice(0, SHOW_WEEKS + 1), projectFuture)) path(clipped, points, COLORS[name], 4, 1);
   }
   if (past.length) {
-    const points = past.map((row, index) => [x(index), y(row.value)]);
-    path(svg, points, COLORS.history, 4);
+    const points = past.map((row, index) => [xPast(index), y(row.value)]);
+    path(svg, points, COLORS.history, 2.5);
     for (const point of points) svg.append(node("circle", {cx: point[0], cy: point[1], r: 4, fill: COLORS.history}));
   }
-  if (!past.length && !values.length) text(svg, width / 2, height / 2, "现在没有可画的记录", {"text-anchor": "middle"});
+  if (!past.length && !hasFuture) text(svg, width / 2, height / 2, "现在没有可画的记录", {"text-anchor": "middle"});
 }
 
 export function drawPeers(svg, percentile) {

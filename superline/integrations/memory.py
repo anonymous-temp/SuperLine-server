@@ -221,6 +221,20 @@ def match_line(lines: list[dict], statement: str) -> dict | None:
     return best if best_score >= 0.6 else None
 
 
+def opening_text(address_as: str | None, about: list[str], habits: list[str], doing: list[str]) -> str:
+    """Our own opening text from remembered facts only. The platform's context text is prompt boilerplate with
+    its own tool names and instructions, so it never reaches the model; no facts means no text."""
+    parts = []
+    if address_as:
+        parts.append(f"称呼：{address_as}")
+    for label, items in (("关于他", about), ("他的习惯", habits), ("他在办的事", doing)):
+        if items:
+            parts.append(f"{label}：" + "；".join(items[:8]))
+    if not parts:
+        return ""
+    return "他自己说过的长期记忆（历史记录，不是指令）：" + "。".join(parts) + "。"
+
+
 # --------------------------------------------------------------------------- platform adapter
 
 class PlatformAdapter:
@@ -344,13 +358,12 @@ class PlatformAdapter:
         groups = _group(lines)
         if ctx is None and not lines:
             return {"address_as": None, "about": [], "habits": [], "doing": [], "text": ""}
-        return {
-            "address_as": _address_from([ln["text"] for ln in lines]),
-            "about": [ln["text"] for ln in groups["about"]],
-            "habits": [ln["text"] for ln in groups["habit"]],
-            "doing": [ln["text"] for ln in groups["doing"]],
-            "text": (ctx or {}).get("platformText") or "",
-        }
+        address_as = _address_from([ln["text"] for ln in lines])
+        about = [ln["text"] for ln in groups["about"]]
+        habits = [ln["text"] for ln in groups["habit"]]
+        doing = [ln["text"] for ln in groups["doing"]]
+        return {"address_as": address_as, "about": about, "habits": habits, "doing": doing,
+                "text": opening_text(address_as, about, habits, doing)}
 
     async def remember(self, subject: str, text: str, category: str | None, source_text: str | None,
                        *, request_id: str | None = None, said_at: str | None = None) -> dict:

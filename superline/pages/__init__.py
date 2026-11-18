@@ -314,7 +314,8 @@ async def foryou_data(request):
         news, problems["news"] = [], unavailable("现在取不到前沿进展。")
     try:
         trial_result = trials.trials_view(patient)
-        trial_items = trial_result.get("trials", [])
+        trial_items = [item for item in trial_result.get("trials", [])
+                       if item.get("fit_status") != "ineligible" or item.get("match")][:3]
         notice = trial_result.get("notice") or "最终能否参加由研究医生判断"
     except Exception:
         log.exception("patient trials unavailable")

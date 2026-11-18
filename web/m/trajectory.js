@@ -10,6 +10,7 @@ const forecasts = {
   training: {paths: [], summary: null, label: "每天练满三组"},
 };
 let history = [];
+const HORIZON_WEEKS = 40;
 const ended = new Set();
 
 function redraw() {
@@ -41,25 +42,35 @@ function renderPeers(peers) {
   drawPeers(document.querySelector("#peers-chart"), peers?.position?.percentile);
 }
 
+export function goalSentence(goal, horizon) {
+  const w = goal?.weeks_to_goal || {};
+  const target = `“${goal?.definition || "每天不超过 1 片垫"}”`;
+  if (typeof w.median === "number") {
+    const range = typeof w.p25 === "number" && typeof w.p75 === "number"
+      ? `一半的可能在 ${w.p25}–${w.p75} 周之间`
+      : typeof w.p25 === "number" ? `约四分之一的可能在 ${w.p25} 周内，也可能更久` : "也可能更久";
+    return `估计约 ${w.median} 周后能做到${target}（${range}）。`;
+  }
+  if (typeof w.p25 === "number") return `估计约四分之一的可能在 ${w.p25} 周内做到${target}，但一半的可能要超过 ${horizon} 周。`;
+  return `按这条路，${horizon} 周内多半还做不到${target}，只是估计，会随你的记录更新。`;
+}
+
 function renderSummary(name) {
   const forecast = forecasts[name];
   const old = summary.querySelector(`[data-scenario="${name}"]`);
   if (old) old.remove();
   const goal = forecast.summary?.goal;
   if (!goal) return;
-  const median = goal.weeks_to_goal?.median;
   const box = element("div", "", "summary-box");
   box.dataset.scenario = name;
   box.append(element("strong", `${forecast.label} · 估计`));
-  box.append(element("span", typeof median === "number"
-    ? `中位估计约 ${median} 周后，达到“${goal.definition || "每天不超过 1 片垫"}”。`
-    : "现在还不能估计达到目标的时间。"));
+  box.append(element("span", goalSentence(goal, HORIZON_WEEKS)));
   summary.append(box);
 }
 
 async function loadForecast(name) {
   try {
-    await readLines(`/m/api/forecast?scenario=${name}&weeks=16&n=1000`, line => {
+    await readLines(`/m/api/forecast?scenario=${name}&weeks=${HORIZON_WEEKS}&n=1000`, line => {
       if (line.error) throw new Error(line.error?.message || "现在取不到恢复推演。");
       if (line.type === "paths") {
         forecasts[name].paths.push(...line.paths);

@@ -144,3 +144,4 @@ p { margin: 8px 0 12px; }
   button.primary { color: #10251b; }
   .task-item.done .task-check { color: #10251b; }
 }
+.fit-line { color: var(--accent, #096b4b); font-weight: 700; }
