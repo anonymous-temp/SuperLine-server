@@ -87,11 +87,14 @@ class FakePlatform:
     ARTIFACT = "/api/vcr/studies/study_1/matching/native/matchTask_1/reports/pm_result_1.json"
 
     def __init__(self, *, vcr=True, plugin_states=("effective",), session_429=0, run_polls=2, continuation_polls=0,
-                 fail_run=False, freeze=False, transcript_has_report=True, report=None, expire_session_once=False):
+                 fail_run=False, freeze=False, transcript_has_report=True, report=None, expire_session_once=False,
+                 broken_runtime_runs=0):
         self.vcr, self.plugin_states, self.session_429 = vcr, list(plugin_states), session_429
         self.run_polls, self.continuation_polls, self.fail_run, self.freeze = run_polls, continuation_polls, fail_run, freeze
         self.transcript_has_report, self.report = transcript_has_report, report or sample_report()
         self.expire_session_once = expire_session_once
+        self.broken_runtime_runs = broken_runtime_runs   # first N main runs fail with runtime_session_error
+        self.runtime_stops = 0
         self.calls: list[tuple[str, str]] = []
         self.dispatches: dict[str, dict] = {}
         self.projects: list[dict] = []
@@ -164,6 +167,9 @@ class FakePlatform:
             run = {"id": f"run_{len(self.dispatches) + 1}", "sessionId": b["sessionId"], "dispatchId": b["dispatchId"], "status": "running"}
             self.dispatches[b["dispatchId"]] = {"run": run, "text": b["text"], "polls": 0}
             return self._ok(run, 202)
+        if path == "/api/commands/stop_runtime":
+            self.runtime_stops += 1
+            return self._ok({"stopped": True})
         if path == "/api/agent-runs":
             self.list_polls += 1
             return self._ok(self._runs())
@@ -180,7 +186,10 @@ class FakePlatform:
         main = [d for k, d in self.dispatches.items() if not k.startswith("pm_") and not k.endswith("-warm")]
         for key, d in self.dispatches.items():
             run = dict(d["run"])
-            if d["polls"] >= (self.run_polls if not key.startswith("pm_") else self.continuation_polls) and not self.freeze:
+            if (self.broken_runtime_runs and not key.startswith("pm_") and not key.endswith("-warm")
+                    and d.setdefault("broken", self.runtime_stops == 0)):
+                run["status"], run["errorCode"] = "failed", "runtime_session_error"
+            elif d["polls"] >= (self.run_polls if not key.startswith("pm_") else self.continuation_polls) and not self.freeze:
                 run["status"] = "failed" if (self.fail_run and not key.endswith("-warm")) else "completed"
             else:
                 d["polls"] += 1

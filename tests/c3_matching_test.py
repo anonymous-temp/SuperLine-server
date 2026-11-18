@@ -397,3 +397,12 @@ async def test_failed_job_can_be_reopened_and_continues_the_same_run(tmp_db):
     await ad.service.wait_idle(5)
     res = await ad.result(jid)
     assert res["status"] == "done" and len(p.dispatches) == 1
+
+
+async def test_broken_platform_runtime_is_restarted_once(tmp_db):
+    """A long-idle platform runtime fails every run with runtime_session_error: stop it, new session, retry once."""
+    p = FakePlatform(broken_runtime_runs=1)
+    ad, store = make(p, tmp_db)
+    jid, res = await run_one(ad)
+    assert res["status"] == "done", res
+    assert p.runtime_stops == 1 and p.sessions >= 2

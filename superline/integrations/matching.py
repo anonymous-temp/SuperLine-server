@@ -529,13 +529,32 @@ class PlatformExecutor:
                 raise MatchFailed("check_features", "this account has no patient-matching (vcr) feature on the platform", "vcr_not_enabled")
             project_id = await self._project(ctx)
         c.project = project_id
-        session_id = ctx.job.get("session_id") or await self._session(ctx, project_id)
-        if ctx.job.get("phase") not in ("plugin", "dispatched", "following", "reading"):
-            await self._plugin(ctx, project_id, session_id)
-        if not ctx.job.get("run_id"):
-            await self._dispatch(ctx, session_id)
-        await self._follow(ctx, session_id)
-        return await self._read(ctx, session_id)
+        for attempt in (1, 2):
+            session_id = ctx.job.get("session_id") or await self._session(ctx, project_id)
+            if ctx.job.get("phase") not in ("plugin", "dispatched", "following", "reading"):
+                await self._plugin(ctx, project_id, session_id)
+            if not ctx.job.get("run_id"):
+                await self._dispatch(ctx, session_id, attempt)
+            try:
+                await self._follow(ctx, session_id)
+            except MatchFailed as e:
+                # A long-idle project runtime can be left broken on the platform: every run then fails within
+                # seconds with errorCode runtime_session_error. Stop our own runtime, open a new session, retry once.
+                if e.code != "runtime_session_error" or attempt == 2:
+                    raise
+                await self._restart_runtime(project_id)
+                ctx.save(session_id=None, run_id=None, dispatch_id=None, phase="project")
+                continue
+            return await self._read(ctx, session_id)
+        raise MatchFailed("follow_run", "the run failed twice after restarting the runtime", "runtime_session_error")
+
+    async def _restart_runtime(self, project_id: str) -> None:
+        try:
+            await self.client.request("POST", "/api/commands/stop_runtime", where="stop_runtime", json_body={},
+                                      headers={"X-Open-Science-Project": project_id})
+        except MatchFailed:
+            pass
+        await self.sleep(self.session_retry_s)
 
     # -- phases
 
@@ -630,8 +649,9 @@ class PlatformExecutor:
             ctx.save(run_id=run_id, dispatch_id=dispatch_id, round=1, phase="dispatched")
         return run_id
 
-    async def _dispatch(self, ctx: JobContext, session_id: str) -> None:
-        await self._dispatch_text(ctx, session_id, f"sl-{ctx.job_id}-1", dispatch_text(ctx.summary, ctx.trial))
+    async def _dispatch(self, ctx: JobContext, session_id: str, attempt: int = 1) -> None:
+        # dispatch ids are idempotent on the platform: a retry after a runtime restart needs a new one
+        await self._dispatch_text(ctx, session_id, f"sl-{ctx.job_id}-{attempt}", dispatch_text(ctx.summary, ctx.trial))
 
     async def _runs(self, session_id: str) -> list[dict]:
         rows = response_object(await self.client.request("GET", "/api/agent-runs", where="poll_runs"), (dict, list))
@@ -673,6 +693,8 @@ class PlatformExecutor:
             bad = [r for r in mine if _is_bad(r)]
             if bad and not active and not [r for r in cont if _is_terminal(r) and not _is_bad(r)]:
                 r = bad[0]
+                if str(_first(r, "errorCode", default="")) == "runtime_session_error":
+                    raise MatchFailed("follow_run", "the platform runtime session failed", "runtime_session_error")
                 raise MatchFailed("follow_run", f"run ended as '{_status(r) or 'error'}' {_first(r, 'error', 'failureReason', default='')}".strip(), "run_" + (_status(r) or "error"))
             if active:
                 quiet = 0
