@@ -12,16 +12,20 @@ export async function readNdjson(response, onLine) {
     const trimmed = line.trim();
     if (trimmed) await onLine(JSON.parse(trimmed));
   };
-  while (true) {
-    const { done, value } = await reader.read();
-    pending += decoder.decode(value || new Uint8Array(), { stream: !done });
-    const lines = pending.split('\n');
-    pending = done ? '' : lines.pop();
-    for (const line of lines) await consume(line);
-    if (done) {
-      if (pending) await consume(pending);
-      break;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      const lines = pending.split('\n');
+      pending = done ? '' : lines.pop();
+      for (const line of lines) await consume(line);
+      if (done) break;
     }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
 }
 

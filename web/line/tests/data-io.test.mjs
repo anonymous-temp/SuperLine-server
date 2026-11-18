@@ -70,6 +70,7 @@ test('reconnect refetches snapshot first and reset forces another snapshot', asy
   const sources = [];
   class FakeEventSource {
     constructor(url) { this.url = url; sources.push(this); }
+    addEventListener(name, handler) { this[name] = handler; }
     close() { this.closed = true; }
   }
   let seq = 0;
@@ -85,18 +86,19 @@ test('reconnect refetches snapshot first and reset forces another snapshot', asy
   await live.start();
   assert.equal(snapshots, 1);
   assert.equal(sources.length, 1);
+  assert.match(sources[0].url, /[?&]after=0$/);
   seq = 1;
   sources[0].onerror();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(snapshots, 2);
   assert.equal(store.state.seq, 1);
   assert.equal(sources.length, 2);
+  assert.match(sources[1].url, /[?&]after=1$/);
   seq = 2;
-  sources[1].onmessage({ data: JSON.stringify(batch(2)) });
+  sources[1].batch({ data: JSON.stringify(batch(2)) });
   assert.equal(store.state.seq, 2);
   seq = 3;
-  sources[1].dispatchEvent?.('reset');
-  sources[1].onreset?.();
+  sources[1].reset();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(snapshots, 3);
   assert.equal(store.state.seq, 3);
@@ -108,4 +110,47 @@ test('software renderer names force flat mode', () => {
   assert.equal(isSoftwareRenderer('Mesa llvmpipe'), true);
   assert.equal(isSoftwareRenderer('Software Rasterizer'), true);
   assert.equal(isSoftwareRenderer('NVIDIA GeForce RTX'), false);
+});
+
+test('a missing batch refetches the aggregate base before it can change panel totals', async () => {
+  const sources = [];
+  class Source {
+    constructor(url) { this.url = url; sources.push(this); }
+    addEventListener(name, callback) { this[name] = callback; }
+    close() {}
+  }
+  let serverSeq = 4;
+  const store = new LineStore();
+  const live = new LiveConnection(store, {
+    EventSourceImpl: Source,
+    fetchFn: async () => Response.json(snapshot(serverSeq)),
+  });
+  await live.start();
+  serverSeq = 6;
+  sources[0].batch({ data: JSON.stringify({ ...batch(6), totals: { patients: 999 } }) });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.state.seq, 6);
+  assert.equal(store.state.totals.patients, 1);
+  assert.match(sources[1].url, /after=6$/);
+  live.stop();
+});
+
+test('NDJSON yields an available batch before the response finishes', async () => {
+  const encoder = new TextEncoder();
+  let producer;
+  let received;
+  const first = new Promise((resolve) => { received = resolve; });
+  const body = new ReadableStream({ start(controller) { producer = controller; } });
+  const lines = [];
+  const reading = readNdjson(new Response(body), (line) => {
+    lines.push(line.type);
+    if (line.type === 'paths') received();
+  });
+  producer.enqueue(encoder.encode('{"type":"meta"}\n{"type":"paths","paths":[[2,1]]}\n'));
+  await first;
+  assert.deepEqual(lines, ['meta', 'paths']);
+  producer.enqueue(encoder.encode('{"type":"end"}'));
+  producer.close();
+  await reading;
+  assert.deepEqual(lines, ['meta', 'paths', 'end']);
 });

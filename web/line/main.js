@@ -1,7 +1,8 @@
-/** View coordinator and public mount surface for the spatial work package. */
-import { detectFlatMode } from './capability.js';
-import { getJson, postJson } from './data/api.js';
-import { fetchStars } from './data/binary.js';
+/** Line 星图 view coordinator. The optional V2 mount consumes the same live source. */
+import { detectFlatMode, mountSpatialView } from './capability.js';
+import { getJson } from './data/api.js';
+import { fetchCluster, fetchDoctors, fetchFlatPatients, fetchLayout, fetchOverview } from './data/population.js';
+import { streamPredict } from './data/predict.js';
 import { LineStore } from './data/store.js';
 import { LiveConnection } from './data/stream.js';
 import { FlatCanvas } from './flat/canvas.js';
@@ -9,20 +10,63 @@ import { Panels } from './panels.js';
 
 const capability = detectFlatMode();
 const store = new LineStore();
-const flatCanvas = new FlatCanvas({ canvas: document.getElementById('flat-canvas'), onSelect: selectPatient });
-const live = new LiveConnection(store);
+const pageUrl = new URL(location.href);
+const entryToken = pageUrl.searchParams.get('k');
+const live = new LiveConnection(store, {
+  snapshotUrl: entryToken ? `/api/v1/snapshot?k=${encodeURIComponent(entryToken)}` : '/api/v1/snapshot',
+  onAuthenticated() {
+    if (!pageUrl.searchParams.has('k')) return;
+    pageUrl.searchParams.delete('k');
+    history.replaceState(history.state, '', pageUrl);
+  },
+});
+
+// V2 source: state is the latest LineStore state; on() uses store event envelopes.
+// Layout, star, patient and forecast reads use the same-origin operator session.
+const source = {
+  store,
+  get state() { return store.state; },
+  on: store.on.bind(store),
+  fetchLayout, fetchOverview, fetchCluster, fetchDoctors, streamPredict,
+  fetchPatient: (id, options) => getJson(`/api/v1/patients/${encodeURIComponent(id)}`, options),
+  fetchOrbit: (id, options) => getJson(`/api/v1/patients/${encodeURIComponent(id)}/orbit`, options),
+};
+
+const spaceMount = document.getElementById('space-mount');
+const spaceButton = document.getElementById('view-space');
+const flatButton = document.getElementById('view-flat');
+const tourButton = document.getElementById('tour-button');
+const modeBadge = document.getElementById('mode-badge');
+const stageStatus = document.getElementById('population-badge');
+const flatCanvas = new FlatCanvas({
+  canvas: document.getElementById('flat-canvas'),
+  onSelect: (id) => selectPatient(id),
+});
+const number = new Intl.NumberFormat('zh-CN');
+
 let mode = 'level';
-let flat = capability.flat;
-let toastTimer;
+let space = null;
+let initialized = false;
+let switching = false;
+let unavailable = capability.flat;
+let spacesUnsubscribe;
 let tourTimer = null;
 let tourIndex = 0;
-let loadingLayout = false;
+let toastTimer;
+let layoutTimer;
+let layoutRequest;
+let layoutDirty = false;
+let refreshAfter = 0;
+let doctors;
+let lastDay = '';
+let beacons;
+let nextAttentionRead = 0;
 
 const panels = new Panels(store, {
   onSelect: selectPatient,
-  onClock: () => live.refresh(),
   onGroup: changeGroup,
   onError: showToast,
+  fetchPatient: source.fetchPatient,
 });
 
 function showToast(message) {
@@ -30,109 +74,245 @@ function showToast(message) {
   toast.textContent = message;
   toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 2800);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 3500);
 }
 
 function updateView() {
-  document.getElementById('flat-canvas').hidden = !flat;
-  document.getElementById('space-mount').hidden = flat;
-  document.getElementById('view-flat').classList.toggle('active', flat);
-  document.getElementById('view-space').classList.toggle('active', !flat);
-  document.getElementById('mode-badge').textContent = flat
-    ? (capability.reason === 'software' ? '平面模式 · 软件渲染' : '平面模式') : '星图模式';
-  if (flat) {
+  flatCanvas.canvas.hidden = Boolean(space);
+  spaceMount.hidden = !space;
+  spaceButton.disabled = unavailable || switching;
+  flatButton.disabled = switching;
+  for (const [button, active] of [[spaceButton, Boolean(space)], [flatButton, !space]]) {
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  modeBadge.textContent = space ? '星图模式' : capability.reason === 'software' ? '平面模式 · 软件渲染' : '平面模式';
+  if (space) flatCanvas.stop();
+  else {
+    flatCanvas.resize();
     flatCanvas.start();
-    requestAnimationFrame(() => flatCanvas.resize());
+  }
+  updateStageStatus();
+}
+
+function updateStageStatus() {
+  const { totals } = store.state;
+  if (space) {
+    stageStatus.textContent = `患者 ${number.format(totals.patients)} · 医生 ${number.format(totals.doctors)}`;
+  } else if (!doctors) {
+    stageStatus.textContent = '正在装载人群';
+  } else {
+    const doctorLabel = doctors.count === totals.doctors ? '医生' : '医生代表点';
+    stageStatus.textContent = `患者点 ${number.format(flatCanvas.patients.count)} · ${doctorLabel} ${number.format(doctors.count)}`;
   }
 }
 
-function setFlat(value) {
-  if (!value && (capability.flat || !globalThis.LineSpace?.mount)) {
-    showToast(capability.flat ? '当前设备未检测到可用的显卡加速，已使用平面模式' : '三维视图尚未接入');
+function stopTour() {
+  clearInterval(tourTimer);
+  tourTimer = null;
+  tourButton.textContent = '一键巡游';
+  tourButton.classList.remove('active');
+  tourButton.setAttribute('aria-pressed', 'false');
+}
+
+function flatView() {
+  stopTour();
+  if (typeof spacesUnsubscribe === 'function') spacesUnsubscribe();
+  spacesUnsubscribe = null;
+  try {
+    space?.dispose?.();
+  } finally {
+    space = null;
+    spaceMount.replaceChildren();
+    updateView();
+    if (initialized) scheduleLayout(0);
+  }
+}
+
+async function spatialView() {
+  if (space || unavailable || switching || !initialized) return;
+  switching = true;
+  updateView();
+  stopTour();
+  spaceMount.hidden = false;
+  spaceMount.style.visibility = 'hidden';
+  space = await mountSpatialView(spaceMount, source, {
+    mode,
+    onSelect: selectFromSpace,
+    onError() { unavailable = true; if (space) flatView(); },
+  });
+  spaceMount.style.visibility = '';
+  switching = false;
+  if (!space || unavailable) {
+    unavailable = true;
+    flatView();
     return;
   }
-  flat = value;
+  spacesUnsubscribe = space.on?.('select', selectFromSpace);
+  layoutRequest?.abort();
+  clearTimeout(layoutTimer);
+  layoutTimer = null;
   updateView();
+  if (panels.selected) space.flyTo?.(panels.selected);
 }
 
-async function loadLayout(nextMode = mode) {
-  if (loadingLayout) return;
-  loadingLayout = true;
-  document.querySelectorAll('[data-mode]').forEach((button) => { button.disabled = true; });
+function selectFromSpace(event) {
+  const id = typeof event === 'string' ? event : event?.patientId ?? event?.patient ?? event?.id;
+  if (/^P\d{6}$/.test(id)) selectPatient(id, false);
+}
+
+function selectPatient(id, fly = true) {
+  flatCanvas.select(id);
+  if (id && panels.selected !== id) panels.showPerson(id);
+  if (id && fly) space?.flyTo?.(id);
+}
+
+function scheduleLayout(delay) {
+  layoutDirty = true;
+  if (!initialized || space || layoutRequest || layoutTimer != null) return;
+  layoutTimer = setTimeout(() => {
+    layoutTimer = null;
+    loadFlatLayout(mode);
+  }, delay);
+}
+
+async function loadFlatLayout(nextMode) {
+  const request = new AbortController();
+  layoutRequest?.abort();
+  layoutRequest = request;
+  layoutDirty = false;
+  const options = { signal: request.signal };
+  const previousMode = flatCanvas.mode;
   try {
-    const query = encodeURIComponent(nextMode);
-    const [layout, patients, doctors] = await Promise.all([
-      getJson(`/api/v1/layout?mode=${query}`),
-      fetchStars(`/api/v1/stars/overview.bin?mode=${query}`),
-      fetchStars('/api/v1/doctors/overview.bin', { prefix: 'D' }),
-    ]);
-    mode = nextMode;
-    flatCanvas.setData({ patients, doctors, layout });
-    document.getElementById('population-badge').textContent = `患者 ${new Intl.NumberFormat('zh-CN').format(store.state.totals.patients)} · 医生 ${new Intl.NumberFormat('zh-CN').format(store.state.totals.doctors)}`;
-    document.querySelectorAll('[data-mode]').forEach((button) => button.classList.toggle('active', button.dataset.mode === mode));
-    globalThis.dispatchEvent(new CustomEvent('line:layout', { detail: { layout, patients, doctors, mode } }));
+    const [layout, doctorStars] = await Promise.all([fetchLayout(nextMode, options), doctors || fetchDoctors(options)]);
+    const patients = await fetchFlatPatients(nextMode, layout, options);
+    if (request.signal.aborted) return;
+    if (patients.count !== store.state.totals.patients) throw new Error('Incomplete patient layout');
+    doctors = doctorStars;
+    if (flatCanvas.mode !== nextMode || !flatCanvas.reconcilePatients(patients, layout)) {
+      flatCanvas.setData({ patients, doctors, layout, mode: nextMode });
+    }
+    flatCanvas.setBeacons(store.state.beacons);
+    updateStageStatus();
   } catch {
-    showToast('人群布局暂时不可用，正在等待重试');
+    if (request.signal.aborted) return;
+    if (flatCanvas.patients.count && mode === nextMode && nextMode !== previousMode) {
+      mode = previousMode;
+      markGroup();
+    }
+    layoutDirty = true;
+    stageStatus.textContent = '人群布局同步中，正在重试';
   } finally {
-    loadingLayout = false;
-    document.querySelectorAll('[data-mode]').forEach((button) => { button.disabled = false; });
+    if (layoutRequest === request) {
+      layoutRequest = null;
+      refreshAfter = performance.now() + 6000;
+      if (layoutDirty) scheduleLayout(6000);
+    }
   }
 }
 
-function changeGroup(nextMode, button) {
-  if (nextMode === mode || loadingLayout) return;
-  button.disabled = true;
-  loadLayout(nextMode);
+function markGroup() {
+  document.querySelectorAll('[data-mode]').forEach((button) => {
+    const active = button.dataset.mode === mode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  panels.buildLegend(mode);
 }
 
-function selectPatient(patient) {
-  flatCanvas.select(patient);
-  if (patient && panels.selected !== patient) panels.showPerson(patient);
-  globalThis.dispatchEvent(new CustomEvent('line:select', { detail: { patient } }));
+async function changeGroup(nextMode) {
+  if (nextMode === mode || switching) return;
+  mode = nextMode;
+  markGroup();
+  if (space) {
+    try {
+      await space.setMode(mode);
+    } catch {
+      flatView();
+    }
+  } else if (initialized) {
+    clearTimeout(layoutTimer);
+    layoutTimer = null;
+    loadFlatLayout(mode);
+  }
 }
 
-store.on('change', ({ type, batch }) => {
-  if (type === 'batch') {
-    flatCanvas.addEvents(batch.events);
-    flatCanvas.setFlows(batch.flows);
-  } else {
+async function refreshAttention() {
+  if (performance.now() < nextAttentionRead) return;
+  nextAttentionRead = performance.now() + 12_000;
+  const expected = store.state.beacons;
+  try {
+    const result = await getJson('/api/v1/attention');
+    store.replaceAttention(result.beacons, expected);
+  } catch {
+    // Keep the last known attention list; the next stream update can retry.
+  }
+}
+
+store.on('change', ({ type, batch, state }) => {
+  const fresh = !initialized;
+  initialized = true;
+  if (type === 'snapshot') {
     flatCanvas.rings = [];
-    flatCanvas.setFlows([]);
+    flatCanvas.flows = [];
+    if (fresh && !unavailable) spatialView();
+    scheduleLayout(switching ? 350 : 0);
+  } else if (type === 'batch' && !space) {
+    const events = batch.events || [];
+    const flows = batch.flows || [];
+    flatCanvas.addEvents(events, !layoutRequest && flatCanvas.mode === mode);
+    flatCanvas.setFlows(flows, state.levels);
+    const migrations = flows.reduce((total, [, , count]) => total + count, 0);
+    const sampled = events.filter(({ level }) => level).length;
+    const layoutChanged = (mode === 'since_surgery' && lastDay !== state.day)
+      || (mode === 'regimen' && (batch.dropped || events.some(({ kind }) => kind === 'patient.medication')))
+      || (mode === 'stage' && (batch.dropped || Object.hasOwn(batch.counts || {}, 'point_147')))
+      || events.some(({ kind }) => kind === 'trial.prescreen');
+    if (layoutChanged || (mode === 'level' && (migrations > sampled || (layoutRequest && migrations)))) {
+      scheduleLayout(Math.max(2000, refreshAfter - performance.now()));
+    }
   }
-  document.getElementById('population-badge').textContent = `患者 ${new Intl.NumberFormat('zh-CN').format(store.state.totals.patients)} · 医生 ${new Intl.NumberFormat('zh-CN').format(store.state.totals.doctors)}`;
+  if (type === 'batch' && batch.dropped) refreshAttention();
+  if (beacons !== state.beacons) {
+    beacons = state.beacons;
+    flatCanvas.setBeacons(beacons);
+  }
+  lastDay = state.day;
 });
 
-document.getElementById('view-flat').addEventListener('click', () => setFlat(true));
-document.getElementById('view-space').addEventListener('click', () => setFlat(false));
-document.getElementById('tour-button').addEventListener('click', () => {
-  const button = document.getElementById('tour-button');
-  if (tourTimer) {
-    clearInterval(tourTimer);
-    tourTimer = null;
-    button.classList.remove('active');
-    button.textContent = '一键巡游';
+flatButton.addEventListener('click', () => { if (space) flatView(); });
+spaceButton.addEventListener('click', spatialView);
+tourButton.addEventListener('click', () => {
+  if (space) {
+    space.tour();
     return;
   }
-  button.classList.add('active');
-  button.textContent = '停止巡游';
+  if (tourTimer != null) {
+    stopTour();
+    return;
+  }
   const visit = () => {
-    const beacons = store.state.beacons;
-    const patient = beacons.length ? beacons[tourIndex % beacons.length].patient : 'P000043';
-    tourIndex += 1;
-    selectPatient(patient);
+    const patients = [...new Set(store.state.beacons.slice(0, 200).map(({ patient }) => patient))];
+    selectPatient(patients.length ? patients[tourIndex++ % patients.length] : 'P000043');
   };
   visit();
   tourTimer = setInterval(visit, 4500);
+  tourButton.textContent = '停止巡游';
+  tourButton.classList.add('active');
+  tourButton.setAttribute('aria-pressed', 'true');
 });
 
-globalThis.Line = { store, flatCanvas, live, capability, selectPatient, loadLayout };
-globalThis.dispatchEvent(new CustomEvent('line:ready', { detail: { store, mount: document.getElementById('space-mount') } }));
-if (globalThis.LineSpace?.mount && !capability.flat) {
-  globalThis.LineSpace.mount(document.getElementById('space-mount'), { store });
-} else {
-  flat = true;
-}
+window.addEventListener('pagehide', ({ persisted }) => {
+  if (persisted) return;
+  clearTimeout(layoutTimer);
+  layoutRequest?.abort();
+  stopTour();
+  live.stop();
+  panels.destroy();
+  flatCanvas.destroy();
+  space?.dispose?.();
+});
 
+markGroup();
 updateView();
-await live.start();
-await loadLayout();
+live.start();

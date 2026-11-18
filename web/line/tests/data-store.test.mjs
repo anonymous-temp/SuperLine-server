@@ -32,7 +32,7 @@ test('snapshot plus batch equals the next snapshot and duplicates are ignored', 
   assert.equal(store.applyBatch(batch), false);
   assert.equal(store.state.seq, batch.seq);
   assert.deepEqual(store.state.levels, batch.levels);
-  assert.deepEqual(store.state.totals, batch.totals);
+  assert.deepEqual(store.state.totals, { ...snapshot().totals, ...batch.totals });
   assert.deepEqual(store.state.current.point_629, { '每天数次（4分）': 49999, '约每天一次（3分）': 10001 });
   const options = store.state.portrait.distributions[0].items;
   assert.deepEqual(options, [{ value: '每天数次（4分）', count: 92000 }, { value: '约每天一次（3分）', count: 12001 }]);
@@ -56,4 +56,32 @@ test('panel totals, level percentages, current bars, and beacons stay exact', ()
   assert.deepEqual(store.state.beacons, [{ patient: 'P000043', kind: 'glucose_high', since: batch.sim_time }]);
   store.applyBatch({ ...batch, seq: batch.seq + 2, events: [{ ...beaconEvent, id: 1000000, beacon: { kind: 'glucose_high', on: false } }], counts: {}, current: {}, flows: [] });
   assert.deepEqual(store.state.beacons, []);
+});
+
+test('S2 wire counters and field coverage survive a batch without reading sampled events', () => {
+  const initial = snapshot();
+  initial.counts = { point_639: { n: 2, sum: 4, sumsq: 10 }, point_629: { 示例值: 2 } };
+  initial.field_counts = { point_629: 2 };
+  const store = new LineStore();
+  store.loadSnapshot(initial);
+  store.applyBatch({ ...batch, events: [], counts: { point_639: { n: 1, sum: 5, sumsq: 25 }, point_629: { 示例值: 1 } },
+    field_counts: { point_629: 1 } });
+  assert.deepEqual(store.state.counts, { point_639: { n: 3, sum: 9, sumsq: 35 }, point_629: { 示例值: 3 } });
+  assert.deepEqual(store.state.fieldCounts, { point_629: 3 });
+  assert.equal(store.state.portrait.distributions[0].fieldCount, 3);
+  assert.equal(store.state.portrait.numericStats[0].fieldCount, 3);
+  assert.equal(store.state.portrait.numericStats[0].sd, 2);
+});
+
+test('daily frontier and trials survive the sampled recent history rolling over', () => {
+  const store = new LineStore();
+  store.loadSnapshot(snapshot());
+  const [frontier, trial] = ['frontier.publish', 'trial.prescreen'].map((kind, i) =>
+    ({ id: i + 1, kind, sim_time: batch.sim_time, data: {}, text: '项目进展' }));
+  const other = Array.from({ length: 200 }, (_, i) => ({ id: i + 3, kind: 'patient.checkin' }));
+  store.applyBatch({ ...batch, events: [frontier, trial, ...other] });
+  assert.deepEqual(store.state.dailyNews, [trial, frontier]);
+  assert.equal(store.state.recentEvents.length, 100);
+  store.applyBatch({ ...batch, seq: batch.seq + 1, sim_time: '2026-11-21T00:00:00+08:00', events: [] });
+  assert.deepEqual(store.state.dailyNews, []);
 });

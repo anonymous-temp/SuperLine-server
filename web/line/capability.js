@@ -20,3 +20,14 @@ export function detectFlatMode(search = globalThis.location?.search || '', docum
   if (isSoftwareRenderer(renderer)) return { flat: true, reason: 'software', renderer };
   return { flat: false, reason: 'hardware', renderer };
 }
+
+/** Load the independently delivered V2 module only when the device can use it. */
+export async function mountSpatialView(container, source, options, load = () => import('./space/mount.js')) {
+  try {
+    const { detectRenderTier, mountSpace } = await load();
+    if (await detectRenderTier?.() === 'software') return null;
+    return await mountSpace(container, source, options) || null;
+  } catch {
+    return null;
+  }
+}

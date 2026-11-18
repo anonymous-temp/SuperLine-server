@@ -1,7 +1,6 @@
 /**
- * SSE lifecycle: snapshot first, then batches. Any disconnect closes the old
- * source, refetches a snapshot and opens a fresh stream. A reset or seq gap uses
- * the same recovery path, so no aggregate delta is applied to the wrong base.
+ * SSE lifecycle. Each connection takes a fresh snapshot and explicitly resumes
+ * at its seq via S2's after parameter. A stale cursor or batch gap repeats both.
  */
 export class LiveConnection {
   constructor(store, options = {}) {
@@ -13,98 +12,82 @@ export class LiveConnection {
     this.retryDelay = options.retryDelay ?? 1500;
     this.setTimeoutFn = options.setTimeoutFn || setTimeout;
     this.clearTimeoutFn = options.clearTimeoutFn || clearTimeout;
+    this.onAuthenticated = options.onAuthenticated;
     this.active = false;
-    this.generation = 0;
     this.source = null;
+    this.request = null;
     this.timer = null;
-    this.recovering = null;
   }
 
-  async start() {
-    if (this.active) return this.recovering;
+  start() {
+    if (this.active) return;
     this.active = true;
-    await this.recover();
+    return this.refresh();
   }
 
   async refresh() {
     if (!this.active) return;
-    await this.recover();
-  }
-
-  recover() {
-    if (this.recovering) return this.recovering;
-    const generation = ++this.generation;
     this.clearTimer();
     this.closeSource();
-    this.store.emit('status', { connected: false, message: '正在同步' });
-    this.recovering = (async () => {
-      try {
-        const response = await this.fetchFn(this.snapshotUrl, { credentials: 'same-origin', cache: 'no-store' });
-        if (!response.ok) throw new Error(`Snapshot request failed: ${response.status}`);
-        const snapshot = await response.json();
-        if (!this.active || generation !== this.generation) return;
-        this.store.loadSnapshot(snapshot);
-        this.connect(generation);
-      } catch (error) {
-        if (this.active && generation === this.generation) this.scheduleRetry();
-      } finally {
-        this.recovering = null;
-      }
-    })();
-    return this.recovering;
-  }
-
-  connect(generation) {
-    if (!this.EventSourceImpl) {
-      this.scheduleRetry();
-      return;
-    }
-    const source = new this.EventSourceImpl(this.url, { withCredentials: true });
-    this.source = source;
-    source.onopen = () => {
-      if (generation === this.generation) this.store.emit('status', { connected: true, message: '' });
-    };
-    source.onmessage = (message) => {
-      if (generation === this.generation) this.acceptBatch(message.data, generation);
-    };
-    const onBatch = (message) => {
-      if (generation === this.generation) this.acceptBatch(message.data, generation);
-    };
-    if (source.addEventListener) source.addEventListener('batch', onBatch);
-    else source.onbatch = onBatch;
-    const onReset = (event) => {
-      event?.preventDefault?.();
-      if (generation === this.generation) this.recover();
-    };
-    if (source.addEventListener) source.addEventListener('reset', onReset);
-    else source.onreset = onReset;
-    source.onerror = () => {
-      if (generation !== this.generation || !this.active) return;
-      this.store.emit('status', { connected: false, message: '连接中断，正在重连' });
-      this.scheduleRetry();
-    };
-  }
-
-  acceptBatch(data, generation) {
+    this.request?.abort();
+    const request = new AbortController();
+    this.request = request;
+    this.status(false, '正在同步实时数据');
     try {
-      const batch = JSON.parse(data);
-      if (batch.seq > this.store.state.seq + 1) {
-        this.recover();
-        return;
-      }
-      this.store.applyBatch(batch);
-    } catch (error) {
-      if (generation === this.generation) this.recover();
+      const response = await this.fetchFn(this.snapshotUrl, {
+        credentials: 'same-origin', cache: 'no-store', signal: request.signal,
+      });
+      if (!response.ok) throw new Error(`Snapshot request failed: ${response.status}`);
+      const snapshot = await response.json();
+      if (request.signal.aborted) return;
+      if (!Number.isSafeInteger(snapshot.seq)) throw new TypeError('Snapshot seq must be an integer');
+      this.snapshotUrl = this.snapshotUrl.split('?')[0];
+      this.onAuthenticated?.();
+      this.store.loadSnapshot(snapshot);
+      this.connect(snapshot.seq);
+    } catch {
+      if (!request.signal.aborted) this.scheduleRetry();
+    } finally {
+      if (this.request === request) this.request = null;
     }
+  }
+
+  connect(seq) {
+    const separator = this.url.includes('?') ? '&' : '?';
+    const source = new this.EventSourceImpl(`${this.url}${separator}after=${seq}`, { withCredentials: true });
+    this.source = source;
+    const accept = ({ data }) => {
+      if (this.source !== source) return;
+      try {
+        this.store.applyBatch(JSON.parse(data));
+      } catch {
+        this.refresh();
+      }
+    };
+    source.onopen = () => {
+      if (this.source === source) this.status(true, '');
+    };
+    source.onmessage = accept;
+    source.addEventListener('batch', accept);
+    source.addEventListener('reset', () => {
+      if (this.source === source) this.refresh();
+    });
+    source.onerror = () => {
+      if (this.source === source) this.scheduleRetry();
+    };
+  }
+
+  status(connected, message) {
+    this.store.emit('status', { connected, message });
   }
 
   scheduleRetry() {
     if (!this.active || this.timer != null) return;
     this.closeSource();
-    this.store.emit('status', { connected: false, message: '连接中断，正在重连' });
+    this.status(false, '连接中断，正在重连');
     this.timer = this.setTimeoutFn(() => {
       this.timer = null;
-      this.recover();
+      this.refresh();
     }, this.retryDelay);
   }
 
@@ -114,13 +97,14 @@ export class LiveConnection {
   }
 
   closeSource() {
-    this.source?.close();
+    const source = this.source;
     this.source = null;
+    source?.close();
   }
 
   stop() {
     this.active = false;
-    this.generation += 1;
+    this.request?.abort();
     this.clearTimer();
     this.closeSource();
   }

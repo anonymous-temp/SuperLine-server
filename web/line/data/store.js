@@ -1,135 +1,162 @@
 /**
- * Authoritative client state for Line 星图.
- * A snapshot replaces state. A batch is applied once by seq; aggregate counts,
- * current distributions, levels and totals come only from the batch envelope,
- * never from its sampled events. Events update recent history and beacons.
- * Numeric medians are request-time values and therefore remain unchanged until
- * the next snapshot. Numeric mean/sd use n/sum/sumsq when supplied by the API.
+ * Authoritative browser state. loadSnapshot replaces the aggregate base;
+ * applyBatch merges exactly one consecutive seq. on('change', fn) receives
+ * {type, state, batch?}; on('status', fn) receives the SSE connection status.
+ * Raw counts and fieldCounts retain S2's exact wire moments and field coverage.
+ * Numeric medians are refreshed only by snapshots.
  */
 import { EventEmitter } from './events.js';
 
-const EMPTY_PORTRAIT = { updatedAt: '', totalPatients: 0, distributions: [], numericStats: [] };
 const EMPTY_TOTALS = { patients: 0, doctors: 0, events_today: 0, memory_added_today: 0, memory_forgotten_today: 0 };
 
-function clone(value) {
-  return value == null ? value : JSON.parse(JSON.stringify(value));
+function levelsOf(levels) {
+  return Array.from({ length: 6 }, (_, index) => levels?.[index] ?? 0);
 }
 
-function normaliseLevels(levels) {
-  return Array.from({ length: 6 }, (_, index) => Number(levels?.[index] || 0));
+function addOptions(counts, deltas) {
+  for (const [point, delta] of Object.entries(deltas || {})) {
+    const values = counts[point] ??= {};
+    for (const [option, amount] of Object.entries(delta)) values[option] = (values[option] ?? 0) + amount;
+  }
+}
+
+export function eventPatient(event) {
+  return event.actor?.type === 'patient' ? event.actor.id
+    : event.target?.type === 'patient' ? event.target.id : null;
+}
+
+function beaconKey({ patient, kind }) {
+  return `${patient}:${kind}`;
+}
+
+function isNews(event) {
+  return event.kind === 'frontier.publish' || event.kind === 'xiaoyin.news_push' || event.kind?.startsWith('trial.');
 }
 
 export class LineStore extends EventEmitter {
   constructor() {
     super();
-    this.state = {
-      seq: 0,
-      simTime: '',
-      rate: 1,
-      levels: normaliseLevels(),
-      totals: { ...EMPTY_TOTALS },
-      portrait: clone(EMPTY_PORTRAIT),
-      current: {},
-      flows: [],
-      recentEvents: [],
-      beacons: [],
-    };
+    this.loadSnapshot({});
   }
 
   loadSnapshot(snapshot) {
+    const portrait = structuredClone(snapshot.portrait || { distributions: [], numericStats: [] });
+    const counts = structuredClone(snapshot.counts || {});
+    const fieldCounts = { ...snapshot.field_counts };
+    this.choiceFields = new Map(portrait.distributions.map((field) => [field.field, field]));
+    this.numericFields = new Map(portrait.numericStats.map((field) => [field.field, field]));
+    this.numericSdFields = new Set(portrait.numericStats.filter((field) => field.sd != null).map((field) => field.field));
+    for (const field of portrait.distributions) {
+      counts[field.field] ??= Object.fromEntries(field.items.map(({ value, count }) => [value, count]));
+      fieldCounts[field.field] ??= field.fieldCount;
+    }
+    for (const field of portrait.numericStats) {
+      if (!counts[field.field] && field.sum != null && field.sumsq != null) {
+        counts[field.field] = { n: field.n ?? field.fieldCount, sum: field.sum, sumsq: field.sumsq };
+      }
+    }
+    const day = (snapshot.sim_time || '').slice(0, 10);
+    const recentEvents = [...(snapshot.recent_events || [])].sort((a, b) => b.id - a.id).slice(0, 100);
+    this.beaconMap = new Map((snapshot.beacons || []).map((item) => [beaconKey(item), item]));
     this.state = {
-      seq: Number(snapshot.seq || 0),
-      simTime: snapshot.sim_time || '',
-      rate: Number(snapshot.rate || 1),
-      levels: normaliseLevels(snapshot.levels),
-      totals: { ...EMPTY_TOTALS, ...clone(snapshot.totals || {}) },
-      portrait: clone(snapshot.portrait || EMPTY_PORTRAIT),
-      current: clone(snapshot.current || {}),
-      flows: [],
-      recentEvents: clone(snapshot.recent_events || []).slice(0, 100),
-      beacons: clone(snapshot.beacons || []),
+      seq: snapshot.seq ?? 0, simTime: snapshot.sim_time || '', rate: snapshot.rate ?? 1, day,
+      levels: levelsOf(snapshot.levels), totals: { ...EMPTY_TOTALS, ...snapshot.totals },
+      portrait, counts, fieldCounts, current: structuredClone(snapshot.current || {}), flows: [],
+      recentEvents, beacons: [],
+      dailyNews: this.state?.day === day ? this.state.dailyNews : [],
     };
+    this.updateBeacons();
+    this.updateNews(recentEvents);
     this.emit('change', { type: 'snapshot', state: this.state });
   }
 
   applyBatch(batch) {
-    const seq = Number(batch.seq);
-    if (!Number.isFinite(seq)) throw new TypeError('Batch seq must be numeric');
-    if (seq <= this.state.seq) return false;
+    const { seq } = batch;
+    const state = this.state;
+    if (!Number.isSafeInteger(seq)) throw new TypeError('Batch seq must be an integer');
+    if (seq <= state.seq) return false;
+    if (seq !== state.seq + 1) throw new RangeError('Batch sequence gap');
 
-    this.applyPortraitCounts(batch.counts || {});
-    this.applyCurrent(batch.current || {});
-    this.state.seq = seq;
-    this.state.simTime = batch.sim_time || this.state.simTime;
-    this.state.rate = Number(batch.rate || this.state.rate);
-    this.state.levels = normaliseLevels(batch.levels);
-    this.state.totals = { ...this.state.totals, ...clone(batch.totals || {}) };
-    this.state.flows = clone(batch.flows || []);
+    const exactDeltas = Object.fromEntries(Object.entries(batch.counts || {}).filter(([point]) =>
+      !this.numericFields.has(point) || state.counts[point]));
+    addOptions(state.counts, exactDeltas);
+    addOptions(state.current, batch.current);
+    for (const [point, amount] of Object.entries(batch.field_counts || {})) {
+      state.fieldCounts[point] = (state.fieldCounts[point] ?? 0) + amount;
+    }
+    for (const point of new Set([...Object.keys(exactDeltas), ...Object.keys(batch.field_counts || {})])) {
+      this.updatePortraitField(point);
+    }
+    state.seq = seq;
+    state.simTime = batch.sim_time || state.simTime;
+    state.rate = batch.rate ?? state.rate;
+    state.levels = levelsOf(batch.levels);
+    state.totals = { ...state.totals, ...batch.totals };
+    state.flows = batch.flows || [];
     this.applyEvents(batch.events || []);
-    this.emit('change', { type: 'batch', batch, state: this.state });
+    this.emit('change', { type: 'batch', batch, state });
     return true;
   }
 
-  applyPortraitCounts(counts) {
-    const portrait = this.state.portrait;
-    for (const [point, delta] of Object.entries(counts)) {
-      const choice = portrait.distributions.find((field) => field.field === point);
-      if (choice) {
-        for (const [option, amount] of Object.entries(delta)) {
-          let item = choice.items.find((candidate) => candidate.value === option);
-          if (!item) {
-            item = { value: option, count: 0 };
-            choice.items.push(item);
-          }
-          item.count += Number(amount);
-        }
-        continue;
-      }
-      const numeric = portrait.numericStats.find((field) => field.field === point);
-      if (!numeric) continue;
-      const previousN = Number(numeric.n ?? numeric.fieldCount ?? 0);
-      const previousMean = Number(numeric.mean || 0);
-      const previousSd = Number(numeric.sd || 0);
-      numeric.n = previousN + Number(delta.n || 0);
-      numeric.sum = Number(numeric.sum ?? previousMean * previousN) + Number(delta.sum || 0);
-      numeric.sumsq = Number(numeric.sumsq ?? previousN * (previousSd ** 2 + previousMean ** 2)) + Number(delta.sumsq || 0);
-      if (numeric.n > 0) {
-        numeric.mean = numeric.sum / numeric.n;
-        const variance = Math.max(0, numeric.sumsq / numeric.n - numeric.mean ** 2);
-        numeric.sd = Math.sqrt(variance);
-      } else {
-        numeric.mean = 0;
-        numeric.sd = null;
-      }
+  updatePortraitField(point) {
+    const { counts, fieldCounts } = this.state;
+    const choice = this.choiceFields.get(point);
+    if (choice) {
+      choice.fieldCount = fieldCounts[point];
+      choice.items = Object.entries(counts[point]).map(([value, count]) => ({ value, count }));
+    }
+    const numeric = this.numericFields.get(point);
+    if (numeric && counts[point]) {
+      const { n, sum, sumsq } = counts[point];
+      const variance = n > 1 ? Math.max(0, (sumsq - sum * sum / n) / (n - 1)) : 0;
+      const reportSd = this.numericSdFields.has(point) || variance > 0;
+      Object.assign(numeric, { n, sum, sumsq, fieldCount: n, mean: n ? sum / n : null,
+        sd: n > 1 && reportSd ? Math.sqrt(variance) : null });
     }
   }
 
-  applyCurrent(deltas) {
-    for (const [point, options] of Object.entries(deltas)) {
-      if (!this.state.current[point]) this.state.current[point] = {};
-      for (const [option, amount] of Object.entries(options)) {
-        const current = this.state.current[point];
-        current[option] = Number(current[option] || 0) + Number(amount);
-      }
-    }
+  replaceAttention(beacons, expected) {
+    if (this.state.beacons !== expected) return;
+    this.beaconMap = new Map(beacons.map((item) => [beaconKey(item), item]));
+    this.updateBeacons();
+    this.emit('change', { type: 'attention', state: this.state });
+  }
+
+  updateBeacons() {
+    this.state.beacons = [...this.beaconMap.values()].sort((a, b) =>
+      b.since.localeCompare(a.since) || b.patient.localeCompare(a.patient) || b.kind.localeCompare(a.kind));
+  }
+
+  updateNews(events) {
+    const state = this.state;
+    const day = state.simTime.slice(0, 10);
+    const today = events.filter((event) => isNews(event) && event.sim_time?.slice(0, 10) === day);
+    if (day === state.day && !today.length) return;
+    const latest = new Map((day === state.day ? state.dailyNews : []).map((event) => [event.id, event]));
+    for (const event of today) latest.set(event.id, event);
+    state.day = day;
+    state.dailyNews = [...latest.values()].sort((a, b) => b.id - a.id);
   }
 
   applyEvents(events) {
-    if (!events.length) return;
-    const byId = new Map(this.state.recentEvents.map((event) => [event.id, event]));
-    for (const event of events) {
-      byId.set(event.id, clone(event));
-      if (!event.beacon) continue;
-      const patient = event.actor?.type === 'patient' ? event.actor.id
-        : event.target?.type === 'patient' ? event.target.id : null;
-      if (!patient) continue;
-      this.state.beacons = this.state.beacons.filter((item) => !(item.patient === patient && item.kind === event.beacon.kind));
-      if (event.beacon.on) {
-        this.state.beacons.unshift({ patient, kind: event.beacon.kind, since: event.sim_time });
+    if (events.length) {
+      const byId = new Map(this.state.recentEvents.map((event) => [event.id, event]));
+      let changed = false;
+      for (const event of events) {
+        byId.set(event.id, event);
+        if (!event.beacon) continue;
+        const patient = eventPatient(event);
+        if (!patient) continue;
+        const item = { patient, kind: event.beacon.kind, since: event.sim_time };
+        const key = beaconKey(item);
+        if (event.beacon.on) this.beaconMap.set(key, item);
+        else this.beaconMap.delete(key);
+        changed = true;
       }
+      this.state.recentEvents = [...byId.values()].sort((a, b) => b.id - a.id).slice(0, 100);
+      if (changed) this.updateBeacons();
     }
-    this.state.recentEvents = [...byId.values()].sort((left, right) => right.id - left.id).slice(0, 100);
-    this.state.beacons = this.state.beacons.slice(0, 200);
+    this.updateNews(events);
   }
 
   levelTotal() {
@@ -137,7 +164,7 @@ export class LineStore extends EventEmitter {
   }
 
   levelPercentages() {
-    const total = this.levelTotal();
+    const total = this.state.totals.patients || this.levelTotal();
     return this.state.levels.map((value) => total ? value * 100 / total : 0);
   }
 }
