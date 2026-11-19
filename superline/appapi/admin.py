@@ -9,8 +9,9 @@ from html import escape
 from .. import clock, db, ids, ledger, population
 from ..config import CONFIG
 from ..hospital import page
+from ..integrations.matching import JobStore
 from ..ledger.seed import restore_zhou
-from ..tools import memory
+from ..tools import memory, trials
 from . import confirmations, problem, read_json
 from .audit import AuditRoute as Route
 from .auth import operator, operator_required, respond, with_operator_cookie
@@ -180,12 +181,14 @@ def _reset():
                           "uploads", "hospital_reports", "hospital_sessions", "write_results", "tool_calls",
                           "transitions", "ledger_events", "frontier_pushes", "frontier_push_meta"):
                 conn.execute(f"DELETE FROM {table} WHERE patient=?", (patient,))
+            removed_jobs = JobStore(conn).delete_patient(patient)
             restore_zhou(conn)
             memory.begin_reset(conn, patient)
         state.restore_patient(patient, changes)
     for doc in docs:
         if re.fullmatch(r"doc_[0-9a-f]{32}", doc):
             (CONFIG.home / "uploads" / doc).unlink(missing_ok=True)
+    return removed_jobs
 
 
 @operator_required
@@ -193,7 +196,9 @@ async def reset(request):
     async with request.form(max_fields=2, max_files=0) as form:
         if form.get("patient") != ids.ZHOU:
             return _console("请输入正确的就诊人编号。", status=400)
-        _reset()
+        removed_jobs = _reset()
+        if removed_jobs:
+            await trials.after_patient_reset(removed_jobs)
     memory.start_reset(ids.ZHOU)
     return _reset_result()
 

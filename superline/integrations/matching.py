@@ -169,11 +169,30 @@ class JobStore:
     def forget_project(self, name: str):
         self.conn.execute("DELETE FROM trial_project_cleanup WHERE name=?", (name,))
 
-    def for_patient(self, patient: str, trial_id: str | None = None) -> list[dict]:
-        q, a = "SELECT job_id FROM trial_runs WHERE patient=?", [patient]
+    def for_patient(self, patient: str, trial_id: str | None = None, *, latest_only=False) -> list[dict]:
+        source, args = "FROM trial_runs WHERE patient=?", [patient]
         if trial_id:
-            q += " AND trial_id=?"; a.append(trial_id)
-        return [self.get(r[0]) for r in self.conn.execute(q + " ORDER BY started_at DESC, rowid DESC", a)]
+            source += " AND trial_id=?"
+            args.append(trial_id)
+        order = "ORDER BY started_at DESC, rowid DESC"
+        if latest_only:
+            source = (f"FROM (SELECT job_id, started_at, rowid, "
+                      f"ROW_NUMBER() OVER (PARTITION BY trial_id {order}) AS rank {source}) WHERE rank=1")
+        return [self.get(row[0]) for row in self.conn.execute(f"SELECT job_id {source} {order}", args)]
+
+    def delete_patient(self, patient: str) -> set[str]:
+        """Remove patient-owned rows inside the reset transaction. Project cleanup owns its own rows."""
+        c = self.conn
+        job_ids = {row[0] for row in c.execute("SELECT job_id FROM trial_runs WHERE patient=?", (patient,))}
+        for row in c.execute("SELECT r.job_id, s.project_id FROM trial_runs r JOIN trial_run_state s USING(job_id) "
+                             "WHERE r.patient=? AND r.status='running' AND s.project_id IS NOT NULL "
+                             "AND NOT EXISTS (SELECT 1 FROM trial_project_cleanup p WHERE p.project_id=s.project_id)",
+                             (patient,)):
+            # Shared-project mode ordinarily keeps the runtime alive for the next job.
+            self.track_project(PROJECT_NAME, row["job_id"], row["project_id"], delete_project=False)
+        c.execute("DELETE FROM trial_run_state WHERE job_id IN (SELECT job_id FROM trial_runs WHERE patient=?)", (patient,))
+        c.execute("DELETE FROM trial_runs WHERE patient=?", (patient,))
+        return job_ids
 
     def duration_estimate(self) -> int:
         rows = self.conn.execute(
@@ -234,6 +253,7 @@ class MatchService:
         self.store = store or JobStore()
         self._trial = trial_lookup or self._default_trial
         self._task: asyncio.Task | None = None
+        self._execution: asyncio.Task | None = None
         self._idle = asyncio.Event()
         self._idle.set()
         self.current: str | None = None
@@ -275,6 +295,11 @@ class MatchService:
             self._ensure_worker()
         return n
 
+    async def after_patient_reset(self, job_ids: set[str]) -> None:
+        if self.current in job_ids and self._execution is not None:
+            self._execution.cancel()
+        await self.resume()
+
     async def wait_idle(self, timeout: float = 30) -> None:
         await asyncio.wait_for(self._idle.wait(), timeout)
 
@@ -311,10 +336,12 @@ class MatchService:
         self.store.update(jid, status="running", progress=progress)
         job["status"] = "running"
         ctx = JobContext(self.store, job, trial)
+        self._execution = asyncio.create_task(self.executor.execute(ctx))
         try:
-            result = await self.executor.execute(ctx)
+            result = await self._execution
         except asyncio.CancelledError:
-            raise                                   # shutdown: stays `running`, resume() continues
+            if asyncio.current_task().cancelling():
+                raise                               # shutdown: stays `running`, resume() continues
         except MatchFailed as e:
             self._fail(ctx, e.as_dict())
         except Unavailable as e:
@@ -327,6 +354,7 @@ class MatchService:
             self.store.update(jid, status="done", result=result, finished=True, phase="done")
             self._hooks(jid)
         finally:
+            self._execution = None
             self.current = None
 
     def _fail(self, ctx: JobContext, err: dict) -> None:
@@ -338,6 +366,8 @@ class MatchService:
 
     def _hooks(self, job_id: str) -> None:
         job = self.store.get(job_id)
+        if job is None:
+            return                                  # reset may have removed a just-finished job
         for fn in list(DONE_HOOKS):
             try:
                 r = fn(job)
@@ -735,12 +765,17 @@ class PlatformExecutor:
     def _find_project(rows: list[dict], name: str) -> dict | None:
         return next((p for p in rows if p["name"] == name and not p.get("archivedAt")), None)
 
-    async def _create_project(self, ctx: JobContext, name: str) -> dict:
+    async def _create_project(self, ctx: JobContext, name: str, *, isolated: bool) -> dict:
         for attempt in (1, 2):
             try:
+                if isolated:
+                    ctx.store.track_project(name, ctx.job_id)
                 response = await self.client.request("POST", "/api/projects", where="create_project",
                                                      json_body={"name": name}, project_scoped=False)
-                return response_object(response)
+                project = response_object(response)
+                if isolated:
+                    ctx.store.track_project(name, ctx.job_id, _response_id(project))
+                return project
             except MatchFailed as exc:
                 if not _is_project_limit(exc):
                     raise
@@ -763,9 +798,13 @@ class PlatformExecutor:
             name = f"superline-match-{ctx.job_id}" + (f"-{attempt}" if attempt > 1 else "")
         found = self._find_project(rows, name)
         if found is None:
-            if isolated:
-                ctx.store.track_project(name, ctx.job_id)
-            found = await self._create_project(ctx, name)
+            creating = asyncio.create_task(self._create_project(ctx, name, isolated=isolated))
+            try:
+                found = await asyncio.shield(creating)
+            except asyncio.CancelledError:
+                # Let an in-flight create settle before cleanup tries to find the project by name.
+                await asyncio.gather(creating, return_exceptions=True)
+                raise
         pid = _response_id(found)
         if isolated:
             ctx.store.track_project(name, ctx.job_id, pid)

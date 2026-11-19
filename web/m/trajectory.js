@@ -1,5 +1,5 @@
-import {day, element, getJSON, readLines, showStatus} from "./api.js";
-import {drawPeers, drawRecovery} from "./chart.js";
+import {day, element, getJSON, readLines, showStatus} from "./api.js?v=4";
+import {drawPeers, drawRecovery} from "./chart.js?v=4";
 
 const status = document.querySelector("#status");
 const forecastStatus = document.querySelector("#forecast-status");
@@ -12,9 +12,28 @@ const forecasts = {
 let history = [];
 const HORIZON_WEEKS = 40;
 const ended = new Set();
+let forecastFramePending = false;
+let forecastError = "";
 
 function redraw() {
   drawRecovery(chart, history, forecasts);
+}
+
+function queueForecastRedraw() {
+  if (forecastFramePending) return;
+  forecastFramePending = true;
+  requestAnimationFrame(() => {
+    forecastFramePending = false;
+    redraw();
+    if (forecastError) {
+      showStatus(forecastStatus, forecastError, true);
+    } else if (ended.size === 2) {
+      showStatus(forecastStatus, "两条估计路径已收拢成范围。范围越宽，表示越不确定。");
+    } else {
+      const received = Object.values(forecasts).reduce((total, item) => total + item.paths.length, 0);
+      showStatus(forecastStatus, `正在一圈圈画出恢复路径：已收到 ${received} 条（估计）…`);
+    }
+  });
 }
 
 function renderTasks(tasks) {
@@ -40,6 +59,15 @@ function renderPeers(peers) {
   const text = document.querySelector("#peers-text");
   text.textContent = peers?.text || "现在取不到同伴比较。";
   drawPeers(document.querySelector("#peers-chart"), peers?.position?.percentile);
+}
+
+async function loadPeers() {
+  try {
+    const data = await getJSON("/m/api/trajectory/peers");
+    renderPeers(data.peers);
+  } catch {
+    renderPeers(null);
+  }
 }
 
 export function goalSentence(goal, horizon) {
@@ -74,38 +102,36 @@ async function loadForecast(name) {
       if (line.error) throw new Error(line.error?.message || "现在取不到恢复推演。");
       if (line.type === "paths") {
         forecasts[name].paths.push(...line.paths);
-        redraw();
-        const received = Object.values(forecasts).reduce((total, item) => total + item.paths.length, 0);
-        showStatus(forecastStatus, `正在一圈圈画出恢复路径：已收到 ${received} 条（估计）…`);
+        queueForecastRedraw();
       } else if (line.type === "summary") {
         forecasts[name].summary = line;
-        redraw();
+        queueForecastRedraw();
         renderSummary(name);
       } else if (line.type === "end") {
         ended.add(name);
-        if (ended.size === 2) showStatus(forecastStatus, "两条估计路径已收拢成范围。范围越宽，表示越不确定。");
+        queueForecastRedraw();
       }
     });
   } catch (error) {
-    showStatus(forecastStatus, error.message || "现在取不到恢复推演。", true);
+    forecastError = error.message || "现在取不到恢复推演。";
+    queueForecastRedraw();
   }
 }
 
 async function load() {
   try {
-    const data = await getJSON("/m/api/trajectory");
+    const data = await getJSON("/m/api/trajectory?include_peers=0");
     history = data.history || [];
     redraw();
-    renderPeers(data.peers);
     renderTasks(data.tasks || []);
     const problems = Object.values(data.errors || {}).map(item => item.message);
     showStatus(status, problems.length ? problems.join(" ") : "历史记录来自您的账本。推演数字都是估计。", problems.length > 0);
   } catch (error) {
     showStatus(status, error.message || "现在取不到您的记录。", true);
     redraw();
-    renderPeers(null);
     renderTasks([]);
   }
+  loadPeers();
   loadForecast("current");
   loadForecast("training");
 }

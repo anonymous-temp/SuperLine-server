@@ -78,7 +78,7 @@ def _count_text(counts: dict) -> str:
     return f"{text}、{unknown} 条待确认" if unknown else text
 
 
-def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10) -> dict:
+def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10, *, for_page=False) -> dict:
     t = cat.get(j["trial_id"]) or {}
     out = {"job_id": j["job_id"], "trial_id": j["trial_id"], "title": t.get("title_zh", j["trial_id"]), "status": j["status"],
            "started_at": j["started_at"], "notice": NOTICE}
@@ -105,9 +105,18 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
         if counts["total"]:
             out["count_text"] = _count_text(counts)
         out["finished_at"] = res.get("finished_at")
-        out["open_questions"] = [_short(str(q), 40) for q in (res.get("open_questions") or [])][:6]
+        crit = res.get("criteria") or []
+        questions = [q.get("fact") if isinstance(q, dict) else q for q in res.get("open_questions") or []]
+        questions = [q.strip() for q in questions if isinstance(q, str) and q.strip()]
+        if for_page:
+            out["blocks"] = [{"label": CRIT_ZH[c["kind"]]["blocks"],
+                              "reason": _short((c.get("evidence") or "").partition("。")[0], 70) or _short(c["text"], 70)}
+                             for c in crit if c["effect"] == "blocks"]
+            questions.extend(c["needs"] for c in crit if c["effect"] == "unknown" and isinstance(c.get("needs"), str))
+            out["open_questions"] = list(dict.fromkeys(q.strip() for q in questions if q.strip()))
+        else:
+            out["open_questions"] = [_short(q, 40) for q in questions][:6]
         if with_criteria:
-            crit = res.get("criteria") or []
             crit = sorted(crit, key=lambda c: EFFECT_ORDER[c["effect"]])
             out["criteria"] = [{"text": _short(c["text"], 70), "kind": "入选" if c["kind"] == "inclusion" else "排除",
                                 "verdict": CRIT_ZH[c["kind"]][c["effect"]], "reason": _short(c.get("evidence", ""), 70),
@@ -204,7 +213,7 @@ async def trial_match_start(ctx, args: dict) -> dict:
     eta = f"大约 {minutes} 分钟"
     title = trial["title_zh"]
     if store is not None:
-        for j in store.for_patient(ctx.patient, trial_id):
+        for j in store.for_patient(ctx.patient, trial_id, latest_only=True):
             if j["status"] in ("queued", "running"):
                 return {"data": {**_run_summary(j), "already": True, "duration_min_est": minutes},
                         "say": f"《{title}》的核对已安排，开始后{eta}出结果，我会告诉您。{NOTICE}。",
@@ -232,7 +241,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
     trial_id = args.get("trial_id") or None
     ad = adapter()
     store = _store(ad)
-    jobs = store.for_patient(ctx.patient, trial_id) if store is not None else []
+    jobs = store.for_patient(ctx.patient, trial_id, latest_only=True) if store is not None else []
     if not jobs:
         return {"data": {"runs": [], "notice": NOTICE},
                 "say": "还没有做过逐条核对。您可以先看看初筛结果。", "as_of": clock.iso()}
@@ -253,6 +262,12 @@ async def trial_match_result(ctx, args: dict) -> dict:
 def _store(ad):
     svc = getattr(ad, "service", None)
     return getattr(svc, "store", None)
+
+
+async def after_patient_reset(job_ids: set[str]) -> None:
+    service = getattr(adapter(), "service", None)
+    if service is not None:
+        await service.after_patient_reset(job_ids)
 
 
 # ---------------------------------------------------------------- completion: inbox, card, event
@@ -305,14 +320,8 @@ def _post(patient: str, speak: str, hint: str, card: str | None) -> None:
 # ---------------------------------------------------------------- views
 
 def _latest_runs(patient: str) -> dict[str, dict]:
-    ad = adapter()
-    store = _store(ad)
-    out: dict[str, dict] = {}
-    if store is None:
-        return out
-    for j in store.for_patient(patient):
-        out.setdefault(j["trial_id"], j)           # newest first
-    return out
+    store = _store(adapter())
+    return {j["trial_id"]: j for j in store.for_patient(patient, latest_only=True)} if store is not None else {}
 
 
 def trials_view(patient: str = ids.ZHOU, limit: int = 6) -> dict:
@@ -327,7 +336,7 @@ def trials_view(patient: str = ids.ZHOU, limit: int = 6) -> dict:
         if extra >= limit and not has_run:          # the cap applies to suggestions; trials he asked about always show
             continue
         items.append({**_fit_item(r), "fit_status": r["status"], "next_step": _next_step(r["status"]),
-                      "match": _run_summary(runs[r["trial_id"]], max_criteria=None) if has_run else None})
+                      "match": _run_summary(runs[r["trial_id"]], max_criteria=None, for_page=True) if has_run else None})
         extra += 0 if has_run else 1
     return {"patient": patient, "trials": items, "counts": res["counts"], "notice": f"{NOTICE}。",
             "as_of": clock.iso()}

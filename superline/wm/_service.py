@@ -171,7 +171,7 @@ def _peer_scores(target, profiles):
     return 1 - (total + correction) / len(MATCH_ON)
 
 
-def peers(req):
+def peers(req, *, refresh_after=PEERS_TTL):
     now = clock.now()
     patient = patient_id(req)
     k = integer(req.get("k", 200), 1, 400_000, "同伴数量必须是 1 到 400000 之间的整数。")
@@ -182,7 +182,7 @@ def peers(req):
         key = (patient, now.date(), k, last_fact, pop.external_revision)
         stamp = monotonic()
         cached = cache.get(key)
-        if cached is None or stamp - cached[0] >= PEERS_TTL:
+        if cached is None or stamp - cached[0] >= refresh_after:
             cached = cache[key] = stamp, _compute_peers(pop, patient, k, now)
         cache.move_to_end(key)
         if len(cache) > PEERS_CACHE_LIMIT:

@@ -239,8 +239,19 @@ def patient_attributes(patient: str, today: date | None = None) -> dict:
 
 # ---------------------------------------------------------------- one trial, one patient
 
-def _fmt(v) -> str:
-    return "是" if v is True else "否" if v is False else str(v)
+def _format_actual(attr: str, value) -> str:
+    if isinstance(value, (list, tuple)):
+        return "、".join(_format_actual(attr, item) for item in value if item is not None) or "未记录"
+    if isinstance(value, bool):
+        return "有" if value else "没有"
+    if attr in ("months_since_surgery", "adt_months"):
+        return f"约 {value:.1f} 个月"
+    if attr == "psa_latest":
+        return f"最近 PSA {value:g} ng/mL"
+    units = {"age": "岁", "ecog": "分", "pads_per_day": "片/天", "leak_g": "g", "testosterone": "nmol/L"}
+    if attr in units:
+        return f"{value:g} {units[attr]}"
+    return str(value)
 
 
 def _eval_op(op: str, actual, value) -> bool:
@@ -262,18 +273,12 @@ def evaluate_check(c: dict, attrs: dict) -> dict:
     attr, actual = c["attr"], attrs.get(c["attr"])
     # A surgery-relative window or limit means "applies if he had surgery": no surgery decides it directly.
     if attr == "months_since_surgery" and actual is None and attrs.get("prior_prostatectomy") is False:
-        res, evidence = "not_met", "他没有做过前列腺手术"
+        res, evidence = "not_met", "您没有做过前列腺手术"
     elif actual is None:
         res, evidence = "unknown", ""
     else:
         res = "met" if _eval_op(c["op"], actual, c["value"]) else "not_met"
-        evidence = f"他的情况：{_fmt(actual)}"
-        if attr in ("months_since_surgery", "adt_months"):
-            evidence = f"他的情况：约 {actual:.1f} 个月"
-        elif attr == "psa_latest":
-            evidence = f"他的情况：最近 PSA {actual:g} ng/mL"
-        elif attr == "age":
-            evidence = f"他的情况：{int(actual)} 岁"
+        evidence = f"您的情况：{_format_actual(attr, actual)}"
     if res == "unknown":
         effect = "unknown"
     elif c["kind"] == "inclusion":

@@ -4,8 +4,11 @@ from __future__ import annotations
 import json
 import logging
 
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from .. import auth, clock, ledger, wm
 from ..appapi.auth import PRIVATE
@@ -15,6 +18,8 @@ from ..tools import memory, trials
 
 log = logging.getLogger("superline.pages")
 ASSETS = ROOT / "web" / "m"
+# Keep the version in the page links and ES module imports in sync.
+ASSET_VERSION = "4"
 CATEGORIES = {"about", "habit", "doing"}
 SERVICE_LABELS = {"inject": "打针", "clinic": "复诊", "lab": "抽血"}
 
@@ -32,9 +37,9 @@ def patient_or_error(request, *, page=False):
         return None, HTMLResponse(
             "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
             "<title>链接已失效</title><body style='font:20px/1.7 sans-serif;padding:32px'>链接已失效，请从 Super-Line 重新打开。</body></html>",
-            status_code=401,
+            status_code=401, headers=PRIVATE,
         )
-    return None, JSONResponse({"ok": False, "error": error, **times()}, status_code=401)
+    return None, JSONResponse({"ok": False, "error": error, **times()}, status_code=401, headers=PRIVATE)
 
 
 def finish(request, response):
@@ -47,7 +52,7 @@ def finish(request, response):
 
 
 def data_response(request, data, status_code=200):
-    return finish(request, JSONResponse({**data, **times()}, status_code=status_code))
+    return finish(request, JSONResponse({**data, **times()}, status_code=status_code, headers=PRIVATE))
 
 
 def error_response(request, code, message, status_code=400, retry=False):
@@ -59,9 +64,19 @@ def page(name):
         patient, error = patient_or_error(request, page=True)
         if error:
             return error
-        return finish(request, FileResponse(ASSETS / f"{name}.html", media_type="text/html", headers={"Cache-Control": "no-store"}))
+        return finish(request, FileResponse(ASSETS / f"{name}.html", media_type="text/html", headers=PRIVATE))
 
     return serve
+
+
+class PatientAssets(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path.endswith((".css", ".js")) and response.status_code in (200, 304):
+            versioned = Request(scope).query_params.get("v") == ASSET_VERSION
+            response.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if versioned
+                                                 else "public, max-age=0, must-revalidate")
+        return response
 
 
 def unavailable(message="现在取不到，请稍后再试。"):
@@ -85,18 +100,33 @@ async def trajectory_data(request):
     except Exception:
         log.exception("patient trajectory tasks unavailable")
         tasks, problems["tasks"] = [], unavailable("现在取不到要办的事项。")
+    data = {"patient": patient, "history": history, "tasks": tasks, "errors": problems}
+    if request.query_params.get("include_peers") != "0":
+        data["peers"] = await peer_comparison(patient, problems)
+    return data_response(request, {**data, "ok": not problems})
+
+
+async def peer_comparison(patient, problems):
     try:
-        peers = wm.peers({"patient": patient})
+        peers = await run_in_threadpool(wm.peers, {"patient": patient})
         position = peers.get("position") or {}
         percentile = position.get("percentile")
         text = ("估计：和情况相近的人比，您每天的垫片数低于约 "
                 f"{percentile:g}% 的同伴。") if isinstance(percentile, (int, float)) else "现在取不到您在同伴里的位置。"
-        peers = {**peers, "estimate": True, "text": text}
+        return {**peers, "estimate": True, "text": text}
     except Exception:
         log.exception("patient peers unavailable")
-        peers, problems["peers"] = None, unavailable("现在取不到同伴比较。")
-    return data_response(request, {"ok": not problems, "patient": patient, "history": history,
-                                   "peers": peers, "tasks": tasks, "errors": problems})
+        problems["peers"] = unavailable("现在取不到同伴比较。")
+        return None
+
+
+async def trajectory_peers(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    problems = {}
+    peers = await peer_comparison(patient, problems)
+    return data_response(request, {"ok": not problems, "patient": patient, "peers": peers, "errors": problems})
 
 
 def task_list(timeline):
@@ -179,16 +209,14 @@ async def forecast_data(request):
             yield json.dumps({"type": "end", "error": unavailable("现在取不到恢复推演。"), **times()},
                              ensure_ascii=False, separators=(",", ":")) + "\n"
 
-    return finish(request, StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"}))
+    return finish(request, StreamingResponse(lines(), media_type="application/x-ndjson", headers=PRIVATE))
 
 
 async def memory_data(request):
     patient, error = patient_or_error(request)
     if error:
         return error
-    response = data_response(request, {"ok": True, "patient": patient, **memory.patient_snapshot(patient, poll=request.query_params.get("poll"))})
-    response.headers.update(PRIVATE)
-    return response
+    return data_response(request, {"ok": True, "patient": patient, **memory.patient_snapshot(patient, poll=request.query_params.get("poll"))})
 
 
 async def body_json(request):
@@ -335,10 +363,12 @@ async def foryou_feedback(request):
 
 def routes():
     return [
+        Mount("/static/m", app=PatientAssets(directory=ASSETS)),
         Route("/m/trajectory", page("trajectory"), name="patient_trajectory"),
         Route("/m/memory", page("memory"), name="patient_memory"),
         Route("/m/foryou", page("foryou"), name="patient_foryou"),
         Route("/m/api/trajectory", trajectory_data, name="patient_trajectory_data"),
+        Route("/m/api/trajectory/peers", trajectory_peers, name="patient_trajectory_peers"),
         Route("/m/api/forecast", forecast_data, name="patient_forecast_data"),
         Route("/m/api/ledger", ledger_data, name="patient_ledger_data"),
         Route("/m/api/memory", memory_data, name="patient_memory_data"),

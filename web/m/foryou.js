@@ -1,4 +1,4 @@
-import {day, element, getJSON, postJSON, showStatus} from "./api.js";
+import {day, element, getJSON, postJSON, showStatus} from "./api.js?v=4";
 
 const status = document.querySelector("#status");
 
@@ -61,7 +61,11 @@ function trialCard(item, notice) {
     card.append(element("p", match.label, "fit-line"));
     if (match.count_text) card.append(element("p", match.count_text));
     if (match.error?.message) card.append(element("p", match.error.message));
-    if (match.open_questions?.length) list(card, match.open_questions);
+    if (match.blocks?.length) list(card, match.blocks.map(block => `${block.label}：${block.reason}`));
+    if (match.open_questions?.length) {
+      card.append(element("h4", "还需要补的资料"));
+      list(card, match.open_questions);
+    }
     if (match.criteria?.length) {
       const details = element("details");
       details.append(element("summary", "查看逐条核对结果"));

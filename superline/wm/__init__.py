@@ -1,22 +1,62 @@
 """Public world-model API (docs/contracts/05-forecast.md)."""
 
+import asyncio
 import json
+import logging
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
-from superline import clock
+from superline import bus, clock, ids
 from superline.appapi.auth import operator_required
 
 from ._inputs import RequestError
 from ._model import delay_seconds, metadata, prepare, stream, weekly_transition, weekly_transition_vec
-from ._service import attribution, baseline, impact, peers, predict, predict_stream, state
+from ._service import PEERS_TTL, attribution, baseline, impact, peers, predict, predict_stream, state
 
 __all__ = [
     "state", "predict", "predict_stream", "baseline", "peers", "impact", "attribution",
     "weekly_transition", "weekly_transition_vec", "routes",
 ]
+
+log = logging.getLogger(__name__)
+
+
+async def warm_zhou_peers():
+    loop = asyncio.get_running_loop()
+    changed = asyncio.Event()
+    interval = PEERS_TTL / 2
+
+    def on_event(event):
+        if (event.get("source") == "app" and event["kind"].startswith("patient.")
+                and event.get("actor", {}).get("id") == ids.ZHOU and event.get("data", {}).get("observed_at")):
+            loop.call_soon_threadsafe(changed.set)
+
+    unsubscribe = bus.subscribe(on_event)
+    try:
+        while True:
+            changed.clear()
+            work = asyncio.create_task(asyncio.to_thread(peers, {"patient": ids.ZHOU}, refresh_after=interval))
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError:
+                await asyncio.gather(work, return_exceptions=True)
+                raise
+            except Exception:
+                log.exception("could not warm Zhou peers")
+            try:
+                await asyncio.wait_for(changed.wait(), interval)
+            except TimeoutError:
+                pass  # Refresh before the normal request cache expires.
+    finally:
+        unsubscribe()
+
+
+def init():
+    from ..app import register_startup
+
+    register_startup(warm_zhou_peers)
 
 
 def error_response(message: str, status: int):
