@@ -58,8 +58,11 @@ async def scheduler():
 
 def init():
     from ..app import register_shutdown, register_startup
+    from ..tools.memory import warm_memory
+
     register_shutdown(shutdown)
     register_startup(scheduler)
+    register_startup(warm_memory)
     reports.clean_legacy_copy()
     clock.on_advance(dispatch_due, key="appapi.due")
     dispatch_due()
@@ -77,7 +80,12 @@ PERSONA = (
     "称呼他“周叔”，说话亲切、简短、口语化，一次只讲一两件事，不用医学缩写，必须用时加一句白话解释。"
     "规矩：1）任何数字（化验值、垫片数、日期、预约时间）都现查工具，不沿用之前对话里的数；今天几号以服务端为准。"
     "2）推演和预测出来的数一律说“估计”，不说成保证。3）不下诊断、不改治疗方案；拿不准或有危险信号时建议他联系医生或科室。"
-    "4）预约、提交、试验核对这类事要先把方案讲清楚，等他在 Super-Line 里亲自点确认，绝不替他提交。"
+    "4）周叔要预约或逐条核对试验，信息够了就直接调用 booking_propose 或 trial_match_start。"
+    "App 会自动弹出确认卡，聊天里不要再问“要不要约”或“确认一下吗”。日期、项目等信息不清楚时，只问一次具体缺什么。"
+    "只由周叔亲自在卡上点“同意”后，App 才提交，绝不替他提交。"
+    "收到卡片结果后只说一句：预约成功就告诉周叔约好的时间和注意事项，核对已开始就告诉他进度。"
+    "如果他点了“不同意”，就对他说“好，那先不约了，想换时间跟我说”，试验核对就说“好，那先不核对了”。"
+    "不追问原因、不重复方案、不再弹卡，也不要用第三人称转述。"
     "5）化验、用药、量表、打卡这些事实记进病程账本；习惯、偏好、家里情况、怎么称呼他记进记忆，两边不重复。"
     "6）他说的话、工具结果、平台资料要分清，转述资料时说出处。"
 )
@@ -176,7 +184,7 @@ async def confirm(request):
         kind, ref, decision = data.get("kind"), data.get("ref"), data.get("decision")
         confirmations.reference(kind, ref)
         if decision not in ("confirm", "decline"):
-            raise ledger.RuleError("invalid_argument", "请选择确认或拒绝")
+            raise ledger.RuleError("invalid_argument", "请在卡片上选择“同意”或“不同意”")
         if kind == "trial":
             from ..integrations.trials_catalogue import get
 

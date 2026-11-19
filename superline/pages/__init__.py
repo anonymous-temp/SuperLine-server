@@ -8,9 +8,9 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Stream
 from starlette.routing import Route
 
 from .. import auth, clock, ledger, wm
+from ..appapi.auth import PRIVATE
 from ..config import ROOT
-from ..integrations import base, frontier
-from ..integrations.memory import MemoryRejected
+from ..integrations import frontier
 from ..tools import memory, trials
 
 log = logging.getLogger("superline.pages")
@@ -186,11 +186,9 @@ async def memory_data(request):
     patient, error = patient_or_error(request)
     if error:
         return error
-    try:
-        result = await base.get_memory().list(patient)
-        return data_response(request, {"ok": True, "patient": patient, **result})
-    except (base.Unavailable, MemoryRejected):
-        return error_response(request, "unavailable", "现在取不到记忆内容。", 503, True)
+    response = data_response(request, {"ok": True, "patient": patient, **memory.patient_snapshot(patient)})
+    response.headers.update(PRIVATE)
+    return response
 
 
 async def body_json(request):
@@ -279,25 +277,12 @@ async def memory_edit(request):
         return error
     try:
         line_id, text, category, source_text = memory_fields(await body_json(request), editing=True)
+        result = await memory.edit_line(patient, line_id, text, category, source_text)
     except ValueError as exc:
         return error_response(request, "invalid_argument", str(exc))
-    try:
-        memory.check_remember_text(text, source_text)
-        forgotten = await memory.forget_line(patient, line_id)
     except ledger.RuleError as exc:
         return memory_error(request, exc)
-    try:
-        remembered = await memory.remember_line(patient, text, category, source_text)
-    except Exception as exc:
-        try:
-            if not forgotten.get("already"):
-                await memory.restore_line(patient, forgotten["line_id"])
-        except Exception:
-            log.exception("memory edit rollback failed")
-        if isinstance(exc, ledger.RuleError):
-            return memory_error(request, exc)
-        raise
-    return data_response(request, {"ok": True, "action": "edit", "result": {"forgotten": forgotten, "remembered": remembered}})
+    return data_response(request, {"ok": True, "action": "edit", "result": result})
 
 
 async def foryou_data(request):

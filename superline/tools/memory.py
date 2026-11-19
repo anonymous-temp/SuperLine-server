@@ -2,32 +2,38 @@
 
 Also the in-process functions other packages call:
   `await submit_turn_for(patient, turn)`   POST /app/v1/turns (S1)
-  `await memory_view(patient)`             我的记忆 page and operator memory API (S4)
+  `patient_snapshot(patient)`              我的记忆 page (S4)
+  `await memory_view(patient)`             operator memory API
   `await orbit_view(patient)`              star-map orbit view (V2)
 """
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections import OrderedDict
-from time import monotonic
+from contextlib import asynccontextmanager
+from time import monotonic, time
+from weakref import WeakValueDictionary
 
-from .. import bus, clock
+from .. import bus, clock, db, ids
 from ..integrations import base
 from ..integrations.base import Unavailable
-from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, looks_like_ledger_fact,
-                                   patient_messages)
+from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, clear_sources,
+                                   infer_category, looks_like_ledger_fact, patient_messages, remember_message_id)
 
+from . import memory_mirror as mirror
 from .registry import ToolContext, ToolError
 
 UNAVAILABLE_MSG = "现在取不到他的记忆，请稍后再试。"
 XIAOYIN = {"type": "xiaoyin", "id": "xiaoyin"}
-import logging
-
 log = logging.getLogger("superline.tools.memory")
 PLATFORM_TIMEOUT = 4.0
 WRITE_TIMEOUT = 20.0          # writes may take longer on the platform; they are idempotent by request id
 SAVE_RETRY_EVERY = 15.0
 SAVE_RETRY_ATTEMPTS = 8
+MIRROR_TIMEOUT = 8.0
+MIRROR_TTL = 15.0
+RESET_TIMEOUT = 35.0
 
 
 class PlatformTimeout(Unavailable):
@@ -59,39 +65,178 @@ async def _platform(operation, timeout: float | None = None):
         raise PlatformTimeout("memory request timed out") from None
 
 
-_saving: dict[str, asyncio.Task] = {}
+_saving: dict[tuple[str, str, int], asyncio.Task] = {}
+_pulling: dict[str, asyncio.Task] = {}
+_deleting: dict[str, asyncio.Task] = {}
+_write_locks = WeakValueDictionary()
 
 
-def _write_timeout() -> float:
-    return WRITE_TIMEOUT
+def _read_epoch(patient):
+    row = mirror.state(patient)
+    if mirror.blocked(row):
+        raise Unavailable("memory reset in progress or failed")
+    return row["reset_epoch"]
 
 
-def _finish_save_later(patient: str, text: str, category: str | None, source_text: str | None, request_id: str) -> None:
-    """A remember call timed out. The platform's /remember is idempotent per request id, so re-send the same call
-    in the background until it returns a receipt, then publish the memory event (the star appears late, not never)."""
-    key = f"{patient}:{request_id}"
-    if key in _saving and not _saving[key].done():
+def _write_lock(patient):
+    return _write_locks.setdefault(patient, asyncio.Lock())
+
+
+@asynccontextmanager
+async def _mutation(patient):
+    epoch = _read_epoch(patient)
+    async with _write_lock(patient):
+        if _read_epoch(patient) != epoch:
+            raise Unavailable("memory reset since write was requested")
+        yield epoch
+
+
+def _task(tasks, key, run):
+    previous = tasks.get(key)
+    if previous and not previous.done():
+        return previous
+    task = tasks[key] = asyncio.create_task(run())
+
+    def completed(done):
+        if tasks.get(key) is done:
+            tasks.pop(key)
+        if not done.cancelled() and (error := done.exception()) is not None:
+            log.error("memory background task failed", exc_info=error)
+
+    task.add_done_callback(completed)
+    return task
+
+
+def _record_remember(patient, result, text, source_text, said_at, *, old_id=None):
+    line = result.get("_line") or {
+        "line_id": result["line_id"], "category": result["category"], "text": result.get("text") or text,
+        "created_at": said_at, "source": {"date": said_at[:10], "text": (source_text or text).strip()},
+        "message_id": result.get("message_id"), "pending": result["line_id"].startswith("mem:pending-"),
+    }
+    mirror.change(patient, line=line, old_id=old_id)
+    _invalidate(patient)
+    if not result.get("saving"):
+        _publish("xiaoyin.memory_add", patient,
+                 {"line_id": result["line_id"], "category": result["category"], "text_preview": _preview(text)},
+                 f"小茵记住了{_who(patient)}的一件事")
+
+
+def _finish_save_later(patient, text, category, source_text, request_id, said_at, provisional, epoch):
+    """Retry with the same source key and timestamp used by the original write."""
+    key = (patient, request_id, epoch)
+    if key in _saving:
         return
 
     async def run():
         for _ in range(SAVE_RETRY_ATTEMPTS):
             await asyncio.sleep(SAVE_RETRY_EVERY)
             try:
-                r = await _platform(_adapter().remember(patient, text, category, source_text, request_id=request_id),
-                                    _write_timeout())
-            except (Unavailable, MemoryRejected):
+                async with _mutation(patient) as current:
+                    if current != epoch:
+                        return
+                    r = await _platform(_adapter().remember(patient, text, category, source_text,
+                                                            request_id=request_id, said_at=said_at), WRITE_TIMEOUT)
+                    if not mirror.blocked(mirror.state(patient)):
+                        _record_remember(patient, r, text, source_text, said_at, old_id=provisional)
+                    return
+            except Unavailable:
+                row = mirror.state(patient)
+                if mirror.blocked(row) or row["reset_epoch"] != epoch:
+                    return
                 continue
-            _invalidate(patient)
-            _publish("xiaoyin.memory_add", patient,
-                     {"line_id": r["line_id"], "category": r["category"], "text_preview": _preview(text)},
-                     f"小茵记住了{_who(patient)}的一件事")
-            return
+            except MemoryRejected:
+                break
+        if mirror.state(patient)["reset_epoch"] == epoch:
+            mirror.change(patient, old_id=provisional)
         log.warning("memory save still unconfirmed after retries")
 
-    try:
-        _saving[key] = asyncio.get_running_loop().create_task(run())
-    except RuntimeError:
-        pass
+    _task(_saving, key, run)
+
+
+def refresh_memory(patient, *, force=False):
+    row = mirror.state(patient)
+    if mirror.blocked(row):
+        return False
+    pending = _pulling.get(patient)
+    if pending and not pending.done():
+        return True
+    checked_at = row["checked_at"]
+    if not force and checked_at is not None and 0 <= time() - checked_at < MIRROR_TTL:
+        return False
+
+    async def pull():
+        try:
+            result = await _platform(_adapter().list(patient), MIRROR_TIMEOUT)
+        except (Unavailable, MemoryRejected) as exc:
+            log.info("memory mirror pull failed for %s: %s", patient, exc)
+            result = None
+        except Exception:
+            log.exception("memory mirror could not read the platform list")
+            result = None
+        mirror.finish_pull(patient, row["revision"], result)
+
+    _task(_pulling, patient, pull)
+    return True
+
+
+def patient_snapshot(patient):
+    syncing = refresh_memory(patient)
+    row = mirror.state(patient)
+    snapshot = row["snapshot"]
+    data = {"groups": {category: snapshot.get("groups", {}).get(category, []) for category in CATEGORIES},
+            "forgotten": snapshot.get("forgotten", []), "syncing": syncing, "synced_at": row["synced_at"]}
+    if row["sync_error"] or mirror.blocked(row):
+        data["error"] = {"code": "unavailable", "message": "云端暂时没连上，先显示本机记录", "retry": True}
+    return data
+
+
+def begin_reset(conn, patient):
+    mirror.begin_reset(conn, patient)
+    clear_sources(conn, patient)
+
+
+def reset_status(patient):
+    row = mirror.state(patient)
+    return row["reset_status"], row["reset_error"]
+
+
+def start_reset(patient):
+    if reset_status(patient)[0] != "pending":
+        return
+    _invalidate(patient)
+
+    async def delete():
+        # Wait for any write that was already sent, so it cannot recreate the subject after deletion.
+        async with _write_lock(patient):
+            with db.tx() as conn:
+                clear_sources(conn, patient)
+            error = None
+            try:
+                await _platform(_adapter().delete_subject(patient), RESET_TIMEOUT)
+            except PlatformTimeout:
+                error = "平台请求超时"
+            except (Unavailable, MemoryRejected) as exc:
+                error = str(exc) or "平台记忆服务暂时不可用"
+            except Exception:
+                log.exception("memory subject reset failed")
+                error = "服务端暂时无法完成清除"
+            mirror.finish_reset(patient, error)
+
+    _task(_deleting, patient, delete)
+
+
+def retry_reset(patient):
+    if reset_status(patient)[0] == "failed":
+        with db.tx() as conn:
+            begin_reset(conn, patient)
+    start_reset(patient)
+
+
+async def warm_memory():
+    if reset_status(ids.ZHOU)[0] == "pending":
+        start_reset(ids.ZHOU)
+    else:
+        refresh_memory(ids.ZHOU, force=True)
 
 
 def _unavailable() -> ToolError:
@@ -152,10 +297,10 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
                 "say": LEDGER_REFUSAL, "as_of": clock.iso()}
     if r.get("saving"):
         return {"data": {"status": "saving", "category": r["category"], "pending": True},
-                "say": "正在记，记忆服务有点慢，一会儿会出现在“我的记忆”里；不用再说一遍。", "as_of": clock.iso()}
+                "say": "正在记，已经放在“我的记忆”里，等云端写好会更新。", "as_of": clock.iso()}
     return {"data": {"status": "remembered", "line_id": r["line_id"], "category": r["category"],
                      "pending": bool(r.get("pending", True))},
-            "say": "已经记下，过一会儿会出现在“我的记忆”里。", "as_of": clock.iso()}
+            "say": "已经记下，可以在“我的记忆”里看到。", "as_of": clock.iso()}
 
 
 async def mem_recall(ctx: ToolContext, args: dict) -> dict:
@@ -164,7 +309,10 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
         raise ToolError("invalid_argument", "要找什么，请给出 query。")
     limit = int(args.get("limit") or 8)
     try:
+        epoch = _read_epoch(ctx.patient)
         items = await _platform(_adapter().recall(ctx.patient, query, max(1, min(limit, 20))))
+        if _read_epoch(ctx.patient) != epoch:
+            raise Unavailable("memory reset during recall")
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as e:
@@ -188,7 +336,10 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
 
 async def mem_list(ctx: ToolContext, args: dict) -> dict:
     try:
+        epoch = _read_epoch(ctx.patient)
         data = await _platform(_adapter().list(ctx.patient))
+        if _read_epoch(ctx.patient) != epoch:
+            raise Unavailable("memory reset during list")
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as e:
@@ -245,6 +396,7 @@ def _finish_refresh(patient, task):
 
 async def open_context(patient):
     """Return the patient's opening context and its simulated fetch time."""
+    epoch = _read_epoch(patient)
     adapter = _adapter()
     hit = _contexts.get(patient)
     if hit and hit[0] is adapter:
@@ -264,11 +416,14 @@ async def open_context(patient):
         task.add_done_callback(lambda done: _finish_refresh(patient, done))
     if hit and age < CONTEXT_MAX_AGE_S:
         return hit[2], hit[3]
-    return await asyncio.shield(task)
+    result = await asyncio.shield(task)
+    if _read_epoch(patient) != epoch:
+        raise Unavailable("memory reset during context refresh")
+    return result
 
 
 async def close_context_cache():
-    tasks = list(_context_tasks)
+    tasks = [*_context_tasks, *_pulling.values(), *_saving.values(), *_deleting.values()]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
@@ -276,10 +431,13 @@ async def close_context_cache():
 
 
 async def _list_cached(patient: str) -> dict:
+    epoch = _read_epoch(patient)
     hit = _CACHE.get(patient)
     if hit and monotonic() - hit[0] < CACHE_TTL_S:
         return hit[1]
     data = await _platform(_adapter().list(patient))
+    if _read_epoch(patient) != epoch:
+        raise Unavailable("memory reset during list")
     _CACHE[patient] = (monotonic(), data)
     return data
 
@@ -292,7 +450,10 @@ async def submit_turn_for(patient: str, turn: list[dict]) -> dict:
     if not messages:
         return {"accepted": False, "reason": "no_patient_words", "kept": 0, "dropped": max(dropped, 0)}
     try:
-        r = await _platform(_adapter().submit_turn(patient, messages))
+        async with _mutation(patient):
+            r = await _platform(_adapter().submit_turn(patient, messages))
+            _read_epoch(patient)
+            mirror.change(patient)
     except MemoryRejected as exc:
         raise _rejected(exc) from None
     _CACHE.pop(patient, None)
@@ -339,49 +500,116 @@ async def remember_line(patient: str, text: str, category: str | None, source_te
                         *, request_id: str | None = None) -> dict:
     check_remember_text(text, source_text)
     try:
-        r = await _platform(_adapter().remember(patient, text, category, source_text, request_id=request_id),
-                            _write_timeout())
-    except PlatformTimeout:
-        _invalidate(patient)
-        if request_id:
-            _finish_save_later(patient, text, category, source_text, request_id)
-            return {"line_id": f"mem:pending-{request_id}", "category": category or "about", "pending": True,
-                    "saving": True}
+        async with _mutation(patient) as epoch:
+            return await _remember_line(patient, text, category, source_text, request_id, epoch)
+    except Unavailable:
         raise _unavailable() from None
+
+
+async def _remember_line(patient, text, category, source_text, request_id, epoch):
+    said_at = clock.iso()
+    try:
+        result = await _platform(_adapter().remember(patient, text, category, source_text,
+                                                     request_id=request_id, said_at=said_at), WRITE_TIMEOUT)
+    except PlatformTimeout:
+        if not request_id or mirror.blocked(mirror.state(patient)):
+            raise _unavailable() from None
+        provisional = f"mem:pending-{request_id}"
+        result = {"line_id": provisional, "category": category or infer_category(source_text or text),
+                  "message_id": remember_message_id(request_id), "pending": True, "saving": True}
+        _finish_save_later(patient, text, category, source_text, request_id, said_at, provisional, epoch)
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:
         raise _rejected(exc) from None
-    finally:
-        _invalidate(patient)
-    _publish("xiaoyin.memory_add", patient,
-             {"line_id": r["line_id"], "category": r["category"], "text_preview": _preview(text)},
-             f"小茵记住了{_who(patient)}的一件事")
-    return r
+    if mirror.blocked(mirror.state(patient)):
+        raise _unavailable()
+    _record_remember(patient, result, text, source_text, said_at)
+    return {key: value for key, value in result.items() if key != "_line"}
 
 
 async def forget_line(patient: str, line_id: str | None, text: str | None = None) -> dict:
     """Forget a line and publish its event."""
     try:
-        r = await _platform(_adapter().forget(patient, line_id, text), _write_timeout())
+        async with _mutation(patient):
+            return await _forget_line(patient, line_id, text)
+    except Unavailable:
+        raise _unavailable() from None
+
+
+async def _forget_line(patient, line_id, text=None):
+    try:
+        r = await _platform(_adapter().forget(patient, line_id, text), WRITE_TIMEOUT)
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:
         raise _rejected(exc) from None
     finally:
         _invalidate(patient)
+    if mirror.blocked(mirror.state(patient)):
+        raise _unavailable()
+    _move_line(patient, r, line_id, forgetting=True, statement=text)
     if not r.get("already"):
         _publish("xiaoyin.memory_forget", patient, {"line_id": r.get("line_id")}, f"小茵忘掉了{_who(patient)}的一条记忆")
-    return r
+    return {key: value for key, value in r.items() if key != "_line"}
 
 
 async def restore_line(patient: str, line_id: str) -> dict:
     """Page action: restore a forgotten line."""
     try:
-        return await _platform(_adapter().restore(patient, line_id), _write_timeout())
+        async with _mutation(patient):
+            return await _restore_line(patient, line_id)
+    except Unavailable:
+        raise _unavailable() from None
+
+
+async def _restore_line(patient, line_id):
+    try:
+        r = await _platform(_adapter().restore(patient, line_id), WRITE_TIMEOUT)
     except Unavailable:
         raise _unavailable() from None
     except MemoryRejected as exc:
         raise _rejected(exc) from None
     finally:
         _invalidate(patient)
+    if mirror.blocked(mirror.state(patient)):
+        raise _unavailable()
+    _move_line(patient, r, line_id)
+    return {key: value for key, value in r.items() if key != "_line"}
+
+
+def _move_line(patient, result, old_id, *, forgetting=False, statement=None):
+    snapshot = mirror.state(patient)["snapshot"]
+    new_id = result.get("line_id")
+    line = result.get("_line")
+    if line is None and new_id:
+        line = next((candidate for candidate in mirror.active(snapshot) + snapshot.get("forgotten", [])
+                     if candidate["line_id"] in {old_id, new_id}), None)
+    if line:
+        line = {**line, "line_id": new_id, "pending": False}
+        if forgetting:
+            line["restorable"] = result.get("restorable", True)
+        else:
+            line.pop("restorable", None)
+            line.pop("forgotten_at", None)
+    mirror.change(patient, line=line, old_id=old_id, forgotten=forgetting,
+                  statement=statement if new_id is None else None)
+
+
+async def edit_line(patient, line_id, text, category, source_text):
+    check_remember_text(text, source_text)
+    try:
+        async with _mutation(patient) as epoch:
+            forgotten = await _forget_line(patient, line_id)
+            try:
+                remembered = await _remember_line(patient, text, category, source_text, None, epoch)
+            except Exception:
+                if not forgotten.get("already") and not mirror.blocked(mirror.state(patient)):
+                    try:
+                        await _restore_line(patient, forgotten["line_id"])
+                    except ToolError:
+                        log.exception("memory edit rollback failed")
+                raise
+            return {"forgotten": forgotten, "remembered": remembered}
+    except Unavailable:
+        raise _unavailable() from None

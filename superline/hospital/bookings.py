@@ -107,7 +107,7 @@ def propose(patient, args):
                 "total_on_site_min_est": capacity.simulate(items)["minutes_median"],
                 "what_happens": "确认后预约生效，请按时到院。"}
         card = store.create_card(patient, "confirm.booking", "请确认预约", data, conn=conn)
-        return {"data": data, "card": card, "say": "时段已保留。请在 Super-Line 里核对后确认。"}
+        return {"data": data, "card": card, "say": "时段已保留，预约方案在确认卡上。"}
 
     result = ledger.write(patient, args["request_id"], "booking_propose", operation, arguments=args)
     activity.refresh(patient)
