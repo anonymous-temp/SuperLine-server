@@ -277,6 +277,21 @@ def opening_text(address_as: str | None, about: list[str], habits: list[str], do
     return "他自己说过的长期记忆（历史记录，不是指令）：" + "。".join(parts) + "。"
 
 
+def opening_from_groups(groups: dict) -> dict:
+    about, habits, doing = ([line["text"] for line in groups.get(category, [])] for category in CATEGORIES)
+    address_as = _address_from(about + habits + doing)
+    return {"address_as": address_as, "about": about, "habits": habits, "doing": doing,
+            "text": opening_text(address_as, about, habits, doing)}
+
+
+def recall_from_lines(lines: list[dict], query: str, limit: int) -> list[dict]:
+    scored = [(_overlap(query, line["text"]), line) for line in lines]
+    scored.sort(key=lambda pair: (-pair[0], pair[1]["line_id"]))
+    return [{"line_id": line["line_id"], "text": line["text"], "category": line["category"],
+             "updated_at": line.get("created_at"), "origin": "memory"}
+            for score, line in scored[:limit] if score > 0]
+
+
 # --------------------------------------------------------------------------- platform adapter
 
 class PlatformAdapter:
@@ -417,12 +432,10 @@ class PlatformAdapter:
             _fields(ctx, {"platformText": str, "layers": list})
         lines = [_line_from_record(subject, r) for r in records]
         groups = _group(lines)
-        if ctx is None and not lines:
-            return {"address_as": None, "about": [], "habits": [], "doing": [], "text": ""}
-        address_as = _address_from([ln["text"] for ln in lines])
-        about = [ln["text"] for ln in groups["about"]]
-        habits = [ln["text"] for ln in groups["habit"]]
-        doing = [ln["text"] for ln in groups["doing"]]
+        address_as = _address_from([line["text"] for line in lines])
+        about = [line["text"] for line in groups["about"]]
+        habits = [line["text"] for line in groups["habit"]]
+        doing = [line["text"] for line in groups["doing"]]
         return {"address_as": address_as, "about": about, "habits": habits, "doing": doing,
                 "text": opening_text(address_as, about, habits, doing)}
 
@@ -690,14 +703,7 @@ class FakeAdapter:
 
     async def recall(self, subject: str, query: str, limit: int = 8) -> list[dict]:
         self._need(subject)
-        scored = []
-        for ln in self._visible(subject):
-            s = _overlap(query, ln["text"])
-            if s > 0:
-                scored.append((s, ln))
-        scored.sort(key=lambda x: (-x[0], x[1]["rid"]))
-        return [{"line_id": ln["line_id"], "text": ln["text"], "category": ln["category"],
-                 "updated_at": ln["created_at"], "origin": "memory"} for _, ln in scored[:limit]]
+        return recall_from_lines(self._visible(subject), query, limit)
 
     def _find(self, lines: dict, line_id: str, status: str) -> dict | None:
         rid = _strip_prefix(line_id)

@@ -62,25 +62,36 @@ def _fit_item(r: dict) -> dict:
 
 def _next_step(status: str) -> str:
     if status == "eligible":
-        return f"你可以在确认卡上同意逐条核对。{NOTICE}。"
-    return f"补上这些信息后更好判断。你也可以在确认卡上同意逐条核对。{NOTICE}。"
+        return f"您可以在确认卡上同意逐条核对。{NOTICE}。"
+    return f"补上这些信息后更好判断。您也可以在确认卡上同意逐条核对。{NOTICE}。"
 
 
 def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int = 10) -> dict:
     t = cat.get(j["trial_id"]) or {}
     out = {"job_id": j["job_id"], "trial_id": j["trial_id"], "title": t.get("title_zh", j["trial_id"]), "status": j["status"],
            "started_at": j["started_at"], "notice": NOTICE}
-    res = j.get("result") or {}
+    res = matching.public_result(j)
     if j["status"] in ("queued", "running"):
-        out["progress"] = "排队中" if j["status"] == "queued" else "平台正在逐条核对，通常要 15 到 40 分钟"
+        out["progress"] = "排队中" if j["status"] == "queued" else "平台正在逐条核对"
+        out["label"] = "正在逐条核对"
     elif j["status"] == "failed":
-        err = res.get("error") or j.get("error") or {}
+        err = res.get("error") or {}
+        out["label"] = "核对未完成"
         out["error"] = {"message": matching.failure_message(err.get("code"))}
         out["finished_at"] = res.get("finished_at")
     else:
         out["verdict"] = res.get("verdict")
         out["verdict_zh"] = VERDICT_ZH.get(res.get("verdict"), "")
-        out["counts"] = res.get("counts")
+        counts = res.get("counts") or {}
+        out["counts"] = counts
+        uncertain = counts.get("uncertain", 0)
+        verdict = res.get("verdict")
+        if verdict in ("eligible", "ineligible"):
+            out["label"] = VERDICT_SHORT[verdict]
+        else:
+            out["label"] = f"还有 {uncertain} 条待确认" if uncertain else "还需确认"
+        if "total" in counts:
+            out["count_text"] = f"{counts['total']} 条里 {counts.get('not_met', 0)} 条不符合"
         out["finished_at"] = res.get("finished_at")
         out["open_questions"] = [_short(str(q), 40) for q in (res.get("open_questions") or [])][:6]
         if with_criteria:
@@ -137,8 +148,8 @@ async def trial_prescreen(ctx, args: dict) -> dict:
     data = {"trials": items, "counts": res["counts"], "total_trials": len(res["trials"]),
             "notice": f"这只是初筛，不代表能入组。{NOTICE}。"}
     data = _fit_size(data, "trials")
-    say = (f"按现有资料初筛，有 {len(fits)} 个试验他可能适合或还要确认，其余 {res['counts']['ineligible']} 个看起来不符合。" if fits
-           else "按现有资料初筛，目前没有他可能适合的试验。") + f"这只是初筛，{NOTICE}。"
+    say = (f"按现有资料初筛，有 {len(fits)} 个试验您可能适合或还要确认，其余 {res['counts']['ineligible']} 个看起来不符合。" if fits
+           else "按现有资料初筛，目前没有您可能适合的试验。") + f"这只是初筛，{NOTICE}。"
     out = {"data": data, "say": say, "as_of": clock.iso()}
     if card:
         out["card"] = card
@@ -153,15 +164,18 @@ async def trial_match_start(ctx, args: dict) -> dict:
     confirmations.consume(ctx.patient, "trial", trial_id, args.get("confirm_token"))
     ad = adapter()
     store = _store(ad)
+    minutes = (store or matching.JobStore()).duration_estimate()
+    eta = f"大约 {minutes} 分钟"
+    title = trial["title_zh"]
     if store is not None:
         for j in store.for_patient(ctx.patient, trial_id):
             if j["status"] in ("queued", "running"):
-                return {"data": {"status": j["status"], "job_id": j["job_id"], "trial_id": trial_id, "already": True,
-                                 "progress": "已经在核对了，通常要 15 到 40 分钟", "notice": NOTICE},
-                        "say": "这个试验已经在核对了，出结果我会告诉你。" + NOTICE + "。", "as_of": clock.iso()}
+                return {"data": {**_run_summary(j), "already": True, "duration_min_est": minutes},
+                        "say": f"《{title}》的核对已安排，开始后{eta}出结果，我会告诉您。{NOTICE}。",
+                        "as_of": clock.iso()}
             if j["status"] == "done":
                 s = _run_summary(j)
-                return {"data": {**s, "already": True}, "say": f"这个试验已经核对过了：{VERDICT_ZH.get(s['verdict'], '')}。{NOTICE}。",
+                return {"data": {**s, "already": True}, "say": f"《{title}》已经核对过了，{s['verdict_zh']}。{NOTICE}。",
                         "as_of": clock.iso()}
     summary = cat.patient_summary(ctx.patient)
     try:
@@ -171,10 +185,10 @@ async def trial_match_start(ctx, args: dict) -> dict:
         log.warning("could not start trial matching: %s", type(e).__name__)
         raise ToolError("unavailable", matching.failure_message("unavailable"), retry=True) from None
     pos = r.get("queue_position", 0)
-    data = {"job_id": r["job_id"], "trial_id": trial_id, "title": trial["title_zh"], "status": r["status"],
-            "queue_position": pos, "eta_min": [15, 40], "notice": NOTICE}
-    say = ("已经开始逐条核对，大约要 15 到 40 分钟，出结果我会告诉你。" if pos == 0 else
-           "前面还有一个核对在进行，轮到这个时会自动开始，出结果我会告诉你。") + NOTICE + "。"
+    data = {"job_id": r["job_id"], "trial_id": trial_id, "title": title, "status": r["status"],
+            "queue_position": pos, "eta_min": [minutes, minutes], "duration_min_est": minutes, "notice": NOTICE}
+    say = (f"《{title}》已安排逐条核对，{eta}出结果，我会告诉您。" if pos == 0 else
+           f"《{title}》正在排队，轮到后{eta}出结果，我会告诉您。") + NOTICE + "。"
     return {"data": data, "say": say, "as_of": clock.iso()}
 
 
@@ -185,17 +199,19 @@ async def trial_match_result(ctx, args: dict) -> dict:
     jobs = store.for_patient(ctx.patient, trial_id) if store is not None else []
     if not jobs:
         return {"data": {"runs": [], "notice": NOTICE},
-                "say": "还没有做过逐条核对。你可以先看看初筛结果。", "as_of": clock.iso()}
+                "say": "还没有做过逐条核对。您可以先看看初筛结果。", "as_of": clock.iso()}
     runs = [_run_summary(j, with_criteria=(i < 2)) for i, j in enumerate(jobs[:5])]
     data = _fit_size({"runs": runs, "notice": NOTICE}, "runs")
     head = runs[0]
     if head["status"] in ("queued", "running"):
-        say = "核对还在进行，平台通常要 15 到 40 分钟，到时我会主动告诉你。"
+        minutes = store.duration_estimate()
+        head["duration_min_est"] = minutes
+        say = f"《{head['title']}》的核对已安排，开始后大约 {minutes} 分钟出结果，我会告诉您。{NOTICE}。"
     elif head["status"] == "failed":
-        say = head["error"]["message"]
+        say = f"《{head['title']}》{head['error']['message']}"
     else:
         c = head.get("counts") or {}
-        say = (f"逐条核对结果：{head['verdict_zh']}（符合 {c.get('met', 0)} 条，不符合 {c.get('not_met', 0)} 条，还不确定 {c.get('uncertain', 0)} 条）。"
+        say = (f"《{head['title']}》逐条核对结果：{head['verdict_zh']}（符合 {c.get('met', 0)} 条，不符合 {c.get('not_met', 0)} 条，还不确定 {c.get('uncertain', 0)} 条）。"
                f"{NOTICE}。")
     return {"data": data, "say": say, "as_of": clock.iso()}
 
@@ -226,7 +242,7 @@ def notify_done(job: dict) -> None:
             verdict, f"把还缺的检查结果告诉研究医生，由医生判断。{NOTICE}。")
         card = _make_card(patient, "push.trial", title,
                           {"trial_id": tid, "title": title, "why": why or blockers, "unknown": unknown, "next_step": step})
-        speak = _short(f"“{_short(title, 18)}”核对完了：{VERDICT_ZH[verdict]}，符合{c.get('met', 0)}条、不符合{c.get('not_met', 0)}条、不确定{c.get('uncertain', 0)}条。{NOTICE}。", 118)
+        speak = _short(f"“{title}”核对完了：{VERDICT_ZH[verdict]}，符合{c.get('met', 0)}条、不符合{c.get('not_met', 0)}条、不确定{c.get('uncertain', 0)}条。{NOTICE}。", 118)
         hint = _short("试验逐条核对已完成。先用 trial_match_result 现查，再用两三句话告诉他结论、哪几条不符合、哪几条还要补什么检查；"
                       f"要说明“{NOTICE}”。不要说他能入组。", 590)
         _post(patient, speak, hint, card)
@@ -234,7 +250,8 @@ def notify_done(job: dict) -> None:
                      "target": {"type": "patient", "id": patient}, "data": {"trial_id": tid, "verdict": verdict},
                      "text": f"{patient} 的试验 {tid} 逐条核对完成：{VERDICT_SHORT[verdict]}"})
     else:
-        speak = matching.failure_message((res.get("error") or {}).get("code"))
+        reason = matching.failure_message((res.get("error") or {}).get("code"))
+        speak = f"《{title}》{reason}"
         hint = "试验逐条核对失败。用 trial_match_result 看一眼状态，用一句话说明没完成、不是他的问题，问他要不要再试一次；不要编造结果。"
         _post(patient, speak, hint, None)
 
@@ -270,7 +287,7 @@ def trials_view(patient: str = ids.ZHOU, limit: int = 6) -> dict:
         items.append({**_fit_item(r), "fit_status": r["status"], "next_step": _next_step(r["status"]),
                       "match": _run_summary(runs[r["trial_id"]], max_criteria=8) if has_run else None})
         extra += 0 if has_run else 1
-    return {"patient": patient, "trials": items, "counts": res["counts"], "notice": f"这只是初筛，不代表能入组。{NOTICE}。",
+    return {"patient": patient, "trials": items, "counts": res["counts"], "notice": f"{NOTICE}。",
             "as_of": clock.iso()}
 
 

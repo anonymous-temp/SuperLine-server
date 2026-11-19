@@ -573,6 +573,10 @@ last_reject = ""
 _SENT_SPLIT = re.compile(r"(?<=[。！？!?])")
 
 
+def _respectful_sentences(sentences):
+    return [sentence.replace("你", "您") for sentence in sentences]
+
+
 def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None, str]:
     """Return (three sentences, "") or (None, reason)."""
     text = text.strip()
@@ -603,19 +607,20 @@ def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None
         for p in TERMS["advice_patterns"]:
             if p in s:
                 return None, f"advice wording {p}"
-    if similar and not any("类似" in s and "不是你" in s for s in sents):
+    sents = _respectful_sentences(sents)
+    if similar and not any("类似" in s and "不是您" in s for s in sents):
         return None, "must say it is about a similar drug, not his"
     return sents, ""
 
 
-SIMILAR_RULE = ("这条研究讲的是和他在用的药同一类、但不是他在用的药。三句话里必须有一句明确写出“这说的是类似的药，不是你在用的药”，"
+SIMILAR_RULE = ("这条研究讲的是和他在用的药同一类、但不是他在用的药。三句话里必须有一句明确写出“这说的是类似的药，不是您在用的药”，"
                 "不能让人以为这是他正在用的药。")
 
 
 def _rewrite_variant(cached, similar):
     slot = cached.get("similar") if similar else cached
     if isinstance(slot, dict) and slot.get("sentences"):
-        return slot
+        return {**slot, "sentences": _respectful_sentences(slot["sentences"])}
 
 
 async def rewrite(item: dict, similar: bool = False) -> dict | None:
@@ -623,14 +628,14 @@ async def rewrite(item: dict, similar: bool = False) -> dict | None:
     cached = _json_col(item["item_id"], "rewrite_json")
     if hit := _rewrite_variant(cached, similar):
         return hit
-    base = [{"role": "system", "content": "你把医学研究进展改写成给老年患者看的大白话。严格写三句中文，每句不超过 50 字，只说研究做了什么、发现了什么、证据有多确定；不要给任何建议、不要出现“建议”“请”“应该”“停药”“服用”等词；不要写链接。"
+    base = [{"role": "system", "content": "你把医学研究进展改写成给老年患者看的大白话。严格写三句中文，每句不超过 50 字，只说研究做了什么、发现了什么、证据有多确定；不要给任何建议、不要出现“建议”“请”“应该”“停药”“服用”等词；不要写链接。称呼患者时用“您”。"
              + (SIMILAR_RULE if similar else "") + "只输出这三句话。"},
             {"role": "user", "content": f"标题：{item['title']}\n导读：{item.get('summary') or ''}\n来源：{item.get('source') or ''}"}]
     reason = ""
     for attempt in range(2):
         msgs = list(base)
         if attempt:
-            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词" + ("，其中一句要写明这说的是类似的药、不是你在用的药。" if similar else "。")})
+            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词" + ("，其中一句要写明这说的是类似的药、不是您在用的药。" if similar else "。")})
         sents, reason = validate_rewrite(await llm_chat(msgs, 2000), similar)
         if sents:
             rec = {"sentences": sents, "made_at": clock.iso()}
@@ -745,9 +750,9 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
         sent = conn.execute("SELECT 1 FROM frontier_pushes WHERE patient=? AND item_id=?", (patient, it["item_id"]))
         if sent.fetchone() or not _can_push_today(patient, n) or sc["topic"] in blocked_topics(patient):
             return []
-        card = _make_card(patient, "给你看看一条新进展", data)
-        lead = next((x for x in rw["sentences"] if "类似" in x and "不是你" in x), rw["sentences"][0])
-        speak = "我看到一条和你有关的新进展：" + lead
+        card = _make_card(patient, "给您看看一条新进展", data)
+        lead = next((x for x in rw["sentences"] if "类似" in x and "不是您" in x), rw["sentences"][0])
+        speak = "我看到一条和您有关的新进展：" + lead
         hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用两三句大白话告诉他，说明出处（" + (it.get("source") or "") +
                 "），不要给用药或治疗建议；他问细节时可以用 news_search 再查。")
         _post_message(patient, speak, hint, card, conn)
@@ -884,7 +889,7 @@ async def poll_loop() -> None:
 
 def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
     pub = _parse_dt(it.get("published_at"))
-    out = {"item_id": it["item_id"], "title": it["title"], "sentences": rw["sentences"],
+    out = {"item_id": it["item_id"], "title": it["title"], "sentences": _respectful_sentences(rw["sentences"]),
            "source": {"name": it.get("source") or "", "url": it.get("url") or "", "date": pub.date().isoformat() if pub else None}}
     if sc:
         out["why"] = "；".join(sc["reasons"])

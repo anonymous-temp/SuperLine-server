@@ -2,6 +2,7 @@
 import json
 from contextlib import contextmanager
 from datetime import datetime
+from functools import cached_property
 from threading import RLock
 
 import numpy as np
@@ -44,6 +45,7 @@ class Population:
         self.doctors = len(arrays["doctor_dept"])
         self.lock = RLock()
         self._journal = None
+        self.external_revision = 0
         self._observed = {}
         self._text = {}
         from .layout import baseline_counts
@@ -63,6 +65,13 @@ class Population:
 
     def close(self):
         self.unsubscribe()
+
+    @cached_property
+    def detail_patient_ids(self):
+        return tuple(row[0] for row in self.conn.execute(
+            "SELECT DISTINCT patient FROM facts WHERE source_kind='sim' "
+            "AND source_ref='population.detail' ORDER BY patient"
+        ))
 
     def index(self, patient):
         index = ids.patient_num(patient) - 1
@@ -368,6 +377,7 @@ class Population:
                     internal["visit_due"] = array_day(data["date"])
             result = self._apply(i, event, values, internal, stamp=mark, already_published=existing)
             self._journal.append((result["id"], i, patient, "@external", None, True, result["sim_time"]))
+            self.external_revision += 1
             if existing:
                 self._annotations.append((original, result))
         return True
@@ -388,6 +398,7 @@ class Population:
             refresh_traits(self.arrays, index)
             self.counters = Counters(self.arrays)
             self.stream.invalidate()
+            self.external_revision += 1
 
     def state_of(self, patient):
         i = self.index(patient)

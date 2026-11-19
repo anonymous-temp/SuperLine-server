@@ -90,10 +90,10 @@ async def test_match_start_consumes_real_token(env):
 async def test_full_flow_start_result_notify(env):
     res = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     d = res["data"]
-    assert d["status"] == "queued" and d["eta_min"] == [15, 40] and NOTICE in res["say"]
+    assert d["status"] == "queued" and d["eta_min"] == [5, 5] and NOTICE in res["say"]
     # while running
     mid = await T.trial_match_result(CTX, {})
-    assert mid["data"]["runs"][0]["status"] in ("queued", "running") and "15 到 40 分钟" in mid["say"]
+    assert mid["data"]["runs"][0]["status"] in ("queued", "running") and "大约 5 分钟" in mid["say"]
     await env.ad.service.wait_idle(5)
     done = await T.trial_match_result(CTX, {"trial_id": "NCT04972669"})
     run = done["data"]["runs"][0]
@@ -139,6 +139,8 @@ async def test_failure_posts_a_plain_message_and_no_card(env):
     assert not [e for e in bus.recent(10) if e["kind"] == "trial.match_result"]
     r = await T.trial_match_result(CTX, {})
     assert r["data"]["runs"][0]["status"] == "failed" and r["say"] == env.inbox.messages[0]["speak"]
+    failed = next(t["match"] for t in T.trials_view(ZHOU)["trials"] if t["trial_id"] == "NCT04972669")
+    assert failed["label"] == "核对未完成" and failed["error"]["message"] in r["say"]
     # a failed run may be retried
     env.ad.service.executor = m.FakeExecutor(0.01)
     again = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000009"})
@@ -182,10 +184,18 @@ async def test_views(env):
     o = T.orbit_trials(ZHOU)
     assert o and all(x["category"] == "trial" for x in o) and len(o) <= 8
     await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
+    status = next(t["match"] for t in T.trials_view(ZHOU)["trials"] if t["trial_id"] == "NCT04972669")
+    assert status["label"] == "正在逐条核对"
     await env.ad.service.wait_idle(5)
     v2 = T.trials_view(ZHOU)
     mine = next(t for t in v2["trials"] if t["trial_id"] == "NCT04972669")          # ineligible but matched: shown with its result
     assert mine["match"]["status"] == "done" and mine["match"]["verdict"] == "ineligible"
+    assert mine["match"]["label"] == "不符合"
+    assert "条里" in mine["match"]["count_text"] and NOTICE in mine["match"]["notice"]
+    consent = cat.consent_summary(mine["trial_id"], env.ad.service.store)
+    assert consent["title"] == mine["title"] == mine["match"]["title"]
+    assert mine["title"] in env.inbox.messages[-1]["speak"]
+    assert "您的病情摘要" in consent["what_happens"]
     assert next(x for x in T.orbit_trials(ZHOU) if x["trial_id"] == "NCT04972669")["status"] == "match_ineligible"
     assert T.patient_card_trials(ZHOU)["matches"][0]["verdict"] == "ineligible"
 
@@ -215,3 +225,32 @@ async def test_startup_resumes_open_jobs(env):
     await T.startup()
     await env.ad.service.wait_idle(5)
     assert (await env.ad.result(jid))["status"] == "done"
+
+
+async def test_match_eta_defaults_to_five_then_uses_latest_five_successes(env, monkeypatch):
+    trial_id = "NCT04972669"
+    store = env.ad.service.store
+    assert cat.consent_summary(trial_id, store)["duration_min_est"] == 5
+    real_time = 1000.0
+    monkeypatch.setattr(m, "wall_time", lambda: real_time)
+
+    class TimedExecutor:
+        async def execute(self, ctx):
+            nonlocal real_time
+            real_time += duration
+            if duration == 1000:
+                raise m.MatchFailed("follow_run", "timed out", "run_timeout")
+            return await m.FakeExecutor(0).execute(ctx)
+
+    env.ad.service.executor = TimedExecutor()
+    for duration in (1800, 180, 185, 230, 240, 250, 1000):
+        await env.ad.start("summary", cat.get(trial_id), patient=ZHOU)
+        await env.ad.service.wait_idle(5)
+
+    consent = cat.consent_summary(trial_id, store)
+    assert consent["duration_min_est"] == 4
+    started = await T.trial_match_start(CTX, {"trial_id": "ChiCTR2100042500",
+                                               "confirm_token": confirmations.mint(db.connect(), ZHOU, "trial", "ChiCTR2100042500")})
+    assert "大约 4 分钟" in started["say"]
+    assert started["data"]["duration_min_est"] == consent["duration_min_est"]
+    await env.ad.service.wait_idle(5)

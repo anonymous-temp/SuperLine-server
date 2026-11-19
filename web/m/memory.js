@@ -143,28 +143,31 @@ function render(data) {
   for (const line of forgotten) forgottenNode.append(memoryLine(line, true));
 }
 
-async function load(afterAction = false) {
+async function load(afterAction = false, poll = null) {
   clearTimeout(timer);
   const current = ++latestLoad;
   if (afterAction) pendingPolls = 0;
   try {
-    const data = await getJSON("/m/api/memory");
+    const data = await getJSON(poll ? `/m/api/memory?poll=${poll}` : "/m/api/memory");
     if (latestLoad !== current) return;
     const snapshot = JSON.stringify([data.groups, data.forgotten]);
     if (snapshot !== rendered && (afterAction || !groupsNode.querySelector(".edit-form:not([hidden])"))) {
       render(data);
       rendered = snapshot;
     }
-    const message = data.syncing ? "正在和云端同步" : data.error?.message;
-    showStatus(syncStatus, message || "", !data.syncing && Boolean(data.error));
+    const message = data.error?.message || (data.syncing ? "正在和云端同步" : "");
+    showStatus(syncStatus, message, Boolean(data.error));
     syncStatus.hidden = !message;
     const hasPending = Object.values(data.groups).some(lines => lines.some(line => line.pending));
-    if (data.syncing || (!data.error && hasPending && pendingPolls++ < 12)) {
-      timer = setTimeout(load, 2500);
+    if (!data.error && data.syncing) {
+      timer = setTimeout(() => load(false, "1"), 2500);
+    } else if (!data.error && hasPending && pendingPolls++ < 12) {
+      timer = setTimeout(() => load(false, "pending"), 2500);
     }
   } catch (error) {
     if (latestLoad !== current) return;
-    showStatus(syncStatus, error.message || "现在取不到记忆内容。", true);
+    showStatus(syncStatus, rendered === undefined ? error.message || "现在取不到记忆内容。"
+      : "云端暂时没连上，先显示本机记录", true);
     syncStatus.hidden = false;
   }
 }

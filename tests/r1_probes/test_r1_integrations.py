@@ -411,14 +411,12 @@ def test_ok_memory_subject_comes_from_the_device_token_not_the_model(client):
             seen.append(subject)
             return await super().list(subject)
 
-        async def open_context(self, subject):
-            seen.append(subject)
-            return await super().open_context(subject)
     use_memory(Recording())
     call(client, "mem_list", {"subject": "P000044", "patient": "P000044"})
-    call(client, "mem_open", {"X-Subject": "P000044"})
+    # The second patient's mirror is cold, so mem_open must sync only that subject.
+    assert call(client, "mem_open", {"X-Subject": PATIENT}, headers=OTHER)["ok"]
     call(client, "mem_list", headers=OTHER)
-    assert seen == [PATIENT, PATIENT, "P000044"]
+    assert seen == [PATIENT, "P000044", "P000044"]
 
 
 def test_ok_memory_outage_marks_pages_and_operator_views_unavailable(s1_home):

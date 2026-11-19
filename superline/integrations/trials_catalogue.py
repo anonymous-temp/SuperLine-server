@@ -353,15 +353,17 @@ def prescreen_population(trial_id: str, publish: bool = True) -> dict:
     return res
 
 
-def consent_summary(trial_id: str) -> dict:
+def consent_summary(trial_id: str, store=None) -> dict:
     """Data for the consent card (`GET /app/v1/consents/{trial_id}`, S1 serves it)."""
     t = get(trial_id)
     if t is None:
         raise KeyError(trial_id)
+    from .matching import JobStore
+
     return {"trial_id": trial_id, "title": t["title_zh"],
-            "what_happens": ("我会把你的病情摘要（不含姓名，只含诊断、分期、手术时间、用药、PSA、体力状态、合并症和漏尿情况）发给 EviMed 平台，"
-                             "平台逐条对照这个试验的入选和排除标准，告诉你哪些符合、哪些不符合、哪些还要补检查。" + NOTICE + "。"),
-            "duration_min_est": 30}
+            "what_happens": ("我会把您的病情摘要（不含姓名，只含诊断、分期、手术时间、用药、PSA、体力状态、合并症和漏尿情况）发给 EviMed 平台，"
+                             "平台逐条对照这个试验的入选和排除标准，告诉您哪些符合、哪些不符合、哪些还要补检查。" + NOTICE + "。"),
+            "duration_min_est": (store or JobStore()).duration_estimate()}
 
 
 # ---------------------------------------------------------------- the summary sent to the platform

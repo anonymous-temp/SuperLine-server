@@ -52,7 +52,7 @@ export function goalSentence(goal, horizon) {
     return `估计约 ${w.median} 周后能做到${target}（${range}）。`;
   }
   if (typeof w.p25 === "number") return `估计约四分之一的可能在 ${w.p25} 周内做到${target}，但一半的可能要超过 ${horizon} 周。`;
-  return `按这条路，${horizon} 周内多半还做不到${target}，只是估计，会随你的记录更新。`;
+  return `按这条路，${horizon} 周内多半还做不到${target}，只是估计，会随您的记录更新。`;
 }
 
 function renderSummary(name) {
@@ -99,9 +99,9 @@ async function load() {
     renderPeers(data.peers);
     renderTasks(data.tasks || []);
     const problems = Object.values(data.errors || {}).map(item => item.message);
-    showStatus(status, problems.length ? problems.join(" ") : "历史记录来自你的账本。推演数字都是估计。", problems.length > 0);
+    showStatus(status, problems.length ? problems.join(" ") : "历史记录来自您的账本。推演数字都是估计。", problems.length > 0);
   } catch (error) {
-    showStatus(status, error.message || "现在取不到你的记录。", true);
+    showStatus(status, error.message || "现在取不到您的记录。", true);
     redraw();
     renderPeers(null);
     renderTasks([]);

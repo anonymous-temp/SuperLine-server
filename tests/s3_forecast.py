@@ -3,12 +3,15 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from time import perf_counter
+from threading import RLock
+from unittest.mock import Mock
 
 import httpx
 import numpy as np
 import pytest
 
 from superline import app, clock, config, ids, ledger, population, wm
+from superline.wm import _service
 from tests.test_contracts import validator
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +75,15 @@ def sources(monkeypatch):
             "points": {"point_639": 1 + offset % 4}, "level_path": [4, 3, 2],
         }
 
+    def candidate_profiles(_pop, patient, _day):
+        candidates = [p for p in population.detail_patient_ids() if p != patient]
+        profiles = [state_of(p) for p in candidates]
+        fields = tuple(np.array([row[key] for row in profiles]) for key in _service.MATCH_ON)
+        return np.array(candidates), fields, np.array([row["points"]["point_639"] for row in profiles])
+
+    pop = Mock(lock=RLock(), external_revision=0)
+    monkeypatch.setattr(population, "get_state", lambda: pop)
+    monkeypatch.setattr(_service, "_candidate_profiles", candidate_profiles)
     monkeypatch.setattr(ledger, "facts", facts)
     monkeypatch.setattr(population, "state_of", state_of)
     monkeypatch.setattr(population, "detail_patient_ids", lambda: iter(CANDIDATES), raising=False)

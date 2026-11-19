@@ -56,14 +56,22 @@ function newsCard(item) {
 function trialCard(item, notice) {
   const card = element("article", "", "card trial-card");
   card.append(element("h3", item.title || item.trial_id || "一项临床试验"));
-  const fit = item.fit_status === "eligible" ? "可能适合" : "可能适合，还需要确认";
-  card.append(element("p", `${fit}${item.recruiting ? ` · ${item.recruiting}` : ""}`, "fit-line"));
-  card.append(element("h4", "为什么可能适合"));
-  list(card, Array.isArray(item.why) && item.why.length ? item.why : ["现有资料还不足以说明原因。"]);
-  card.append(element("h4", "还不知道什么，查清哪一项就能判断"));
-  list(card, Array.isArray(item.unknown) && item.unknown.length ? item.unknown : ["还要由研究医生按入选标准逐项核对。"]);
-  card.append(element("h4", "下一步"));
-  card.append(element("p", item.next_step || "想进一步了解，可以在 Super-Line 里让小茵说明核对流程。"));
+  if (item.match) {
+    const match = item.match;
+    card.append(element("p", match.label, "fit-line"));
+    if (match.count_text) card.append(element("p", match.count_text));
+    if (match.error?.message) card.append(element("p", match.error.message));
+    if (match.open_questions?.length) list(card, match.open_questions);
+  } else {
+    const fit = item.fit_status === "eligible" ? "可能适合" : "可能适合，还需要确认";
+    card.append(element("p", `${fit}${item.recruiting ? ` · ${item.recruiting}` : ""}`, "fit-line"));
+    card.append(element("h4", "为什么可能适合"));
+    list(card, Array.isArray(item.why) && item.why.length ? item.why : ["现有资料还不足以说明原因。"]);
+    card.append(element("h4", "还不知道什么，查清哪一项就能判断"));
+    list(card, Array.isArray(item.unknown) && item.unknown.length ? item.unknown : ["还要由研究医生按入选标准逐项核对。"]);
+    card.append(element("h4", "下一步"));
+    card.append(element("p", item.next_step || "想进一步了解，可以在 Super-Line 里让小茵说明核对流程。"));
+  }
   const link = sourceLink(item.url, "查看试验登记信息");
   if (link) {
     const paragraph = element("p", "", "source");

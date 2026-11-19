@@ -7,7 +7,7 @@ open-domain mode, wait for the patient-matching plugin to become effective, disp
 (patient summary + trial id + instruction), follow the run (and the automatic continuation rounds), then
 read the `match_report` artifact and map its verdicts.
 
-A match takes 15-40 minutes, so it is a background job: `MatchService` keeps jobs in the `trial_runs`
+Matching runs as a background job: `MatchService` keeps jobs in the `trial_runs`
 table (plus `trial_run_state` for the platform ids), runs ONE at a time in an asyncio task, queues the
 rest, and `resume()` picks unfinished jobs up after a restart without dispatching a second run.
 
@@ -24,6 +24,10 @@ import re
 import secrets
 import time
 import uuid
+from datetime import datetime
+from math import ceil, isfinite
+from statistics import median
+from time import time as wall_time
 from typing import Any, Awaitable, Callable
 
 import httpx
@@ -170,6 +174,27 @@ class JobStore:
             q += " AND trial_id=?"; a.append(trial_id)
         return [self.get(r[0]) for r in self.conn.execute(q + " ORDER BY started_at DESC, rowid DESC", a)]
 
+    def duration_estimate(self) -> int:
+        rows = self.conn.execute(
+            "SELECT started_at, finished_at, json_extract(result_json, '$.duration_s') AS duration_s "
+            "FROM trial_runs WHERE status='done' AND finished_at IS NOT NULL ORDER BY finished_at DESC, rowid DESC"
+        )
+        durations = []
+        for row in rows:
+            elapsed = row["duration_s"]
+            if elapsed is None:
+                # Old jobs only recorded simulated timestamps.
+                try:
+                    elapsed = (datetime.fromisoformat(row["finished_at"]) -
+                               datetime.fromisoformat(row["started_at"])).total_seconds()
+                except (ValueError, TypeError):
+                    continue
+            if isinstance(elapsed, (int, float)) and isfinite(elapsed) and elapsed > 0:
+                durations.append(elapsed)
+                if len(durations) == 5:
+                    break
+        return max(3, min(30, ceil(median(durations) / 60))) if durations else 5
+
 
 # ---------------------------------------------------------------- service: queue, one at a time, resume
 
@@ -279,7 +304,10 @@ class MatchService:
         jid = job["job_id"]
         self.current = jid
         trial = self._trial(job["trial_id"]) or {"trial_id": job["trial_id"]}
-        self.store.update(jid, status="running")
+        progress = job["progress"]
+        start = progress.get("started_wall") or wall_time()
+        progress["started_wall"] = start
+        self.store.update(jid, status="running", progress=progress)
         job["status"] = "running"
         ctx = JobContext(self.store, job, trial)
         try:
@@ -294,7 +322,7 @@ class MatchService:
             log.exception("match job %s crashed", jid)
             self._fail(ctx, {"where": "internal", "message": f"{type(e).__name__}: {e}", "code": None})
         else:
-            result = dict(result, status="done", finished_at=clock.iso())
+            result = dict(result, status="done", finished_at=clock.iso(), duration_s=wall_time() - start)
             self.store.update(jid, status="done", result=result, finished=True, phase="done")
             self._hooks(jid)
         finally:
@@ -614,7 +642,8 @@ class PlatformExecutor:
     def _reset_attempt(ctx: JobContext, *, isolated: bool, runtime_retried: bool = False) -> None:
         ctx.save(project_id=None if isolated else ctx.job["project_id"], session_id=None, run_id=None,
                  dispatch_id=None, phase="queued" if isolated else "project", round=0, error=None,
-                 progress={"attempt": ctx.job["progress"].get("attempt", 1) + 1,
+                 progress={"started_wall": ctx.job["progress"].get("started_wall"),
+                           "attempt": ctx.job["progress"].get("attempt", 1) + 1,
                            "isolated_project": isolated, "runtime_retried": runtime_retried})
 
     async def _stop_runtime(self, project_id: str) -> None:

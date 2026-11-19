@@ -1,10 +1,14 @@
 """Read-only world-model queries over the ledger and population."""
 
-from heapq import nsmallest
+from collections import OrderedDict
+from copy import deepcopy
+from time import monotonic
+from weakref import WeakKeyDictionary
 
 import numpy as np
 
-from superline import clock, config, points, population
+from superline import clock, config, db, ids, points, population
+from superline.population.generate import REGIMENS, STAGES
 
 from ._inputs import (
     DRIVER_POINTS,
@@ -25,7 +29,6 @@ from ._inputs import (
     read_facts,
     snapshot,
     timestamp,
-    weeks_since_surgery,
 )
 from ._model import SAMPLE_SIZE, Forecast, delay_seconds, goal_distribution, metadata, path_values, prepare, stream, summarize
 
@@ -33,6 +36,9 @@ BASELINE_DAYS = 90
 MATCH_ON = ("weeks_since_surgery", "age", "stage", "regimen", "level")
 COMPARISON_WEEKS = 52
 COMPARISON_PATHS = 1000
+PEERS_TTL = 60
+PEERS_CACHE_LIMIT = 128
+_peer_caches = WeakKeyDictionary()
 
 
 def state(req):
@@ -90,19 +96,6 @@ def baseline(req):
     }
 
 
-def similarity(target, candidate) -> float:
-    # Time and age distances saturate at eight weeks and fifteen years.
-    distances = []
-    for left, right, scale in zip(target, candidate, (8, 15, None, None, 4)):
-        if left is None or right is None:
-            distances.append(0.5)
-        elif scale is None:
-            distances.append(float(left != right))
-        else:
-            distances.append(min(1.0, abs(left - right) / scale))
-    return 1 - sum(distances) / len(distances)
-
-
 def level_path(patient: str, data: dict, now) -> list:
     path = data.get("level_path")
     if path is not None and len(path):
@@ -125,10 +118,79 @@ def level_path(patient: str, data: dict, now) -> list:
     return levels
 
 
+def _measurements(arrays, indexes, keys):
+    values = np.full(indexes.size, np.nan)
+    for key in keys:
+        column = arrays[key][indexes].astype(np.float64)
+        values = np.where(np.isnan(values) & np.isfinite(column), column, values)
+    # state_of rounds the underlying measurements to three decimals before exposing them.
+    return np.round(values, 3)
+
+
+def _candidate_profiles(pop, patient, day):
+    roster = np.asarray(population.detail_patient_ids(), dtype="U7")
+    if not len(roster):
+        return roster, tuple(np.empty(0) for _ in MATCH_ON), np.empty(0)
+    indexes = np.fromiter((ids.patient_num(p) - 1 for p in roster), dtype=np.intp, count=len(roster))
+    keep = (roster != patient) & (indexes >= 0) & (indexes < pop.n)
+    roster, indexes = roster[keep], indexes[keep]
+
+    arrays = pop.arrays
+    surgery = arrays["surgery_day"][indexes]
+    weeks = np.where(surgery != 0, np.maximum(0, (day.toordinal() - surgery) / 30.4375 * 365.25 / 84), np.nan)
+    age = arrays["age"][indexes]
+    stage = np.asarray((*STAGES, None), dtype=object)[arrays["stage"][indexes]]
+    regimen = np.asarray((*REGIMENS, None), dtype=object)[arrays["regimen"][indexes]]
+    pads = _measurements(arrays, indexes, PAD_POINTS)
+    levels = arrays["level"][indexes].astype(np.float64)
+    unknown = (levels < 0) | (levels > 4)
+    if unknown.any():
+        leak = _measurements(arrays, indexes[unknown], LEAK_POINTS)
+        pad = pads[unknown]
+        pad_level = np.where(np.isnan(pad), -1, np.searchsorted([0, 1, 2, 4], pad, side="left"))
+        leak_level = np.where(np.isnan(leak), -1, np.searchsorted([np.nextafter(2., 0.), 10, 20, 50], leak, side="left"))
+        fallback = np.maximum(pad_level, leak_level)
+        levels[unknown] = np.where(fallback < 0, np.nan, fallback)
+    return roster, (weeks, age, stage, regimen, levels), pads
+
+
+def _peer_scores(target, profiles):
+    total = np.zeros(len(profiles[0]))
+    correction = np.zeros_like(total)
+    for left, right, scale in zip(target, profiles, (8, 15, None, None, 4)):
+        if left is None:
+            distance = np.full_like(total, 0.5)
+        elif scale is None:
+            distance = np.where(np.equal(right, None), 0.5, right != left if isinstance(left, str) else 1.0)
+        else:
+            distance = np.where(np.isnan(right), 0.5, np.minimum(1.0, np.abs(left - right) / scale))
+        # Match Python's compensated float sum so roundoff cannot reorder tied profiles.
+        partial = total + distance
+        correction += np.where(total >= distance, (total - partial) + distance, (distance - partial) + total)
+        total = partial
+    return 1 - (total + correction) / len(MATCH_ON)
+
+
 def peers(req):
     now = clock.now()
     patient = patient_id(req)
     k = integer(req.get("k", 200), 1, 400_000, "同伴数量必须是 1 到 400000 之间的整数。")
+    pop = population.get_state()
+    with pop.lock:
+        cache = _peer_caches.setdefault(pop, OrderedDict())
+        last_fact = db.connect().execute("SELECT max(id) FROM facts").fetchone()[0]
+        key = (patient, now.date(), k, last_fact, pop.external_revision)
+        stamp = monotonic()
+        cached = cache.get(key)
+        if cached is None or stamp - cached[0] >= PEERS_TTL:
+            cached = cache[key] = stamp, _compute_peers(pop, patient, k, now)
+        cache.move_to_end(key)
+        if len(cache) > PEERS_CACHE_LIMIT:
+            cache.popitem(last=False)
+    return {**deepcopy(cached[1]), **metadata(now)}
+
+
+def _compute_peers(pop, patient, k, now):
     rows = snapshot(read_facts(patient, relevant=DRIVER_POINTS | {"point_147", "point_3"}), now)
     data = population.state_of(patient)
     inputs = derive_inputs(patient, rows, now, data)
@@ -140,37 +202,31 @@ def peers(req):
         regimen if regimen is not None else observed_value(rows, ("point_3",)), inputs.level,
     )
 
-    def matches():
-        for candidate in population.detail_patient_ids():
-            if candidate == patient:
-                continue
-            data = population.state_of(candidate)
-            if not data:
-                continue
-            profile = (
-                weeks_since_surgery(data), number(data.get("age")), data.get("stage"),
-                data.get("regimen"), population_level(data),
-            )
-            yield similarity(target, profile), candidate, profile[0], data
-
-    matched = nsmallest(k, matches(), key=lambda match: (-match[0], match[1]))
+    candidates, profiles, pads = _candidate_profiles(pop, patient, now.date())
+    scores = _peer_scores(target, profiles)
+    matched = np.lexsort((candidates, -scores))[:k]
+    weeks = profiles[0]
     own_pads = observed_number(rows, PAD_POINTS)
     if own_pads is None:
         own_pads = population_measure(data, ("pads", *PAD_POINTS))
-    pads = [value for *_, data in matched if (value := population_measure(data, ("pads", *PAD_POINTS))) is not None]
+    pads = pads[matched]
+    pads = pads[np.isfinite(pads)]
     percentile = None
-    if own_pads is not None and pads:
-        percentile = round(100 * sum((value > own_pads) + 0.5 * (value == own_pads) for value in pads) / len(pads), 2)
-    return {
-        "k": k, "match_on": list(MATCH_ON),
-        "peers": [
-            {"patient": candidate, "similarity": score, "weeks_since_surgery": week,
-             "level_path": level_path(candidate, data, now)}
-            for score, candidate, week, data in matched[:50]
-        ],
-        "position": {"percentile": percentile, "of_point": "x_pads"},
-        **metadata(now),
-    }
+    if own_pads is not None and pads.size:
+        ahead = np.count_nonzero(pads > own_pads)
+        tied = np.count_nonzero(pads == own_pads)
+        percentile = round(100 * (ahead + 0.5 * tied) / pads.size, 2)
+    peers = []
+    for index in matched[:50]:
+        candidate = str(candidates[index])
+        peers.append({
+            "patient": candidate, "similarity": float(scores[index]),
+            "weeks_since_surgery": number(weeks[index]),
+            "level_path": level_path(candidate, population.state_of(candidate), now),
+        })
+    return {"k": k, "match_on": list(MATCH_ON), "peers": peers,
+            "position": {"percentile": percentile, "of_point": "x_pads"}}
+
 
 
 def median_for(patient, inputs):

@@ -126,7 +126,7 @@ async def test_schedule_continues_after_two_second_preference_deadline(s1_home, 
         assert "偏好暂时取不到" in result["warnings"]
 
 
-async def test_mem_open_reuses_patient_context_and_invalidates_on_writes(monkeypatch):
+async def test_open_context_reuses_patient_context_and_invalidates_on_writes(monkeypatch):
     class ObservedMemory(FakeAdapter):
         openings = []
         slow = False
@@ -139,17 +139,17 @@ async def test_mem_open_reuses_patient_context_and_invalidates_on_writes(monkeyp
 
     adapter = ObservedMemory()
     monkeypatch.setattr(base, "get_memory", lambda: adapter)
-    assert not (await memory.mem_open(CTX, {}))["data"]["habits"]
+    assert not (await memory.open_context(PATIENT))[0]["habits"]
     adapter.slow = True
-    assert not (await asyncio.wait_for(memory.mem_open(CTX, {}), .5))["data"]["habits"]
+    assert not (await asyncio.wait_for(memory.open_context(PATIENT), .5))[0]["habits"]
     assert adapter.openings == [PATIENT]
     adapter.slow = False
     other = ToolContext(patient="P000044", request_id=None)
-    await memory.mem_open(other, {})
+    await memory.open_context(other.patient)
     remembered = await memory.mem_remember(CTX, {"text": "他习惯早上喝温水", "category": "habit"})
-    assert (await memory.mem_open(CTX, {}))["data"]["habits"]
+    assert (await memory.open_context(PATIENT))[0]["habits"]
     await memory.mem_forget(CTX, {"line_id": remembered["data"]["line_id"]})
-    assert not (await memory.mem_open(CTX, {}))["data"]["habits"]
+    assert not (await memory.open_context(PATIENT))[0]["habits"]
     assert adapter.openings == [PATIENT, "P000044", PATIENT, PATIENT]
 
 
@@ -168,18 +168,17 @@ async def test_expired_context_returns_stale_while_slow_platform_refreshes(monke
     monkeypatch.setattr(base, "get_memory", lambda: adapter)
     monkeypatch.setattr(memory, "monotonic", lambda: now)
     monkeypatch.setattr(memory, "PLATFORM_TIMEOUT", .04)
-    original = await memory.mem_open(CTX, {})
+    original = await memory.open_context(PATIENT)
     now += 119
-    assert await memory.mem_open(CTX, {}) == original
+    assert await memory.open_context(PATIENT) == original
     assert adapter.openings == 1
     now += 2
-    assert (await asyncio.wait_for(memory.mem_open(CTX, {}), .02))["data"] == original["data"]
+    assert (await asyncio.wait_for(memory.open_context(PATIENT), .02))[0] == original[0]
     await asyncio.sleep(.06)
     assert adapter.openings == 2
     now += 1000
-    with pytest.raises(ToolError) as exc:
-        await memory.mem_open(CTX, {})
-    assert exc.value.code == "unavailable"
+    with pytest.raises(memory.PlatformTimeout):
+        await memory.open_context(PATIENT)
 
 
 async def test_mem_forget_prevents_an_inflight_refresh_from_restoring_old_context(monkeypatch):
@@ -202,17 +201,17 @@ async def test_mem_forget_prevents_an_inflight_refresh_from_restoring_old_contex
     monkeypatch.setattr(base, "get_memory", lambda: adapter)
     monkeypatch.setattr(memory, "monotonic", lambda: now)
     result = await memory.mem_remember(CTX, {"text": "他喜欢早上散步", "category": "habit"})
-    assert (await memory.mem_open(CTX, {}))["data"]["habits"]
+    assert (await memory.open_context(PATIENT))[0]["habits"]
     now += 121
-    assert (await memory.mem_open(CTX, {}))["data"]["habits"]
+    assert (await memory.open_context(PATIENT))[0]["habits"]
     await asyncio.wait_for(started.wait(), 1)
     try:
         await memory.mem_forget(CTX, {"line_id": result["data"]["line_id"]})
-        assert not (await memory.mem_open(CTX, {}))["data"]["habits"]
+        assert not (await memory.open_context(PATIENT))[0]["habits"]
     finally:
         release.set()
         await asyncio.wait_for(returned.wait(), 1)
-    assert not (await memory.mem_open(CTX, {}))["data"]["habits"]
+    assert not (await memory.open_context(PATIENT))[0]["habits"]
     assert adapter.openings == 3
 
 
@@ -220,7 +219,7 @@ async def test_mem_forget_prevents_an_inflight_refresh_from_restoring_old_contex
     ("mem_open", {}), ("mem_list", {}), ("mem_recall", {"query": "散步"}),
     ("mem_remember", {"text": "他喜欢散步"}), ("mem_forget", {"text": "他喜欢散步"}),
 ])
-async def test_memory_tools_bound_platform_awaits(name, args, monkeypatch):
+async def test_memory_tools_bound_platform_awaits(name, args, monkeypatch, s1_home):
     class SlowMemory:
         async def wait(self, *args, **kwargs):
             await asyncio.sleep(10)

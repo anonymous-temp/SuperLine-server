@@ -15,16 +15,18 @@ from contextlib import asynccontextmanager
 from time import monotonic, time
 from weakref import WeakValueDictionary
 
-from .. import bus, clock, db, ids
+from .. import bus, clock, config, db, ids
 from ..integrations import base
 from ..integrations.base import Unavailable
 from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, clear_sources,
-                                   infer_category, looks_like_ledger_fact, patient_messages, remember_message_id)
+                                   infer_category, looks_like_ledger_fact, opening_from_groups, patient_messages,
+                                   recall_from_lines, remember_message_id)
 
 from . import memory_mirror as mirror
 from .registry import ToolContext, ToolError
 
-UNAVAILABLE_MSG = "现在取不到他的记忆，请稍后再试。"
+UNAVAILABLE_MSG = "现在取不到记忆，请稍后再试。"
+MIRROR_ERROR = "云端暂时没连上，先显示本机记录"
 XIAOYIN = {"type": "xiaoyin", "id": "xiaoyin"}
 log = logging.getLogger("superline.tools.memory")
 PLATFORM_TIMEOUT = 4.0
@@ -32,7 +34,8 @@ WRITE_TIMEOUT = 20.0          # writes may take longer on the platform; they are
 SAVE_RETRY_EVERY = 15.0
 SAVE_RETRY_ATTEMPTS = 8
 MIRROR_TIMEOUT = 8.0
-MIRROR_TTL = 15.0
+MIRROR_TTL = 60.0
+PENDING_TTL = 5.0
 RESET_TIMEOUT = 35.0
 
 
@@ -66,7 +69,7 @@ async def _platform(operation, timeout: float | None = None):
 
 
 _saving: dict[tuple[str, str, int], asyncio.Task] = {}
-_pulling: dict[str, asyncio.Task] = {}
+_pulling: dict[tuple[asyncio.AbstractEventLoop, str, str], asyncio.Task] = {}
 _deleting: dict[str, asyncio.Task] = {}
 _write_locks = WeakValueDictionary()
 
@@ -153,16 +156,19 @@ def _finish_save_later(patient, text, category, source_text, request_id, said_at
     _task(_saving, key, run)
 
 
-def refresh_memory(patient, *, force=False):
-    row = mirror.state(patient)
+def _pull_task(patient, row, *, force=False, poll=None):
     if mirror.blocked(row):
-        return False
-    pending = _pulling.get(patient)
+        return None
+    key = (asyncio.get_running_loop(), str(config.CONFIG.db_path), patient)
+    pending = _pulling.get(key)
     if pending and not pending.done():
-        return True
+        return pending
+    if poll == "1" or (poll == "pending" and not any(line.get("pending") for line in mirror.active(row["snapshot"]))):
+        return None
     checked_at = row["checked_at"]
-    if not force and checked_at is not None and 0 <= time() - checked_at < MIRROR_TTL:
-        return False
+    ttl = PENDING_TTL if poll == "pending" and not row["sync_error"] else MIRROR_TTL
+    if not force and checked_at is not None and 0 <= time() - checked_at < ttl:
+        return None
 
     async def pull():
         try:
@@ -175,19 +181,43 @@ def refresh_memory(patient, *, force=False):
             result = None
         mirror.finish_pull(patient, row["revision"], result)
 
-    _task(_pulling, patient, pull)
-    return True
+    return _task(_pulling, key, pull)
 
 
-def patient_snapshot(patient):
-    syncing = refresh_memory(patient)
+def refresh_memory(patient, *, force=False):
+    return _pull_task(patient, mirror.state(patient), force=force) is not None
+
+
+def patient_snapshot(patient, *, poll=None):
     row = mirror.state(patient)
+    syncing = _pull_task(patient, row, poll=poll) is not None
     snapshot = row["snapshot"]
     data = {"groups": {category: snapshot.get("groups", {}).get(category, []) for category in CATEGORIES},
             "forgotten": snapshot.get("forgotten", []), "syncing": syncing, "synced_at": row["synced_at"]}
-    if row["sync_error"] or mirror.blocked(row):
-        data["error"] = {"code": "unavailable", "message": "云端暂时没连上，先显示本机记录", "retry": True}
+    if not syncing and (row["sync_error"] or mirror.blocked(row)):
+        data["error"] = {"code": "unavailable", "message": MIRROR_ERROR, "retry": True}
     return data
+
+
+async def _tool_snapshot(patient):
+    row = mirror.state(patient)
+    active = mirror.active(row["snapshot"])
+    task = _pull_task(patient, row)
+    if not active and task:
+        try:
+            await asyncio.wait_for(asyncio.shield(task), PLATFORM_TIMEOUT)
+        except TimeoutError:
+            # A concurrent write can populate the mirror while the pull is pending.
+            pass
+        row = mirror.state(patient)
+        active = mirror.active(row["snapshot"])
+    syncing = task is not None and not task.done()
+    if mirror.blocked(row) or (not active and (row["sync_error"] or not row["synced_at"])):
+        raise _unavailable()
+    dates = [line["created_at"] for line in active if line.get("created_at")]
+    if row["synced_at"]:
+        dates.append(row["synced_at"])
+    return row["snapshot"], active, syncing, max(dates, default=clock.iso())
 
 
 def begin_reset(conn, patient):
@@ -266,17 +296,11 @@ def _out_line(ln: dict) -> dict:
 # --------------------------------------------------------------------------- handlers
 
 async def mem_open(ctx: ToolContext, args: dict) -> dict:
-    try:
-        data, as_of = await open_context(ctx.patient)
-    except Unavailable:
-        raise _unavailable() from None
-    except MemoryRejected as e:
-        raise _rejected(e) from None
-    out = {"address_as": data.get("address_as"), "about": data.get("about", []), "habits": data.get("habits", []),
-           "doing": data.get("doing", []), "text": data.get("text", "")}
+    snapshot, _, syncing, as_of = await _tool_snapshot(ctx.patient)
+    out = {**opening_from_groups(snapshot.get("groups", {})), "syncing": syncing}
     res = {"data": out, "as_of": as_of}
     if not (out["about"] or out["habits"] or out["doing"]):
-        res["say"] = "还没有记下关于他的事，可以在聊天里慢慢了解。"
+        res["say"] = "小茵还没有记下关于您的事，可以在聊天里慢慢了解。"
     return res
 
 
@@ -308,16 +332,9 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
     if not query:
         raise ToolError("invalid_argument", "要找什么，请给出 query。")
     limit = int(args.get("limit") or 8)
-    try:
-        epoch = _read_epoch(ctx.patient)
-        items = await _platform(_adapter().recall(ctx.patient, query, max(1, min(limit, 20))))
-        if _read_epoch(ctx.patient) != epoch:
-            raise Unavailable("memory reset during recall")
-    except Unavailable:
-        raise _unavailable() from None
-    except MemoryRejected as e:
-        raise _rejected(e) from None
-    res = {"data": {"items": items, "count": len(items)}, "as_of": clock.iso()}
+    _, active, syncing, as_of = await _tool_snapshot(ctx.patient)
+    items = recall_from_lines(active, query, max(1, min(limit, 20)))
+    res = {"data": {"items": items, "count": len(items), "syncing": syncing}, "as_of": as_of}
     if not items:
         res["say"] = "没有找到相关的记忆。"
     return res
@@ -423,7 +440,9 @@ async def open_context(patient):
 
 
 async def close_context_cache():
-    tasks = [*_context_tasks, *_pulling.values(), *_saving.values(), *_deleting.values()]
+    loop = asyncio.get_running_loop()
+    tasks = [task for task in (*_context_tasks, *_pulling.values(), *_saving.values(), *_deleting.values())
+             if task.get_loop() is loop]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)

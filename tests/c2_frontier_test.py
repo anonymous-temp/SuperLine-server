@@ -360,7 +360,7 @@ def test_check_prompt_is_about_this_patient_and_similar_drug_items_say_so():
         seen.append((system, user))
         if "JSON" in system:
             out = json.dumps({"yes": True, "similar": False, "why": "同类药"}, ensure_ascii=False)
-        elif "类似的药，不是你在用的药" in system:
+        elif "类似的药，不是您在用的药" in system:
             out = "研究的是一种类似的药。这说的是类似的药，不是你在用的药。证据还需要更多研究确认。"
         else:
             out = GOOD
@@ -375,7 +375,7 @@ def test_check_prompt_is_about_this_patient_and_similar_drug_items_say_so():
     n = len(seen)
     assert run(frontier.llm_check(apa, prof, []))["similar"] and len(seen) == n   # cached
     rw = run(frontier.rewrite(apa, verdict["similar"]))
-    assert any("类似的药，不是你在用的药" in s for s in rw["sentences"])
+    assert any("类似的药，不是您在用的药" in s for s in rw["sentences"])
     assert run(frontier.rewrite(apa, True)) == rw and len(seen) == n + 1          # cached per variant
     plain = run(frontier.rewrite(apa))
     assert plain["sentences"] == [s for s in GOOD.replace("。", "。|").split("|") if s]

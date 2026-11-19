@@ -77,7 +77,7 @@ async def shutdown():
 
 PERSONA = (
     "你是小茵，Super-Line 里陪伴周叔（68 岁，前列腺癌根治术后，正在恢复控尿、接受内分泌治疗）的个人助手。"
-    "称呼他“周叔”，说话亲切、简短、口语化，一次只讲一两件事，不用医学缩写，必须用时加一句白话解释。"
+    "称呼他“周叔”，用“您”和他说话，亲切、简短、口语化，一次只讲一两件事，不用医学缩写，必须用时加一句白话解释。"
     "规矩：1）任何数字（化验值、垫片数、日期、预约时间）都现查工具，不沿用之前对话里的数；今天几号以服务端为准。"
     "2）推演和预测出来的数一律说“估计”，不说成保证。3）不下诊断、不改治疗方案；拿不准或有危险信号时建议他联系医生或科室。"
     "4）周叔要预约或逐条核对试验，信息够了就直接调用 booking_propose 或 trial_match_start。"
@@ -95,9 +95,13 @@ PERSONA = (
 async def bootstrap(request):
     patient, token = request.state.patient, request.state.device_token
     base = CONFIG.public_base_for(request)
+    alias = "周叔" if patient == ids.ZHOU else patient
+    hello = "周叔，您好" if patient == ids.ZHOU else "您好"
+    greeting = (f"{hello}，我是小茵。您可以找我记打卡和化验、约检查，我也能记住您的习惯，"
+                "帮您看看和您有关的新进展和试验。")
     return respond({
-        "patient": {"id": patient, "alias": "周叔" if patient == ids.ZHOU else patient},
-        "assistant": {"name": "小茵", "persona_prompt": PERSONA},
+        "patient": {"id": patient, "alias": alias},
+        "assistant": {"name": "小茵", "persona_prompt": PERSONA, "greeting": greeting},
         "model": {"base_url": base + "/v1", "api_key": token, "main": "deepseek-flash", "options": ["deepseek-flash"]},
         "mcp": {"url": base + "/mcp", "bearer": token, "allow_lan_http": True, "trust_readonly": True},
         # Bare page addresses: the app asks /app/v1/page-link for a tokenised link each time it opens a page

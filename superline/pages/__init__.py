@@ -89,8 +89,8 @@ async def trajectory_data(request):
         peers = wm.peers({"patient": patient})
         position = peers.get("position") or {}
         percentile = position.get("percentile")
-        text = ("估计：和情况相近的人比，你的每天垫片数低于约 "
-                f"{percentile:g}% 的同伴。") if isinstance(percentile, (int, float)) else "现在取不到你在同伴里的位置。"
+        text = ("估计：和情况相近的人比，您每天的垫片数低于约 "
+                f"{percentile:g}% 的同伴。") if isinstance(percentile, (int, float)) else "现在取不到您在同伴里的位置。"
         peers = {**peers, "estimate": True, "text": text}
     except Exception:
         log.exception("patient peers unavailable")
@@ -186,7 +186,7 @@ async def memory_data(request):
     patient, error = patient_or_error(request)
     if error:
         return error
-    response = data_response(request, {"ok": True, "patient": patient, **memory.patient_snapshot(patient)})
+    response = data_response(request, {"ok": True, "patient": patient, **memory.patient_snapshot(patient, poll=request.query_params.get("poll"))})
     response.headers.update(PRIVATE)
     return response
 
@@ -297,8 +297,10 @@ async def foryou_data(request):
         news, problems["news"] = [], unavailable("现在取不到前沿进展。")
     try:
         trial_result = trials.trials_view(patient)
-        trial_items = [item for item in trial_result.get("trials", [])
-                       if item.get("fit_status") != "ineligible" or item.get("match")][:3]
+        trials_list = trial_result["trials"]
+        matched = [item for item in trials_list if item.get("match")]
+        suggestions = [item for item in trials_list if not item.get("match") and item.get("fit_status") != "ineligible"]
+        trial_items = matched + suggestions[:max(0, 3 - len(matched))]
         notice = trial_result.get("notice") or "最终能否参加由研究医生判断"
     except Exception:
         log.exception("patient trials unavailable")

@@ -146,9 +146,7 @@ def prescreen(criteria):
 
 
 def detail_patient_ids():
-    conn = get_state().conn
-    return [row[0] for row in conn.execute(
-        "SELECT DISTINCT patient FROM facts WHERE source_kind='sim' AND source_ref='population.detail' ORDER BY patient")]
+    return list(get_state().detail_patient_ids)
 
 
 def count_relevant(criteria):

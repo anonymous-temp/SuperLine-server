@@ -317,3 +317,56 @@ async def test_persona_uses_one_native_confirmation(setup):
     assert "绝不替他提交" in persona
     assert "好，那先不约了，想换时间跟我说" in persona
     assert "不追问原因、不重复方案、不再弹卡" in persona
+
+
+async def test_mem_tools_use_mirror_during_platform_timeout(setup, monkeypatch):
+    client, platform = setup
+    platform.seed("tea", "喜欢喝热茶")
+    synced = await until(lambda: client.get(PATH), lambda response: not response.json()["syncing"])
+    platform.read_gate = asyncio.Event()
+    monkeypatch.setattr(memory, "MIRROR_TIMEOUT", .4)
+    memory.refresh_memory(PATIENT, force=True)
+    ctx = ToolContext(PATIENT, None)
+    started = monotonic()
+    opened = await asyncio.wait_for(memory.mem_open(ctx, {}), .3)
+    elapsed = (monotonic() - started) * 1000
+    print(f"mem_open with a blocked platform: {elapsed:.2f} ms")
+    assert opened["data"]["habits"] == ["喜欢喝热茶"]
+    assert opened["data"]["syncing"] and opened["as_of"] == synced.json()["synced_at"]
+    recalled = await asyncio.wait_for(memory.mem_recall(ctx, {"query": "热茶"}), .3)
+    assert recalled["data"]["items"][0]["line_id"] == "mem:tea"
+    assert recalled["data"]["syncing"] and elapsed < 300
+    failed = await until(lambda: client.get(PATH + "?poll=1"), lambda response: not response.json()["syncing"])
+    assert failed.json()["error"]["code"] == "unavailable"
+    retry = await memory.mem_open(ctx, {})
+    assert retry["data"]["habits"] == ["喜欢喝热茶"] and not retry["data"]["syncing"]
+
+
+async def test_memory_poll_only_follows_sync_and_reopening_honors_ttl(setup, monkeypatch):
+    client, platform = setup
+    platform.seed("walk", "喜欢散步")
+    wall = 1000.0
+    monkeypatch.setattr(memory, "time", lambda: wall)
+    monkeypatch.setattr(memory.mirror, "time", lambda: wall)
+
+    assert not (await client.get(PATH + "?poll=1")).json()["syncing"]
+    assert not platform.calls
+    assert (await client.get(PATH)).json()["syncing"]
+    await until(lambda: client.get(PATH + "?poll=1"), lambda response: not response.json()["syncing"])
+    wall += 59
+    assert not (await client.get(PATH)).json()["syncing"]
+    assert platform.calls.count(("GET", "/records")) == 1
+    wall += 2
+    assert not (await client.get(PATH + "?poll=1")).json()["syncing"]
+    assert (await client.get(PATH)).json()["syncing"]
+    await until(lambda: client.get(PATH + "?poll=1"), lambda response: not response.json()["syncing"])
+    assert platform.calls.count(("GET", "/records")) == 2
+
+
+async def test_bootstrap_serves_xiaoyin_greeting(setup):
+    client, _ = setup
+    reply = await client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer slb-phone"})
+    assert reply.is_success
+    assistant = reply.json()["assistant"]
+    assert assistant["name"] == "小茵"
+    assert all(word in assistant["greeting"] for word in ("周叔", "打卡", "化验", "检查", "习惯", "新进展", "试验"))

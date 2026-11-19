@@ -4,7 +4,7 @@
 
 | Route | Purpose |
 |---|---|
-| `GET /app/v1/bootstrap` | First-launch config the app writes into its settings (A1): `{patient: {id, alias}, assistant: {name: "小茵", persona_prompt}, model: {base_url: "<PUBLIC_BASE>/v1", api_key: "<device token>", main: "deepseek-flash", options: […]}, mcp: {url: "<PUBLIC_BASE>/mcp", bearer: "<device token>", allow_lan_http: true, trust_readonly: true}, pages: {trajectory, memory, foryou}, server_time, today}` |
+| `GET /app/v1/bootstrap` | First-launch config the app writes into its settings (A1): `{patient: {id, alias}, assistant: {name: "小茵", persona_prompt, greeting}, model: {base_url: "<PUBLIC_BASE>/v1", api_key: "<device token>", main: "deepseek-flash", options: […]}, mcp: {url: "<PUBLIC_BASE>/mcp", bearer: "<device token>", allow_lan_http: true, trust_readonly: true}, pages: {trajectory, memory, foryou}, server_time, today}` |
 | `GET /app/v1/page-link?page=trajectory\|memory\|foryou` | `{url}` with a page token (12 h) |
 | `GET /app/v1/inbox?since=<msg id>&wait=25` | long-poll; returns `{messages: [Message], server_time}` as soon as any exist, else after `wait` seconds |
 | `POST /app/v1/inbox/{id}/ack` | mark delivered/shown |
@@ -15,6 +15,8 @@
 | `POST /app/v1/turns` | `{turn: [{role, text, ts}], request_id}` — one finished conversation turn via C1’s `submit_turn_for`. On adapter unavailability the server audits the request and returns HTTP 202 with `memory_unavailable: true`. The same request ID can be retried |
 | `POST /app/v1/uploads` | multipart image/PDF upload → `{doc_id}` (for `doc_recognize`) |
 | `GET /app/v1/today` | `{server_time, today}` — the app's prompt date (A1 "日期以服务端为准") |
+
+`assistant.greeting` is a patient-facing opening message. The app prefers it when present and can retain its local greeting for older servers.
 
 `Message` (`contracts/schemas/message.schema.json`):
 
