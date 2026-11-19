@@ -73,6 +73,17 @@ def all_lines(listing: dict) -> list[dict]:
     return [ln for group in listing["groups"].values() for ln in group]
 
 
+def settled_memory_page(client):
+    deadline = time.monotonic() + 2
+    while True:
+        page = client.get(f"/m/api/memory?t={page_token()}")
+        assert page.status_code == 200
+        if not page.json()["syncing"]:
+            return page.json()
+        assert time.monotonic() < deadline, "memory sync did not settle"
+        time.sleep(.02)
+
+
 def mint_trial(app, ref: str = TRIAL, headers=DEVICE) -> str:
     r = app.post("/app/v1/confirm", headers=headers, json={"kind": "trial", "ref": ref, "decision": "confirm"})
     assert r.status_code == 200, r.text
@@ -410,23 +421,24 @@ def test_ok_memory_subject_comes_from_the_device_token_not_the_model(client):
     assert seen == [PATIENT, PATIENT, "P000044"]
 
 
-def test_ok_memory_outage_marks_pages_and_operator_views_unavailable(client):
-    """Checked: Unavailable -> mem_* `unavailable`, /m/api/memory ok:false with empty groups, operator 503."""
+def test_ok_memory_outage_marks_pages_and_operator_views_unavailable(s1_home):
+    """The patient page keeps its snapshot and reports the outage; live tool and operator reads fail."""
     class Down:
         async def _boom(self, *a, **k):
             raise Unavailable("down")
         open_context = list = recall = remember = forget = restore = submit_turn = overview = _boom
     use_memory(Down())
-    for name, args in (("mem_open", {}), ("mem_list", {}), ("mem_recall", {"query": "散步"}),
-                       ("mem_remember", {"text": "他喜欢散步", "request_id": "req-r1-down-001"}),
-                       ("mem_forget", {"text": "散步", "request_id": "req-r1-down-002"})):
-        body = call(client, name, args)
-        assert body["error"]["code"] == "unavailable" and body["error"]["message"].startswith("现在取不到"), name
-    page = client.get(f"/m/api/memory?t={page_token()}")      # served by appapi/pages.py (see I-12)
-    assert page.status_code == 503 and "现在取不到" in json.dumps(page.json(), ensure_ascii=False)
-    assert not page.json().get("groups")
-    assert client.get(f"/api/v1/patients/{PATIENT}/memory", headers=OPERATOR).status_code == 503
-    card = client.get(f"/api/v1/patients/{PATIENT}", headers=OPERATOR).json()
+    with TestClient(create_app()) as client:
+        for name, args in (("mem_open", {}), ("mem_list", {}), ("mem_recall", {"query": "散步"}),
+                           ("mem_remember", {"text": "他喜欢散步", "request_id": "req-r1-down-001"}),
+                           ("mem_forget", {"text": "散步", "request_id": "req-r1-down-002"})):
+            body = call(client, name, args)
+            assert body["error"]["code"] == "unavailable" and body["error"]["message"].startswith("现在取不到"), name
+        page = settled_memory_page(client)
+        assert page["ok"] and page["error"]["message"] == "云端暂时没连上，先显示本机记录"
+        assert not all_lines(page)
+        assert client.get(f"/api/v1/patients/{PATIENT}/memory", headers=OPERATOR).status_code == 503
+        card = client.get(f"/api/v1/patients/{PATIENT}", headers=OPERATOR).json()
     assert card["memory"] == [] and card["unavailable_fields"] == ["memory"]
 
 
@@ -443,18 +455,16 @@ def test_I12_foryou_page_api_returns_what_the_page_renders(client, monkeypatch):
     assert body.get("news") and body.get("trials") and NOTICE in (body.get("notice") or ""), sorted(body)
 
 
-def test_I12_memory_page_api_returns_provenance_and_forgotten_lines(client):
-    """I-12 (C1 consumer): /m/api/memory is served by appapi/pages.py:38 (memory_view shape: `date`/`original`,
-    forgotten lines mixed into the groups with `status`). web/m/memory.js reads `source.text`/`source.date` and a
-    separate `forgotten` list, so every line says "原话现在取不到。", a forgotten line is shown as still remembered
-    (with 修改/忘掉 buttons) and the 已忘掉 section is always empty: restore from 我的记忆 is impossible."""
+def test_I12_memory_page_api_returns_provenance_and_forgotten_lines(s1_home):
+    """The synced patient-page payload supplies provenance and a separate forgotten list."""
     fake = M.FakeAdapter()
     use_memory(fake)
     asyncio.run(fake.remember(PATIENT, "他喜欢下午散步", "habit", "我喜欢下午散步"))
     asyncio.run(fake.remember(PATIENT, "他不吃辣", "habit", "我不吃辣"))
     gone = next(ln["line_id"] for ln in all_lines(asyncio.run(fake.list(PATIENT))) if "辣" in ln["text"])
     asyncio.run(fake.forget(PATIENT, gone, None))
-    body = client.get(f"/m/api/memory?t={page_token()}").json()
+    with TestClient(create_app()) as client:
+        body = settled_memory_page(client)
     shown_active = [ln["line_id"] for ln in all_lines(body)]
     assert [ln["line_id"] for ln in body.get("forgotten", [])] == [gone] and gone not in shown_active, body
     assert all((ln.get("source") or {}).get("text") for ln in all_lines(body)), body

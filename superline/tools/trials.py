@@ -62,8 +62,8 @@ def _fit_item(r: dict) -> dict:
 
 def _next_step(status: str) -> str:
     if status == "eligible":
-        return f"如果你想让我逐条核对，我会先请你在 Super-Line 里确认。{NOTICE}。"
-    return f"补上这些信息后更好判断；想让我逐条核对，我会先请你在 Super-Line 里确认。{NOTICE}。"
+        return f"你可以在确认卡上同意逐条核对。{NOTICE}。"
+    return f"补上这些信息后更好判断。你也可以在确认卡上同意逐条核对。{NOTICE}。"
 
 
 def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int = 10) -> dict:
@@ -158,7 +158,7 @@ async def trial_match_start(ctx, args: dict) -> dict:
             if j["status"] in ("queued", "running"):
                 return {"data": {"status": j["status"], "job_id": j["job_id"], "trial_id": trial_id, "already": True,
                                  "progress": "已经在核对了，通常要 15 到 40 分钟", "notice": NOTICE},
-                        "say": "这个试验已经在核对了，出结果我会告诉他。" + NOTICE + "。", "as_of": clock.iso()}
+                        "say": "这个试验已经在核对了，出结果我会告诉你。" + NOTICE + "。", "as_of": clock.iso()}
             if j["status"] == "done":
                 s = _run_summary(j)
                 return {"data": {**s, "already": True}, "say": f"这个试验已经核对过了：{VERDICT_ZH.get(s['verdict'], '')}。{NOTICE}。",
@@ -173,8 +173,8 @@ async def trial_match_start(ctx, args: dict) -> dict:
     pos = r.get("queue_position", 0)
     data = {"job_id": r["job_id"], "trial_id": trial_id, "title": trial["title_zh"], "status": r["status"],
             "queue_position": pos, "eta_min": [15, 40], "notice": NOTICE}
-    say = ("已经开始逐条核对，大约要 15 到 40 分钟，出结果我会告诉他，期间不影响别的事。" if pos == 0 else
-           "前面还有一个核对在进行，轮到这个时会自动开始，出结果我会告诉他。") + NOTICE + "。"
+    say = ("已经开始逐条核对，大约要 15 到 40 分钟，出结果我会告诉你。" if pos == 0 else
+           "前面还有一个核对在进行，轮到这个时会自动开始，出结果我会告诉你。") + NOTICE + "。"
     return {"data": data, "say": say, "as_of": clock.iso()}
 
 
@@ -185,12 +185,12 @@ async def trial_match_result(ctx, args: dict) -> dict:
     jobs = store.for_patient(ctx.patient, trial_id) if store is not None else []
     if not jobs:
         return {"data": {"runs": [], "notice": NOTICE},
-                "say": "还没有做过逐条核对。想核对哪个试验，先用初筛看看，再请他确认。", "as_of": clock.iso()}
+                "say": "还没有做过逐条核对。你可以先看看初筛结果。", "as_of": clock.iso()}
     runs = [_run_summary(j, with_criteria=(i < 2)) for i, j in enumerate(jobs[:5])]
     data = _fit_size({"runs": runs, "notice": NOTICE}, "runs")
     head = runs[0]
     if head["status"] in ("queued", "running"):
-        say = "核对还在进行，平台通常要 15 到 40 分钟，到时我会主动告诉他。"
+        say = "核对还在进行，平台通常要 15 到 40 分钟，到时我会主动告诉你。"
     elif head["status"] == "failed":
         say = head["error"]["message"]
     else:

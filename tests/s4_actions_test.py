@@ -1,4 +1,5 @@
 import json
+from time import monotonic, sleep
 
 import pytest
 from starlette.applications import Starlette
@@ -135,6 +136,11 @@ def test_unavailable_memory_does_not_invent_lines(app, monkeypatch):
     monkeypatch.setattr(base, "get_memory", lambda: Down())
     with TestClient(app) as client:
         response = client.get("/m/api/memory", params={"t": token()})
-    assert response.status_code == 503
-    assert not response.json().get("groups")
-    assert "现在取不到" in response.json()["error"]["message"]
+        deadline = monotonic() + 1
+        while response.json()["syncing"] and monotonic() < deadline:
+            sleep(.01)
+            response = client.get("/m/api/memory")
+    assert response.status_code == 200
+    assert response.json()["groups"] == {"about": [], "habit": [], "doing": []}
+    assert response.json()["syncing"] is False
+    assert response.json()["error"]["message"] == "云端暂时没连上，先显示本机记录"

@@ -171,7 +171,7 @@ async def test_forget_by_id_then_restore(adapter, plat):
     plat.finish("SLT-5")
     (line,) = (await adapter.list("SLT-5"))["groups"]["habit"]
     r = await adapter.forget("SLT-5", line["line_id"], None)
-    assert r == {"line_id": line["line_id"], "restorable": True}
+    assert r == {"line_id": line["line_id"], "restorable": True, "_line": line}
     after = await adapter.list("SLT-5")
     assert _flat(after["groups"]) == [] and [f["line_id"] for f in after["forgotten"]] == [line["line_id"]]
     assert after["forgotten"][0]["restorable"] is True

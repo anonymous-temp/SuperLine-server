@@ -1,4 +1,4 @@
-"""Operator console, time machine, and local patient reset."""
+"""Operator console, time machine, and patient reset."""
 import asyncio
 import logging
 import math
@@ -10,6 +10,7 @@ from .. import clock, db, ids, ledger, population
 from ..config import CONFIG
 from ..hospital import page
 from ..ledger.seed import restore_zhou
+from ..tools import memory
 from . import confirmations, problem, read_json
 from .audit import AuditRoute as Route
 from .auth import operator, operator_required, respond, with_operator_cookie
@@ -126,7 +127,7 @@ def _console(note="", *, token=None, status=200):
 <label>项目类型<select name="kind"><option value="proposal">预约</option><option value="trial">试验核对</option></select></label>
 <label>项目编号<input name="ref" required></label><button>签发凭证</button></form></section>
 <section class="panel"><h2>重置周叔的数据</h2>
-<p>清除周叔的随访、预约、提醒和上传文件，并恢复种子账本。</p>
+<p>清除周叔的随访、预约、提醒、上传文件和平台记忆，并恢复初始账本。平台记忆清除后无法恢复。</p>
 <form method="post" action="/admin/reset"><label>输入 P000043 确认<input name="patient" required></label>
 <button>重置</button></form></section>
 <section class="panel"><h2>模型用量</h2>{f"<ul>{used}</ul>" if used else "<p>暂无调用记录。</p>"}</section>""", status=status, operator=True)
@@ -180,6 +181,7 @@ def _reset():
                           "transitions", "ledger_events", "frontier_pushes", "frontier_push_meta"):
                 conn.execute(f"DELETE FROM {table} WHERE patient=?", (patient,))
             restore_zhou(conn)
+            memory.begin_reset(conn, patient)
         state.restore_patient(patient, changes)
     for doc in docs:
         if re.fullmatch(r"doc_[0-9a-f]{32}", doc):
@@ -192,7 +194,38 @@ async def reset(request):
         if form.get("patient") != ids.ZHOU:
             return _console("请输入正确的就诊人编号。", status=400)
         _reset()
-    return _console("周叔的账本已恢复至初始记录。")
+    memory.start_reset(ids.ZHOU)
+    return _reset_result()
+
+
+def _reset_result():
+    status, reason = memory.reset_status(ids.ZHOU)
+    if status is None:
+        return _console("还没有重置记录。")
+    if status == "pending":
+        detail = '<p role="status">正在清除平台记忆… <a href="/admin/reset/status">查看进度</a></p>'
+    elif status == "failed":
+        detail = (f'<p role="alert">平台记忆没清掉：{escape(reason)}</p>'
+                  '<form method="post" action="/admin/reset/retry"><button>再试一次清平台记忆</button></form>')
+    else:
+        detail = '<p role="status">平台记忆已清除。</p>'
+    response = page("周叔的数据重置结果",
+                    f'<p>本机数据已重置，账本已恢复至初始记录。</p>{detail}<p><a href="/admin/">返回运维台</a></p>',
+                    operator=True)
+    if status == "pending":
+        response.headers["Refresh"] = "2; url=/admin/reset/status"
+    return response
+
+
+@operator_required
+async def reset_progress(request):
+    return _reset_result()
+
+
+@operator_required
+async def reset_retry(request):
+    memory.retry_reset(ids.ZHOU)
+    return _reset_result()
 
 
 def routes():
@@ -200,4 +233,5 @@ def routes():
         Route("/api/v1/clock", adjust, methods=["POST"]),
         Route("/admin/", console), Route("/admin/clock", adjust_form, methods=["POST"]),
         Route("/admin/confirm", mint, methods=["POST"]), Route("/admin/reset", reset, methods=["POST"]),
+        Route("/admin/reset/status", reset_progress), Route("/admin/reset/retry", reset_retry, methods=["POST"]),
     ]

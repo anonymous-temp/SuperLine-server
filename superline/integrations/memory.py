@@ -152,14 +152,22 @@ def _new_message_id(subject: str, text: str, said_at: str) -> str:
     return "m-" + hashlib.sha1(f"{subject}|{said_at}|{text}|{uuid.uuid4().hex}".encode()).hexdigest()[:16]
 
 
+def remember_message_id(request_id: str) -> str:
+    return "m-" + re.sub(r"[^A-Za-z0-9_.:-]", "", request_id)[:60]
+
+
 # memory_sources: patient, message_id, session_id, text, said_at (+ category chosen when it was said)
-def _sources_conn():
-    conn = db.connect()
+def _sources_conn(conn=None):
+    conn = conn or db.connect()
     conn.execute(
         "CREATE TABLE IF NOT EXISTS memory_sources ("
         "patient TEXT NOT NULL, message_id TEXT NOT NULL, session_id TEXT, text TEXT, said_at TEXT, category TEXT, "
         "PRIMARY KEY (patient, message_id))")
     return conn
+
+
+def clear_sources(conn, patient: str) -> None:
+    _sources_conn(conn).execute("DELETE FROM memory_sources WHERE patient=?", (patient,))
 
 
 def save_source(patient: str, message_id: str, session_id: str, text: str, said_at: str, category: str | None) -> None:
@@ -213,6 +221,13 @@ def _group(lines: list[dict]) -> dict:
     for g in groups.values():
         g.sort(key=lambda x: x.get("created_at") or "", reverse=True)
     return groups
+
+
+def _forgotten_line(item: dict) -> dict:
+    text = (item.get("text") or "").strip()
+    return {"line_id": _with_prefix(item["id"]), "text": text, "category": infer_category(text),
+            "created_at": None, "forgotten_at": to_cn_iso(item.get("forgottenAt")),
+            "source": {"date": None, "text": None}, "restorable": bool(item.get("restore"))}
 
 
 _ADDRESS = re.compile(r"(?:称呼我?|叫我|喊我|称我)[^一-鿿A-Za-z]{0,3}([一-鿿A-Za-z]{1,6})")
@@ -371,6 +386,11 @@ class PlatformAdapter:
             raise Unavailable("memory learning is paused")
         self._known.add(subject)
 
+    async def delete_subject(self, subject: str) -> None:
+        data = await self._request("DELETE", "/subject", subject)
+        _fields(data, {"deleted": bool})
+        self._known.discard(subject)
+
     # -- records
     async def _records(self, subject: str) -> list[dict]:
         data = await self._request("GET", "/records", subject, params={"pageSize": 200}, expected=list)
@@ -413,7 +433,7 @@ class PlatformAdapter:
             raise MemoryRejected("invalid_argument", "nothing to remember", 400)
         said_at = said_at or now_iso()
         category = category if category in CATEGORIES else infer_category(statement)
-        message_id = ("m-" + re.sub(r"[^A-Za-z0-9_.:-]", "", request_id)[:60]) if request_id else _new_message_id(subject, statement, said_at)
+        message_id = remember_message_id(request_id) if request_id else _new_message_id(subject, statement, said_at)
         session_id = _session_id(subject, said_at)
         await self._ensure_subject(subject)
         save_source(subject, message_id, session_id, statement, said_at, category)
@@ -462,8 +482,10 @@ class PlatformAdapter:
             rec = await self._resolve_record(subject, line_id)
             if rec is None and not _strip_prefix(line_id).startswith(PENDING_PREFIX):
                 # may already be forgotten: report it as such rather than failing
-                if any(f.get("id") == _strip_prefix(line_id) for f in await self._forgotten(subject)):
-                    return {"line_id": _with_prefix(_strip_prefix(line_id)), "restorable": True, "already": True}
+                item = next((f for f in await self._forgotten(subject) if f["id"] == _strip_prefix(line_id)), None)
+                if item is not None:
+                    return {"line_id": _with_prefix(item["id"]), "restorable": bool(item.get("restore")),
+                            "already": True, "_line": _forgotten_line(item)}
             if rec is None:
                 raise MemoryRejected("not_found", "no such memory line (it may not be written yet)", 404)
         else:
@@ -473,7 +495,8 @@ class PlatformAdapter:
                 rec = await self._resolve_record(subject, hit["line_id"])
         if rec is not None:
             await self._forget_record(subject, rec)
-            return {"line_id": _with_prefix(rec["id"]), "restorable": True}
+            return {"line_id": _with_prefix(rec["id"]), "restorable": True,
+                    "_line": _line_from_record(subject, rec)}
         data = await self._request("POST", "/forget", subject, json_body={"statement": (text or "").strip()})
         removed = _fields(data, {"removed": int})["removed"]
         if not removed:
@@ -502,18 +525,20 @@ class PlatformAdapter:
         version = ((item.get("restore") or {}).get("expectedVersion")) or item.get("version")
         data = await self._request("POST", f"/records/{rid}/restore", subject, json_body={"expectedVersion": version})
         _fields(data, {"id": str})
-        return {"line_id": _with_prefix(rid), "restored": True}
+        line = _line_from_record(subject, data) if data.get("value") or data.get("summary") else _forgotten_line(item)
+        return {"line_id": _with_prefix(rid), "restored": True, "_line": line}
 
     async def list(self, subject: str) -> dict:
-        records, forgotten = await asyncio.gather(self._records(subject), self._forgotten(subject))
+        tasks = [asyncio.create_task(self._records(subject)), asyncio.create_task(self._forgotten(subject))]
+        try:
+            records, forgotten = await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         lines = [_line_from_record(subject, r) for r in records]
-        gone = []
-        for f in forgotten:
-            text = (f.get("text") or "").strip()
-            gone.append({"line_id": _with_prefix(f["id"]), "text": text, "category": infer_category(text),
-                         "created_at": None, "forgotten_at": to_cn_iso(f.get("forgottenAt")),
-                         "source": {"date": None, "text": None}, "restorable": bool(f.get("restore"))})
-        return {"groups": _group(lines), "forgotten": gone}
+        return {"groups": _group(lines), "forgotten": [_forgotten_line(f) for f in forgotten]}
 
     async def submit_turn(self, subject: str, turn: list[dict]) -> dict:
         kept = patient_words(turn)
@@ -584,6 +609,13 @@ class FakeAdapter:
     def tick(self, seconds: float) -> None:
         self._t += seconds
 
+    async def delete_subject(self, subject: str) -> None:
+        self._need(subject)
+        if self._persistent:
+            db.connect().execute("DELETE FROM memory_cache WHERE patient=?", (subject,))
+        else:
+            self._lines.pop(subject, None)
+
     def _need(self, subject: str) -> None:
         if not subject or not str(subject).strip():
             raise MemoryRejected("subject_required", "memory calls need a subject", 400)
@@ -641,7 +673,7 @@ class FakeAdapter:
         said_at = said_at or now_iso()
         category = category if category in CATEGORIES else infer_category(statement)
         suffix = self._new_id()
-        message_id = "m-" + request_id if request_id else f"m-fake{suffix}"
+        message_id = remember_message_id(request_id) if request_id else f"m-fake{suffix}"
         with self._edit_lines(subject) as lines:
             ln = next((ln for ln in lines.values() if ln["message_id"] == message_id), None)
             if ln is None:
@@ -651,9 +683,10 @@ class FakeAdapter:
                       "message_id": message_id, "version": 1, "status": "active", "ready_at": self._t + self.delay_s,
                       "forgotten_at": None}
                 lines[rid] = ln
+        ready = self._ready(ln)
         return {"line_id": LINE_PREFIX + PENDING_PREFIX + message_id, "category": ln["category"], "text": ln["text"],
-                "state": "completed" if self._ready(ln) else "pending", "message_id": message_id,
-                "pending": not self._ready(ln)}
+                "state": "completed" if ready else "pending", "message_id": message_id,
+                "pending": not ready, "_line": self._public(ln) if ready else None}
 
     async def recall(self, subject: str, query: str, limit: int = 8) -> list[dict]:
         self._need(subject)
@@ -696,7 +729,7 @@ class FakeAdapter:
             ln["status"] = "forgotten"
             ln["version"] += 1
             ln["forgotten_at"] = to_cn_iso(now_iso())
-        return {"line_id": ln["line_id"], "restorable": True}
+        return {"line_id": ln["line_id"], "restorable": True, "_line": self._public(ln)}
 
     async def restore(self, subject: str, line_id: str) -> dict:
         self._need(subject)
@@ -706,7 +739,7 @@ class FakeAdapter:
                 raise MemoryRejected("not_found", "that line is not in the forgotten list", 404)
             ln["status"] = "active"
             ln["version"] += 1
-        return {"line_id": ln["line_id"], "restored": True}
+        return {"line_id": ln["line_id"], "restored": True, "_line": self._public(ln)}
 
     async def list(self, subject: str) -> dict:
         self._need(subject)
