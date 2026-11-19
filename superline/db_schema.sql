@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS facts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS facts_request ON facts(patient, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS facts_patient_point ON facts(patient, point, observed_at);
+-- Child-key index for the self-reference: without it every deleted fact makes SQLite scan the whole table
+-- (a patient reset deleting ~200 facts among 1.6 M took 60 s on the lab and blocked the event loop).
+CREATE INDEX IF NOT EXISTS facts_supersedes ON facts(supersedes);
 
 CREATE TABLE IF NOT EXISTS write_results (      -- idempotency: the first result of every request id
   patient TEXT NOT NULL, request_id TEXT NOT NULL, tool TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL,
