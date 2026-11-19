@@ -33,7 +33,8 @@ def test_foryou_keeps_matched_trial_and_title_consistent_across_entrypoints(clie
 
     assert item["title"] == item["match"]["title"] == consent["title"]
     counts = item["match"]["counts"]
-    assert item["match"]["count_text"] == f"{counts['total']} 条里 {counts['not_met']} 条不符合"
+    assert counts["blocks"] + counts["unknown"] + counts["pass"] == counts["total"]
     assert "研究医生判断" in item["match"]["notice"]
     result = call(client, "trial_match_result", {"trial_id": trial_id})
     assert item["title"] in result["say"]
+    assert item["match"]["count_text"] == result["data"]["runs"][0]["count_text"]

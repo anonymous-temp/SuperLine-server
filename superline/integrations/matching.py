@@ -45,6 +45,7 @@ TERMINAL_OK = {"completed", "complete", "succeeded", "success", "done", "finishe
 TERMINAL_BAD = {"failed", "error", "errored", "cancelled", "canceled", "stopped", "timeout", "timed_out", "needs-attention", "aborted", "interrupted"}
 VERDICTS = {"eligible": "eligible", "ineligible": "ineligible", "uncertain": "uncertain", "not-assessed": "uncertain"}
 CRIT = {"satisfied": "met", "not-satisfied": "not_met", "unknown": "uncertain"}
+EFFECTS = ("pass", "blocks", "unknown")
 FAILURE_MESSAGES = {
     "vcr_not_enabled": "试验核对服务暂时未开通。",
     "unavailable": "现在取不到试验核对服务，请稍后再试。",
@@ -353,12 +354,28 @@ def public_result(j: dict) -> dict:
            "started_at": j["started_at"], "phase": j.get("phase")}
     if j["status"] == "done":
         out.update({k: res.get(k) for k in ("verdict", "criteria", "counts", "open_questions", "finished_at", "rounds", "recommendation", "report_artifact")})
+        counts = res.get("counts") or {}
+        criteria = res.get("criteria") or []
+        if not all(effect in counts for effect in EFFECTS) or any("effect" not in c for c in criteria):
+            criteria = [dict(c, effect=_criterion_effect(c["kind"], c["verdict"])) for c in criteria]
+            out["criteria"] = criteria
+            out["counts"] = {"total": len(criteria), **counts, **_effect_counts(criteria)}
     elif j["status"] == "failed":
         out.update({"error": res.get("error") or j.get("error"), "finished_at": res.get("finished_at") or j.get("finished_at")})
     return out
 
 
 # ---------------------------------------------------------------- mapping the match_report
+
+def _criterion_effect(kind: str, verdict: str) -> str:
+    if verdict == "uncertain":
+        return "unknown"
+    return "pass" if (verdict == "met") == (kind == "inclusion") else "blocks"
+
+
+def _effect_counts(criteria: list[dict]) -> dict:
+    return {effect: sum(c["effect"] == effect for c in criteria) for effect in EFFECTS}
+
 
 def _first(d: dict, *keys, default=None):
     for k in keys:
@@ -422,12 +439,13 @@ def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:
         needs = _first(c, "missingFact", "missing_fact", "needs")
         if verdict == "uncertain" and (not isinstance(needs, str) or not needs.strip()):
             needs = criterion_needs(trial, c.get("criterionId"), str(text), kind)
-        effect = "unknown" if verdict == "uncertain" else ("pass" if (verdict == "met") == (kind == "inclusion") else "blocks")
+        effect = _criterion_effect(kind, verdict)
         out.append({"id": str(c.get("criterionId") or f"criterion:{i}"), "text": str(text), "kind": kind, "verdict": verdict, "effect": effect,
                     "evidence": str(_first(c, "reason", "evidence", default="")), "needs": needs,
                     "basis": c.get("basis")})
     counts = {"met": sum(1 for c in out if c["verdict"] == "met"), "not_met": sum(1 for c in out if c["verdict"] == "not_met"),
-              "uncertain": sum(1 for c in out if c["verdict"] == "uncertain"), "not_applicable": na, "total": len(out)}
+              "uncertain": sum(1 for c in out if c["verdict"] == "uncertain"), "not_applicable": na, "total": len(out),
+              **_effect_counts(out)}
     verdict = VERDICTS[eligibility]
     questions = report.get("openQuestions", [])
     unresolved = row.get("unresolvedFacts", [])

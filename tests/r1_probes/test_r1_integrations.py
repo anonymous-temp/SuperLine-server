@@ -585,7 +585,7 @@ def test_I10_every_uncertain_criterion_says_what_would_settle_it():
     res = m.map_report(rep, "NCT04972669", cat.get("NCT04972669"))
     job = {"job_id": "tm_r1", "patient": ZHOU, "trial_id": "NCT04972669", "status": "done", "started_at": clock.iso(),
            "result": {**res, "finished_at": clock.iso()}}
-    uncertain = [c for c in TT._run_summary(job)["criteria"] if c["verdict"] == "不确定"]
+    uncertain = [c for c in TT._run_summary(job)["criteria"] if c["verdict"] == "待确认"]
     assert uncertain and all(c.get("needs") for c in uncertain), uncertain
     assert any("临床 T 分期" in criterion["needs"] for criterion in uncertain)
 

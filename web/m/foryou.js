@@ -62,6 +62,16 @@ function trialCard(item, notice) {
     if (match.count_text) card.append(element("p", match.count_text));
     if (match.error?.message) card.append(element("p", match.error.message));
     if (match.open_questions?.length) list(card, match.open_questions);
+    if (match.criteria?.length) {
+      const details = element("details");
+      details.append(element("summary", "查看逐条核对结果"));
+      list(details, match.criteria.map(criterion => [
+        `${criterion.kind} · ${criterion.text} · ${criterion.verdict}`,
+        criterion.reason,
+        criterion.needs,
+      ].filter(Boolean).join("。")));
+      card.append(details);
+    }
   } else {
     const fit = item.fit_status === "eligible" ? "可能适合" : "可能适合，还需要确认";
     card.append(element("p", `${fit}${item.recruiting ? ` · ${item.recruiting}` : ""}`, "fit-line"));

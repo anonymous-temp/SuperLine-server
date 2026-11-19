@@ -99,9 +99,10 @@ async def test_full_flow_start_result_notify(env):
     run = done["data"]["runs"][0]
     assert run["status"] == "done" and run["verdict"] == "ineligible" and run["counts"]["not_met"] >= 1
     assert NOTICE in done["say"] and run["notice"] == NOTICE and size(done) <= 3500
-    # not_met listed before met
+    # Blockers first, followed by unknowns and passes.
     verdicts = [c["verdict"] for c in run["criteria"]]
-    assert verdicts == sorted(verdicts, key={"不符合": 0, "不确定": 1, "符合": 2}.get)
+    rank = {"不符合": 0, "有排除情况": 0, "待确认": 1, "符合": 2, "未发现排除情况": 2}
+    assert verdicts == sorted(verdicts, key=rank.get)
     # inbox message + card
     assert len(env.inbox.messages) == 1
     msg = env.inbox.messages[0]

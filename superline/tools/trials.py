@@ -21,7 +21,11 @@ from .registry import ToolError
 NOTICE = cat.NOTICE
 VERDICT_ZH = {"eligible": "看起来符合", "ineligible": "看起来不符合", "uncertain": "还不能确定"}
 VERDICT_SHORT = {"eligible": "符合", "ineligible": "不符合", "uncertain": "不确定"}
-CRIT_ZH = {"met": "符合", "not_met": "不符合", "uncertain": "不确定"}
+CRIT_ZH = {
+    "inclusion": {"pass": "符合", "blocks": "不符合", "unknown": "待确认"},
+    "exclusion": {"pass": "未发现排除情况", "blocks": "有排除情况", "unknown": "待确认"},
+}
+EFFECT_ORDER = {"blocks": 0, "unknown": 1, "pass": 2}
 MAX_BODY = 3000          # characters of JSON a result may carry (the transport truncates at 3,500)
 START_TIMEOUT = 3.0
 
@@ -66,7 +70,15 @@ def _next_step(status: str) -> str:
     return f"补上这些信息后更好判断。您也可以在确认卡上同意逐条核对。{NOTICE}。"
 
 
-def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int = 10) -> dict:
+def _count_text(counts: dict) -> str:
+    total, blocks, unknown = counts["total"], counts["blocks"], counts["unknown"]
+    if blocks == unknown == 0:
+        return f"{total} 条都没发现问题"
+    text = f"{total} 条里 {blocks} 条不符合"
+    return f"{text}、{unknown} 条待确认" if unknown else text
+
+
+def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10) -> dict:
     t = cat.get(j["trial_id"]) or {}
     out = {"job_id": j["job_id"], "trial_id": j["trial_id"], "title": t.get("title_zh", j["trial_id"]), "status": j["status"],
            "started_at": j["started_at"], "notice": NOTICE}
@@ -82,29 +94,53 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int = 10) ->
     else:
         out["verdict"] = res.get("verdict")
         out["verdict_zh"] = VERDICT_ZH.get(res.get("verdict"), "")
-        counts = res.get("counts") or {}
+        counts = res["counts"]
         out["counts"] = counts
-        uncertain = counts.get("uncertain", 0)
+        unknown = counts["unknown"]
         verdict = res.get("verdict")
         if verdict in ("eligible", "ineligible"):
             out["label"] = VERDICT_SHORT[verdict]
         else:
-            out["label"] = f"还有 {uncertain} 条待确认" if uncertain else "还需确认"
-        if "total" in counts:
-            out["count_text"] = f"{counts['total']} 条里 {counts.get('not_met', 0)} 条不符合"
+            out["label"] = f"还有 {unknown} 条待确认" if unknown else "还需确认"
+        if counts["total"]:
+            out["count_text"] = _count_text(counts)
         out["finished_at"] = res.get("finished_at")
         out["open_questions"] = [_short(str(q), 40) for q in (res.get("open_questions") or [])][:6]
         if with_criteria:
             crit = res.get("criteria") or []
-            rank = {"not_met": 0, "uncertain": 1, "met": 2}
-            crit = sorted(crit, key=lambda c: (rank[c["verdict"]], crit.index(c)))
+            crit = sorted(crit, key=lambda c: EFFECT_ORDER[c["effect"]])
             out["criteria"] = [{"text": _short(c["text"], 70), "kind": "入选" if c["kind"] == "inclusion" else "排除",
-                                "verdict": CRIT_ZH[c["verdict"]], "reason": _short(c.get("evidence", ""), 70),
-                                **({"needs": _short(str(c["needs"]), 40)} if c.get("needs") and c["verdict"] == "uncertain" else {})}
+                                "verdict": CRIT_ZH[c["kind"]][c["effect"]], "reason": _short(c.get("evidence", ""), 70),
+                                **({"needs": _short(str(c["needs"]), 40)} if c.get("needs") and c["effect"] == "unknown" else {})}
                                for c in crit[:max_criteria]]
-            if len(crit) > max_criteria:
-                out["criteria_omitted"] = len(crit) - max_criteria
+            omitted = len(crit) - len(out["criteria"])
+            if omitted:
+                out["criteria_omitted"] = omitted
     return out
+
+
+def _match_say(title: str, result: dict) -> str:
+    counts = result["counts"]
+    verdict = VERDICT_ZH.get(result["verdict"], VERDICT_ZH["uncertain"])
+    parts = [f"《{_short(title, 65)}》逐条核对结果：{verdict}。"]
+    if counts["blocks"]:
+        blockers = [c for c in result["criteria"] if c["effect"] == "blocks"]
+        inclusion = sum(c["kind"] == "inclusion" for c in blockers)
+        exclusion = len(blockers) - inclusion
+        groups = []
+        if inclusion:
+            groups.append(f"{inclusion} 条入选条件不符合")
+        if exclusion:
+            groups.append(f"{exclusion} 条有排除情况")
+        reasons = [_short(c["evidence"] or c["text"], 48).rstrip("。；") for c in blockers[:3]]
+        parts.append(f"主要是 {'、'.join(groups)}：{'；'.join(reasons)}。")
+    if counts["unknown"]:
+        parts.append(f"还有 {counts['unknown']} 条待确认。")
+    if counts["pass"]:
+        parts.append(f"其余 {counts['pass']} 条符合或没有发现排除情况。" if counts["blocks"] or counts["unknown"]
+                     else f"{_count_text(counts)}。")
+    parts.append(f"{NOTICE}。")
+    return "".join(parts)
 
 
 def _fit_size(data: dict, key: str) -> dict:
@@ -201,7 +237,6 @@ async def trial_match_result(ctx, args: dict) -> dict:
         return {"data": {"runs": [], "notice": NOTICE},
                 "say": "还没有做过逐条核对。您可以先看看初筛结果。", "as_of": clock.iso()}
     runs = [_run_summary(j, with_criteria=(i < 2)) for i, j in enumerate(jobs[:5])]
-    data = _fit_size({"runs": runs, "notice": NOTICE}, "runs")
     head = runs[0]
     if head["status"] in ("queued", "running"):
         minutes = store.duration_estimate()
@@ -210,9 +245,8 @@ async def trial_match_result(ctx, args: dict) -> dict:
     elif head["status"] == "failed":
         say = f"《{head['title']}》{head['error']['message']}"
     else:
-        c = head.get("counts") or {}
-        say = (f"《{head['title']}》逐条核对结果：{head['verdict_zh']}（符合 {c.get('met', 0)} 条，不符合 {c.get('not_met', 0)} 条，还不确定 {c.get('uncertain', 0)} 条）。"
-               f"{NOTICE}。")
+        say = _match_say(head["title"], matching.public_result(jobs[0]))
+    data = _fit_size({"runs": runs, "notice": NOTICE}, "runs")
     return {"data": data, "say": say, "as_of": clock.iso()}
 
 
@@ -228,22 +262,30 @@ def notify_done(job: dict) -> None:
     patient, tid = job["patient"], job["trial_id"]
     t = cat.get(tid) or {"title_zh": tid}
     title = t["title_zh"]
-    res = job.get("result") or {}
+    res = matching.public_result(job)
     if job["status"] == "done":
         verdict = res.get("verdict", "uncertain")
-        c = res.get("counts") or {}
+        counts = res["counts"]
         crit = res.get("criteria") or []
-        why = [_short(x.get("evidence") or x["text"], 60) for x in crit if x["verdict"] == "met"][:4]
-        unknown = [_short(str(x["needs"]), 40) for x in crit if x["verdict"] == "uncertain" and x.get("needs")][:4] \
+        why = [_short(x.get("evidence") or x["text"], 60) for x in crit if x["effect"] == "pass"][:4]
+        unknown = [_short(str(x["needs"]), 40) for x in crit if x["effect"] == "unknown" and x.get("needs")][:4] \
             or [_short(str(q), 40) for q in (res.get("open_questions") or [])][:4]
-        blockers = [_short(x["text"], 50) for x in crit if x["effect"] == "blocks"][:2]
+        blockers = [f"{CRIT_ZH[x['kind']]['blocks']}：{_short(x.get('evidence') or x['text'], 50)}"
+                    for x in crit if x["effect"] == "blocks"][:3]
         step = {"eligible": f"可以联系研究团队了解入组流程。{NOTICE}。",
                 "ineligible": f"目前有不符合的条目，可以问问研究医生是否有例外。{NOTICE}。"}.get(
             verdict, f"把还缺的检查结果告诉研究医生，由医生判断。{NOTICE}。")
+        count_text = _count_text(counts) if counts["total"] else ""
+        if count_text:
+            step = f"{count_text}。{step}"
         card = _make_card(patient, "push.trial", title,
-                          {"trial_id": tid, "title": title, "why": why or blockers, "unknown": unknown, "next_step": step})
-        speak = _short(f"“{title}”核对完了：{VERDICT_ZH[verdict]}，符合{c.get('met', 0)}条、不符合{c.get('not_met', 0)}条、不确定{c.get('uncertain', 0)}条。{NOTICE}。", 118)
-        hint = _short("试验逐条核对已完成。先用 trial_match_result 现查，再用两三句话告诉他结论、哪几条不符合、哪几条还要补什么检查；"
+                          {"trial_id": tid, "title": title, "why": blockers or why, "unknown": unknown, "next_step": step})
+        summary = f"核对完了：{VERDICT_ZH[verdict]}。"
+        if count_text:
+            summary += f"{count_text}。"
+        summary += f"{NOTICE}。"
+        speak = f"“{_short(title, 116 - len(summary))}”{summary}"
+        hint = _short("试验逐条核对已完成。先用 trial_match_result 现查，按 say 告诉他结论和挡住入组的原因，再说明待确认的项目；"
                       f"要说明“{NOTICE}”。不要说他能入组。", 590)
         _post(patient, speak, hint, card)
         bus.publish({"kind": "trial.match_result", "source": "system", "actor": {"type": "trial", "id": tid},
@@ -285,7 +327,7 @@ def trials_view(patient: str = ids.ZHOU, limit: int = 6) -> dict:
         if extra >= limit and not has_run:          # the cap applies to suggestions; trials he asked about always show
             continue
         items.append({**_fit_item(r), "fit_status": r["status"], "next_step": _next_step(r["status"]),
-                      "match": _run_summary(runs[r["trial_id"]], max_criteria=8) if has_run else None})
+                      "match": _run_summary(runs[r["trial_id"]], max_criteria=None) if has_run else None})
         extra += 0 if has_run else 1
     return {"patient": patient, "trials": items, "counts": res["counts"], "notice": f"{NOTICE}。",
             "as_of": clock.iso()}

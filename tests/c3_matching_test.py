@@ -45,7 +45,8 @@ async def test_happy_path_maps_three_kinds_and_follows_the_contract(tmp_db):
     ad, store = make(p, tmp_db)
     jid, res = await run_one(ad)
     assert res["status"] == "done" and res["verdict"] == "uncertain"
-    assert res["counts"] == {"met": 2, "not_met": 2, "uncertain": 1, "not_applicable": 1, "total": 5}
+    assert res["counts"] == {"met": 2, "not_met": 2, "uncertain": 1, "not_applicable": 1, "total": 5,
+                             "pass": 2, "blocks": 2, "unknown": 1}
     kinds = {c["verdict"] for c in res["criteria"]}
     assert kinds == {"met", "not_met", "uncertain"}
     # exclusion that is met blocks; exclusion not met passes
