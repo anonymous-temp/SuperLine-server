@@ -658,7 +658,8 @@ class PlatformExecutor:
                 store.record_runtime_stopped(name)
             if project["delete_project"]:
                 try:
-                    await self.client.request("DELETE", f"/api/projects/{pid}", where="delete_project",
+                    # The platform deletes a project only with its exact id echoed back as `confirm`.
+                    await self.client.request("DELETE", f"/api/projects/{pid}", where="delete_project", json_body={"confirm": pid},
                                               headers={"X-Open-Science-Project": pid}, ok=(200, 202, 204, 404))
                 except (MatchFailed, Unavailable) as exc:
                     log.warning("match project %s delete_project failed: %s", pid, exc)

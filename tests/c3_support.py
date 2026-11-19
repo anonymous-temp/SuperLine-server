@@ -158,6 +158,11 @@ class FakePlatform:
             assert path == f"/api/projects/{project}"
             self.project_events.append(("delete", project))
             assert project not in self.runtimes
+            body = json.loads(req.content or b"{}")
+            if not isinstance(body.get("confirm"), str):
+                return self._err(400, "invalid_payload")
+            if body["confirm"] != project:
+                return self._err(400, "delete_confirmation_required")
             if self.delete_failures > 0:
                 self.delete_failures -= 1
                 return self._err(503, "unavailable")
