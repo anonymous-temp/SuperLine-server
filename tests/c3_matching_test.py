@@ -60,7 +60,9 @@ async def test_happy_path_maps_three_kinds_and_follows_the_contract(tmp_db):
     want = ["POST /api/auth/login", "GET /api/me", "GET /api/projects", "POST /api/projects", "POST /api/runtime/sessions",
             "PUT /api/research-sessions/sess_1", "GET /api/patient-matching", "POST /api/agent-runs/dispatch"]
     assert paths[:len(want)] == want
-    assert paths[-2:] == ["GET /api/runtime/sessions/sess_1/transcript", f"GET {p.ARTIFACT}"]
+    assert paths[-4:] == ["GET /api/runtime/sessions/sess_1/transcript", f"GET {p.ARTIFACT}",
+                          "POST /api/commands/stop_runtime", "DELETE /api/projects/proj_1"]
+    assert p.project_events == [("create", "proj_1"), ("stop", "proj_1"), ("delete", "proj_1")]
     assert p.errors == []
     # the dispatched text: summary, trial id, instruction; no name
     d = next(iter(p.dispatches.values()))
@@ -73,7 +75,8 @@ async def test_happy_path_maps_three_kinds_and_follows_the_contract(tmp_db):
     assert j["result"]["report_artifact"] == p.ARTIFACT
 
 
-async def test_project_is_reused_across_jobs(tmp_db):
+async def test_project_is_reused_across_jobs_with_switch_off(tmp_db, monkeypatch):
+    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", "0")
     p = FakePlatform()
     ad, _ = make(p, tmp_db)
     await run_one(ad)
@@ -81,6 +84,101 @@ async def test_project_is_reused_across_jobs(tmp_db):
     await run_one(ad, "NCT06511141")
     assert [c for c in p.calls if c == ("POST", "/api/projects")] == [("POST", "/api/projects")]
     assert p.logins == 1
+    assert p.projects[0]["name"] == m.PROJECT_NAME and p.runtime_stops == 0
+
+
+@pytest.mark.parametrize("isolated", [True, False])
+async def test_cross_study_model_denial(tmp_db, monkeypatch, isolated):
+    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", "1" if isolated else "0")
+    p = FakePlatform(reject_multiple_studies=True)
+    ad, store = make(p, tmp_db)
+    first_jid, first = await run_one(ad)
+    p.report = sample_report("NCT06511141")
+    second_jid, second = await run_one(ad, "NCT06511141")
+    assert first["status"] == "done"
+    if isolated:
+        assert second["status"] == "done" and p.model_denials == []
+        assert store.get(first_jid)["project_id"] != store.get(second_jid)["project_id"]
+        assert p.project_events == [(action, f"proj_{i}") for i in (1, 2) for action in ("create", "stop", "delete")]
+        assert p.projects == []
+    else:
+        assert second["status"] == "failed" and second["error"]["code"] == "runtime_session_error"
+        assert p.model_denials == [(403, "vcr_cloud_processing_not_authorized")] * 2
+    assert p.max_active == 1
+
+
+async def test_legacy_runtime_is_stopped_before_allocating_an_isolated_project(tmp_db, monkeypatch):
+    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", "0")
+    p = FakePlatform()
+    old, _ = make(p, tmp_db)
+    _, first = await run_one(old)
+    assert first["status"] == "done" and p.runtimes == {"proj_1"}
+    monkeypatch.delenv("SUPERLINE_MATCH_PROJECT_PER_JOB")
+    new, _ = make(p, tmp_db)
+    _, second = await run_one(new)
+    assert second["status"] == "done" and p.max_active == 1
+    assert p.project_events.index(("stop", "proj_1")) < p.project_events.index(("create", "proj_2"))
+    assert [project["name"] for project in p.projects] == [m.PROJECT_NAME]
+
+
+async def test_resume_retries_delete_without_reopening_finished_job(tmp_db, caplog):
+    p = FakePlatform(delete_failures=1)
+    original, _ = make(p, tmp_db)
+    jid, result = await run_one(original)
+    assert result["status"] == "done"
+    assert p.runtimes == set() and len(p.projects) == 1
+    assert "delete_project" in caplog.text
+    await original.aclose()
+    restarted, _ = make(p, tmp_db)
+    assert await restarted.resume() == 0
+    await restarted.service.wait_idle(5)
+    assert await restarted.result(jid) == result and p.projects == []
+    assert p.project_events == [("create", "proj_1"), ("stop", "proj_1"), ("delete", "proj_1"), ("delete", "proj_1")]
+
+
+async def test_project_limit_cleans_own_leftovers_and_retries_once(tmp_db):
+    p = FakePlatform(delete_failures=2, project_limit=1)
+    ad, _ = make(p, tmp_db)
+    _, first = await run_one(ad)
+    _, second = await run_one(ad)
+    assert first["status"] == second["status"] == "done"
+    assert p.project_events.count(("limit", "")) == 1
+    assert p.project_events[-5:] == [("limit", ""), ("delete", "proj_1"), ("create", "proj_2"),
+                                    ("stop", "proj_2"), ("delete", "proj_2")]
+
+
+async def test_project_limit_still_full_reports_clear_error(tmp_db):
+    p = FakePlatform(project_limit=1)
+    p.projects.append({"id": "other", "name": "unrelated"})
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "failed"
+    assert res["error"]["where"] == "create_project" and res["error"]["code"] == "project_limit_exceeded"
+    assert p.project_events == [("limit", ""), ("limit", "")]
+    assert p.projects == [{"id": "other", "name": "unrelated"}]
+
+
+async def test_unconfirmed_stop_prevents_a_second_runtime(tmp_db):
+    p = FakePlatform(stop_failures=100)
+    ad, _ = make(p, tmp_db)
+    _, first = await run_one(ad)
+    _, second = await run_one(ad)
+    assert first["status"] == "done" and p.runtimes == {"proj_1"}
+    assert second["status"] == "failed" and second["error"]["code"] == "runtime_cleanup_pending"
+    assert p.sessions == p.max_active == 1 and ("delete", "proj_1") not in p.project_events
+    p.stop_failures = 0
+    restarted, _ = make(p, tmp_db)
+    await restarted.resume()
+    await restarted.service.wait_idle(5)
+    assert p.runtimes == set() and p.projects == []
+
+
+async def test_cancelled_platform_run_releases_its_project(tmp_db):
+    p = FakePlatform(cancel_run=True)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["code"] == "run_cancelled"
+    assert p.project_events == [("create", "proj_1"), ("stop", "proj_1"), ("delete", "proj_1")]
 
 
 async def test_continuation_rounds_are_followed(tmp_db):
@@ -101,6 +199,7 @@ async def test_run_failure_ends_job_with_precise_step(tmp_db):
     jid, res = await run_one(ad)
     assert res["status"] == "failed" and res["error"]["where"] == "follow_run" and res["error"]["code"] == "run_failed"
     assert store.get(jid)["status"] == "failed" and store.get(jid)["finished_at"]
+    assert p.project_events[-2:] == [("stop", "proj_1"), ("delete", "proj_1")]
 
 
 async def test_missing_report_artifact_is_a_failure_not_an_invention(tmp_db):
@@ -386,7 +485,8 @@ async def test_report_path_is_found_in_run_events_when_transcript_lacks_it(tmp_d
     assert res["status"] == "done" and res["report_artifact"] == FakePlatform.ARTIFACT
 
 
-async def test_failed_job_can_be_reopened_and_continues_the_same_run(tmp_db):
+async def test_failed_job_can_be_reopened_and_continues_the_same_run(tmp_db, monkeypatch):
+    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", "0")
     p = FakePlatform(transcript_has_report=False)
     ad, store = make(p, tmp_db)
     jid, res = await run_one(ad)
@@ -400,9 +500,45 @@ async def test_failed_job_can_be_reopened_and_continues_the_same_run(tmp_db):
 
 
 async def test_broken_platform_runtime_is_restarted_once(tmp_db):
-    """A long-idle platform runtime fails every run with runtime_session_error: stop it, new session, retry once."""
+    """The single runtime retry uses a new project, session and dispatch."""
     p = FakePlatform(broken_runtime_runs=1)
     ad, store = make(p, tmp_db)
     jid, res = await run_one(ad)
     assert res["status"] == "done", res
-    assert p.runtime_stops == 1 and p.sessions >= 2
+    assert p.runtime_stops == p.sessions == 2 and p.max_active == 1
+    assert p.project_events == [(action, f"proj_{i}") for i in (1, 2) for action in ("create", "stop", "delete")]
+    assert list(p.dispatches) == [f"sl-{jid}-1", f"sl-{jid}-2"]
+
+
+async def test_runtime_retry_budget_survives_server_restart(tmp_db):
+    p = FakePlatform(broken_runtime_runs=1, freeze=True)
+    original, store = make(p, tmp_db)
+    started = await original.start("summary", cat.get(TRIAL), patient=ZHOU)
+    jid = started["job_id"]
+    retry_dispatch = f"sl-{jid}-2"
+    async with asyncio.timeout(5):
+        while store.get(jid)["dispatch_id"] != retry_dispatch:
+            await asyncio.sleep(0.01)
+    await original.aclose()
+    p.dispatches[retry_dispatch]["broken"] = True
+    restarted, _ = make(p, tmp_db)
+    assert await restarted.resume() == 1
+    await restarted.service.wait_idle(5)
+    assert (await restarted.result(jid))["error"]["code"] == "runtime_session_error"
+    assert list(p.dispatches) == [f"sl-{jid}-1", retry_dispatch] and p.projects == []
+
+
+async def test_project_created_before_a_lost_response_is_cleaned(tmp_db):
+    import httpx
+
+    def lose_create_response(req, orig):
+        response = orig(req)
+        if req.method == "POST" and req.url.path == "/api/projects":
+            raise httpx.ReadError("response lost", request=req)
+        return response
+
+    p = _wrap(FakePlatform(), lose_create_response)
+    ad, _ = make(p, tmp_db)
+    _, res = await run_one(ad)
+    assert res["status"] == "failed" and res["error"]["code"] == "unavailable"
+    assert p.project_events == [("create", "proj_1"), ("stop", "proj_1"), ("delete", "proj_1")]

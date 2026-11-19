@@ -2,7 +2,7 @@
 platform-routes.md).
 
 The platform has no matching API: the work is a conversation. `PlatformAdapter` drives it over HTTP as
-the dedicated service account — login, one reusable project `superline-matching`, a runtime session in
+the dedicated service account — login, an isolated project per attempt, a runtime session in
 open-domain mode, wait for the patient-matching plugin to become effective, dispatch one human message
 (patient summary + trial id + instruction), follow the run (and the automatic continuation rounds), then
 read the `match_report` artifact and map its verdicts.
@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -44,6 +45,8 @@ FAILURE_MESSAGES = {
     "vcr_not_enabled": "试验核对服务暂时未开通。",
     "unavailable": "现在取不到试验核对服务，请稍后再试。",
     "runtime_limit_exceeded": "试验核对服务正忙，请稍后再试。",
+    "runtime_cleanup_pending": "上一次试验核对仍在清理，请稍后再试。",
+    "project_limit_exceeded": "试验核对的项目数量已达上限，请稍后再试。",
     "agent_run_active": "试验核对服务正忙，请稍后再试。",
     "run_timeout": "试验核对超时，请稍后再试。",
     "report_missing": "这次核对没有生成报告，可以重新核对。",
@@ -69,6 +72,9 @@ STATE_DDL = """CREATE TABLE IF NOT EXISTS trial_run_state (
   job_id TEXT PRIMARY KEY, summary TEXT NOT NULL, project_id TEXT, session_id TEXT, run_id TEXT, dispatch_id TEXT,
   round INTEGER NOT NULL DEFAULT 0, phase TEXT NOT NULL DEFAULT 'queued', error_json TEXT, progress_json TEXT, updated_at TEXT NOT NULL)"""
 STATE_COLS = {"summary", "project_id", "session_id", "run_id", "dispatch_id", "round", "phase", "error_json", "progress_json"}
+PROJECT_DDL = """CREATE TABLE IF NOT EXISTS trial_project_cleanup (
+  name TEXT PRIMARY KEY, job_id TEXT NOT NULL, project_id TEXT,
+  runtime_stopped INTEGER NOT NULL DEFAULT 0, delete_project INTEGER NOT NULL)"""
 
 
 class JobStore:
@@ -79,6 +85,7 @@ class JobStore:
     def conn(self):
         c = self._conn or db.connect()
         c.execute(STATE_DDL)
+        c.execute(PROJECT_DDL)
         return c
 
     def create(self, patient: str, trial_id: str, summary: str) -> str:
@@ -134,6 +141,28 @@ class JobStore:
     def open_jobs(self) -> list[dict]:
         ids_ = [r[0] for r in self.conn.execute("SELECT job_id FROM trial_runs WHERE status IN ('queued','running') ORDER BY started_at, rowid")]
         return [self.get(i) for i in ids_]
+
+    def track_project(self, name: str, job_id: str, project_id: str | None = None, *, delete_project: bool = True):
+        self.conn.execute(
+            "INSERT INTO trial_project_cleanup(name, job_id, project_id, delete_project) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(name) DO UPDATE SET project_id=coalesce(excluded.project_id, project_id)",
+            (name, job_id, project_id, delete_project),
+        )
+
+    def pending_projects(self) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT p.* FROM trial_project_cleanup p LEFT JOIN trial_runs r USING(job_id) "
+            "LEFT JOIN trial_run_state s USING(job_id) "
+            "WHERE coalesce(r.status, '') NOT IN ('queued', 'running') "
+            "OR (p.project_id IS NOT NULL AND p.project_id IS NOT s.project_id) "
+            "ORDER BY p.rowid")
+        return [dict(row) for row in rows]
+
+    def record_runtime_stopped(self, name: str):
+        self.conn.execute("UPDATE trial_project_cleanup SET runtime_stopped=1 WHERE name=?", (name,))
+
+    def forget_project(self, name: str):
+        self.conn.execute("DELETE FROM trial_project_cleanup WHERE name=?", (name,))
 
     def for_patient(self, patient: str, trial_id: str | None = None) -> list[dict]:
         q, a = "SELECT job_id FROM trial_runs WHERE patient=?", [patient]
@@ -214,9 +243,9 @@ class MatchService:
         return public_result(j)
 
     async def resume(self) -> int:
-        """Call at startup: re-queue unfinished jobs (a `running` job continues from its persisted phase)."""
+        """Resume unfinished jobs and retry cleanup even when there are no open jobs."""
         n = len(self.store.open_jobs())
-        if n:
+        if n or (getattr(self.executor, "cleanup_pending", None) and self.store.pending_projects()):
             self._ensure_worker()
         return n
 
@@ -232,6 +261,9 @@ class MatchService:
                 pass
 
     async def _worker(self) -> None:
+        cleanup = getattr(self.executor, "cleanup_pending", None)
+        if cleanup:
+            await cleanup(self.store)
         while True:
             jobs = self.store.open_jobs()
             if not jobs:                      # check-and-exit is synchronous: start() can never miss a live worker
@@ -240,6 +272,8 @@ class MatchService:
             # a job that was already running (restart) goes first
             job = next((j for j in jobs if j["status"] == "running"), jobs[0])
             await self._run(job)
+            if cleanup:
+                await cleanup(self.store)
 
     async def _run(self, job: dict) -> None:
         jid = job["job_id"]
@@ -424,11 +458,13 @@ class PlatformClient:
         self.csrf = token
 
     async def request(self, method: str, path: str, *, where: str, json_body=None, params=None, headers=None,
-                      ok: tuple[int, ...] = (200, 201, 202), stream_seconds: float | None = None) -> httpx.Response:
+                      ok: tuple[int, ...] = (200, 201, 202), stream_seconds: float | None = None,
+                      project_scoped: bool = True) -> httpx.Response:
         if self._http is None:
             await self.login()
         for attempt in (0, 1):
-            h = {"X-Request-Id": _rid(), **({"X-Open-Science-Project": self.project} if self.project else {}), **(headers or {})}
+            project = {"X-Open-Science-Project": self.project} if project_scoped and self.project else {}
+            h = {"X-Request-Id": _rid(), **project, **(headers or {})}
             if method.upper() not in ("GET", "HEAD", "OPTIONS"):
                 h["X-Open-Science-CSRF"] = self.csrf or ""
             try:
@@ -481,6 +517,15 @@ def _response_id(data):
     return str(value)
 
 
+def _is_project_limit(exc: MatchFailed) -> bool:
+    if exc.code in {"project_limit", "project_limit_exceeded", "project_limit_reached",
+                    "project_quota_exceeded", "too_many_projects", "max_projects_reached"}:
+        return True
+    message = exc.message.casefold()
+    return (bool(re.search(r"too many projects|projects?.{0,25}(?:limit|quota)|(?:limit|maximum).{0,25}projects?", message))
+            or ("项目" in message and any(word in message for word in ("已满", "上限", "最多", "最大"))))
+
+
 # ---------------------------------------------------------------- the platform conversation
 
 def dispatch_text(summary: str, trial: dict) -> str:
@@ -516,58 +561,168 @@ class PlatformExecutor:
         self.poll_s, self.plugin_timeout_s, self.run_timeout_s = poll_s, plugin_timeout_s, run_timeout_s
         self.grace_polls, self.session_retry_s, self.plugin_step_s = grace_polls, session_retry_s, plugin_step_s
         self.on_report = on_report                  # e.g. keep the raw report next to a live check
+        self.project_per_job = os.environ.get("SUPERLINE_MATCH_PROJECT_PER_JOB", "1") == "1"
+        self._stopped_shared: str | None = None
 
     async def execute(self, ctx: JobContext) -> dict:
         c = self.client
         project_id = ctx.job.get("project_id")
+        isolated = ctx.job["progress"].get("isolated_project", False)
+        if ctx.job.get("phase") == "failed" and isolated:
+            # An operator can reopen a failed job after its old project has already been retired.
+            self._reset_attempt(ctx, isolated=True)
+            project_id = None
         if not project_id:
-            me = response_object(await c.request("GET", "/api/me", where="check_features"))
+            me = response_object(await c.request("GET", "/api/me", where="check_features", project_scoped=False))
             features = me.get("features")
             if not isinstance(features, dict):
                 raise Unavailable("matching platform response is missing feature flags")
             if not features.get("vcr"):
                 raise MatchFailed("check_features", "this account has no patient-matching (vcr) feature on the platform", "vcr_not_enabled")
             project_id = await self._project(ctx)
-        c.project = project_id
-        for attempt in (1, 2):
-            session_id = ctx.job.get("session_id") or await self._session(ctx, project_id)
+        while True:
+            c.project = project_id
+            progress = ctx.job["progress"]
+            isolated = progress.get("isolated_project", False)
+            if self.project_per_job and not isolated:
+                ctx.store.track_project(PROJECT_NAME, ctx.job_id, project_id, delete_project=False)
+            session_id = ctx.job.get("session_id")
+            if not session_id:
+                await self._require_stopped(ctx.store)
+                session_id = await self._session(ctx, project_id)
             if ctx.job.get("phase") not in ("plugin", "dispatched", "following", "reading"):
                 await self._plugin(ctx, project_id, session_id)
             if not ctx.job.get("run_id"):
-                await self._dispatch(ctx, session_id, attempt)
+                await self._dispatch(ctx, session_id, progress.get("attempt", 1))
             try:
                 await self._follow(ctx, session_id)
             except MatchFailed as e:
-                # A long-idle project runtime can be left broken on the platform: every run then fails within
-                # seconds with errorCode runtime_session_error. Stop our own runtime, open a new session, retry once.
-                if e.code != "runtime_session_error" or attempt == 2:
+                retried = progress.get("runtime_retried", (ctx.job.get("dispatch_id") or "").endswith("-2"))
+                if e.code != "runtime_session_error" or retried:
                     raise
-                await self._restart_runtime(project_id)
-                ctx.save(session_id=None, run_id=None, dispatch_id=None, phase="project")
+                if isolated or self.project_per_job:
+                    # Detach first so cleanup can retire this attempt across a process restart.
+                    self._reset_attempt(ctx, isolated=True, runtime_retried=True)
+                    project_id = await self._project(ctx)
+                else:
+                    await self._restart_runtime(project_id)
+                    self._reset_attempt(ctx, isolated=False, runtime_retried=True)
                 continue
             return await self._read(ctx, session_id)
-        raise MatchFailed("follow_run", "the run failed twice after restarting the runtime", "runtime_session_error")
+
+    @staticmethod
+    def _reset_attempt(ctx: JobContext, *, isolated: bool, runtime_retried: bool = False) -> None:
+        ctx.save(project_id=None if isolated else ctx.job["project_id"], session_id=None, run_id=None,
+                 dispatch_id=None, phase="queued" if isolated else "project", round=0, error=None,
+                 progress={"attempt": ctx.job["progress"].get("attempt", 1) + 1,
+                           "isolated_project": isolated, "runtime_retried": runtime_retried})
+
+    async def _stop_runtime(self, project_id: str) -> None:
+        try:
+            await self.client.request("POST", "/api/commands/stop_runtime", where="stop_runtime", json_body={},
+                                      headers={"X-Open-Science-Project": project_id}, ok=(200, 201, 202, 204))
+        except MatchFailed as exc:
+            if exc.code not in {"project_not_found", "runtime_not_found", "runtime_not_running"}:
+                raise
 
     async def _restart_runtime(self, project_id: str) -> None:
         try:
-            await self.client.request("POST", "/api/commands/stop_runtime", where="stop_runtime", json_body={},
-                                      headers={"X-Open-Science-Project": project_id})
+            await self._stop_runtime(project_id)
         except MatchFailed:
             pass
         await self.sleep(self.session_retry_s)
 
+    async def cleanup_pending(self, store: JobStore) -> bool:
+        all_stopped = True
+        for project in store.pending_projects():
+            name, pid = project["name"], project["project_id"]
+            if pid is None:
+                # The process or response may have been lost while creating the project.
+                try:
+                    found = self._find_project(await self._projects(), name)
+                    pid = _response_id(found) if found is not None else None
+                except (MatchFailed, Unavailable) as exc:
+                    log.warning("match project %s cleanup could not resolve project: %s", name, exc)
+                    continue
+                if pid is None:
+                    store.forget_project(name)
+                    continue
+                store.track_project(name, project["job_id"], pid)
+            if not project["runtime_stopped"]:
+                try:
+                    await self._stop_runtime(pid)
+                except (MatchFailed, Unavailable) as exc:
+                    log.warning("match project %s stop_runtime failed: %s", pid, exc)
+                    all_stopped = False
+                    continue
+                store.record_runtime_stopped(name)
+            if project["delete_project"]:
+                try:
+                    await self.client.request("DELETE", f"/api/projects/{pid}", where="delete_project",
+                                              headers={"X-Open-Science-Project": pid}, ok=(200, 202, 204, 404))
+                except (MatchFailed, Unavailable) as exc:
+                    log.warning("match project %s delete_project failed: %s", pid, exc)
+                    continue
+            else:
+                self._stopped_shared = pid
+            store.forget_project(name)
+        return all_stopped
+
+    async def _require_stopped(self, store: JobStore) -> None:
+        if any(p["project_id"] and not p["runtime_stopped"] for p in store.pending_projects()):
+            if not await self.cleanup_pending(store):
+                raise MatchFailed("stop_runtime", "the previous matching runtime could not be stopped",
+                                  "runtime_cleanup_pending")
+
     # -- phases
 
-    async def _project(self, ctx: JobContext) -> str:
-        c = self.client
-        rows = response_object(await c.request("GET", "/api/projects", where="find_project"), list)
+    async def _projects(self) -> list[dict]:
+        rows = response_object(await self.client.request("GET", "/api/projects", where="find_project",
+                                                        project_scoped=False), list)
         if not all(isinstance(p, dict) and isinstance(p.get("name"), str) for p in rows):
             raise Unavailable("matching platform returned invalid projects")
-        found = next((p for p in rows if p.get("name") == PROJECT_NAME and not p.get("archivedAt")), None)
+        return rows
+
+    @staticmethod
+    def _find_project(rows: list[dict], name: str) -> dict | None:
+        return next((p for p in rows if p["name"] == name and not p.get("archivedAt")), None)
+
+    async def _create_project(self, ctx: JobContext, name: str) -> dict:
+        for attempt in (1, 2):
+            try:
+                response = await self.client.request("POST", "/api/projects", where="create_project",
+                                                     json_body={"name": name}, project_scoped=False)
+                return response_object(response)
+            except MatchFailed as exc:
+                if not _is_project_limit(exc):
+                    raise
+                if attempt == 2:
+                    raise MatchFailed("create_project", exc.message, "project_limit_exceeded") from None
+                await self.cleanup_pending(ctx.store)
+
+    async def _project(self, ctx: JobContext) -> str:
+        await self._require_stopped(ctx.store)
+        progress = ctx.job["progress"]
+        isolated = progress.get("isolated_project", self.project_per_job)
+        attempt = progress.get("attempt", 1)
+        name = PROJECT_NAME
+        rows = await self._projects()
+        if isolated:
+            shared = self._find_project(rows, PROJECT_NAME)
+            if shared and (shared_id := _response_id(shared)) != self._stopped_shared:
+                ctx.store.track_project(PROJECT_NAME, ctx.job_id, shared_id, delete_project=False)
+                await self._require_stopped(ctx.store)
+            name = f"superline-match-{ctx.job_id}" + (f"-{attempt}" if attempt > 1 else "")
+        found = self._find_project(rows, name)
         if found is None:
-            found = response_object(await c.request("POST", "/api/projects", where="create_project", json_body={"name": PROJECT_NAME}))
+            if isolated:
+                ctx.store.track_project(name, ctx.job_id)
+            found = await self._create_project(ctx, name)
         pid = _response_id(found)
-        ctx.save(project_id=pid, phase="project")
+        if isolated:
+            ctx.store.track_project(name, ctx.job_id, pid)
+        ctx.save(project_id=pid, phase="project",
+                 progress={**progress, "attempt": attempt, "isolated_project": isolated})
         return pid
 
     async def _session(self, ctx: JobContext, project_id: str) -> str:
@@ -612,7 +767,9 @@ class PlatformExecutor:
                 installed = True
             elif not warmed and waited >= min(60, self.plugin_timeout_s / 4) and state in ("waiting", None):
                 # the plugin only takes effect after the first normal turn of an idle project
-                await self._dispatch_text(ctx, session_id, f"sl-{ctx.job_id}-warm", "你好，请只回复“收到”。", save=False)
+                attempt = ctx.job["progress"].get("attempt", 1)
+                warmup_id = f"sl-{ctx.job_id}" + (f"-{attempt}" if attempt > 1 else "") + "-warm"
+                await self._dispatch_text(ctx, session_id, warmup_id, "你好，请只回复“收到”。", save=False)
                 ctx.save(progress={**ctx.job["progress"], "warmup": True})
                 warmed = True
                 await self._wait_session_idle(ctx, session_id)

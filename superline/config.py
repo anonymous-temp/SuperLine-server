@@ -5,6 +5,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from starlette.requests import Request
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -24,6 +26,7 @@ class Config:
     bind: str = field(default_factory=lambda: _env("SUPERLINE_BIND", "0.0.0.0"))
     port: int = field(default_factory=lambda: int(_env("SUPERLINE_PORT", "8791")))
     public_base: str = field(default_factory=lambda: _env("SUPERLINE_PUBLIC_BASE", "http://172.17.0.1:8791"))
+    public_bases: tuple[str, ...] = field(init=False)
     home: Path = field(default_factory=lambda: Path(_env("SUPERLINE_HOME", str(ROOT / "var"))))
     secrets_dir: Path = field(default_factory=lambda: Path(_env("SUPERLINE_SECRETS_DIR", str(ROOT / "var" / "secrets"))))
     start: str = field(default_factory=lambda: _env("SUPERLINE_START", "2026-11-18T08:00:00+08:00"))
@@ -36,6 +39,28 @@ class Config:
     matching: str = field(default_factory=lambda: _integration_mode("SUPERLINE_MATCHING"))
     wm_delay_ms: int = field(default_factory=lambda: int(_env("SUPERLINE_WM_DELAY_MS", "0")))
     engine: bool = field(default_factory=lambda: _env("SUPERLINE_ENGINE", "1") == "1")
+
+    def __post_init__(self) -> None:
+        bases = _env("SUPERLINE_PUBLIC_BASES", self.public_base)
+        self.public_bases = tuple(base.strip().rstrip("/") for base in bases.split(",") if base.strip())
+
+    def public_base_for(self, request: Request) -> str:
+        resolved = request.scope.get("superline.public_base")
+        if resolved is not None:
+            return resolved
+        headers = request.headers
+        schemes = [request.scope["scheme"]]
+        hosts = headers.getlist("host")
+        if request.client and request.client.host in {"127.0.0.1", "::1"}:
+            forwarded_schemes = headers.getlist("x-forwarded-proto")
+            forwarded_hosts = headers.getlist("x-forwarded-host")
+            if forwarded_schemes and forwarded_hosts:
+                schemes, hosts = forwarded_schemes, forwarded_hosts
+        if len(schemes) == len(hosts) == 1 and schemes[0] in {"http", "https"}:
+            candidate = f"{schemes[0]}://{hosts[0]}"
+            if candidate in self.public_bases:
+                return candidate
+        return self.public_base.rstrip("/")
 
     @property
     def db_path(self) -> Path:

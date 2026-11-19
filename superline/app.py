@@ -7,9 +7,10 @@ import asyncio
 import importlib
 import logging
 from contextlib import asynccontextmanager
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
@@ -118,5 +119,20 @@ async def lifespan(app):
         bus.save(conn)
 
 
+class PublicOriginMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            base = CONFIG.public_base_for(Request(scope))
+            origin = urlsplit(base)
+            headers = [(name, value) for name, value in scope["headers"] if name != b"host"]
+            headers.append((b"host", origin.netloc.encode("ascii")))
+            # Starlette also uses the origin for absolute routing redirects and HTTPS cookies.
+            scope = {**scope, "superline.public_base": base, "scheme": origin.scheme, "headers": headers}
+        await self.app(scope, receive, send)
+
+
 def create_app() -> Starlette:
-    return Starlette(routes=collect_routes(), lifespan=lifespan)
+    return Starlette(routes=collect_routes(), lifespan=lifespan, middleware=[Middleware(PublicOriginMiddleware)])

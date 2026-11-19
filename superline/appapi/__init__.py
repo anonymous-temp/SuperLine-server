@@ -86,7 +86,7 @@ PERSONA = (
 @device_required
 async def bootstrap(request):
     patient, token = request.state.patient, request.state.device_token
-    base = CONFIG.public_base.rstrip("/")
+    base = CONFIG.public_base_for(request)
     return respond({
         "patient": {"id": patient, "alias": "周叔" if patient == ids.ZHOU else patient},
         "assistant": {"name": "小茵", "persona_prompt": PERSONA},
@@ -98,16 +98,14 @@ async def bootstrap(request):
     })
 
 
-def _page_url(page, patient, token):
-    return f"{CONFIG.public_base.rstrip('/')}/m/{page}?t={mint_page_token(patient, device_token=token)}"
-
-
 @device_required
 async def page_link(request):
     page = request.query_params.get("page")
     if page not in PAGES:
         return respond({"error": "找不到这个页面"}, 400)
-    return respond({"url": _page_url(page, request.state.patient, request.state.device_token)})
+    base = CONFIG.public_base_for(request)
+    token = mint_page_token(request.state.patient, device_token=request.state.device_token)
+    return respond({"url": f"{base}/m/{page}?t={token}"})
 
 
 @device_required
@@ -119,14 +117,15 @@ async def get_inbox(request):
             raise ValueError
     except ValueError:
         return respond({"error": "消息编号或等待时间有误"}, 400)
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     deadline = time.monotonic() + wait
     while True:
         messages = store.inbox(request.state.patient, since)
         remaining = deadline - time.monotonic()
         if messages or remaining <= 0:
-            return respond({"messages": messages})
+            return respond({"messages": messages}, headers=headers)
         if await request.is_disconnected():
-            return respond({"messages": []})
+            return respond({"messages": []}, headers=headers)
         await asyncio.sleep(min(.25, remaining))
 
 
