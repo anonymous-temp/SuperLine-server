@@ -49,10 +49,10 @@ identity. The app never talks to the platform.
 
 | When | What the server does |
 |---|---|
-| Conversation opening | `mem_open` → `open_context(P000043)` |
+| Conversation opening | `mem_open` → local memory mirror first (`as_of`, `syncing`), background `open_context(P000043)` refresh |
 | "记住……" | `mem_remember` → `remember` → event `xiaoyin.memory_add` |
 | After every turn | the app posts the turn to `POST /app/v1/turns` (A2); the server keeps only the patient's own words, his confirmations and corrections, and forwards them with `submit_turn` |
-| "你记得我什么" | `mem_list` |
+| "你记得我什么" | `mem_list` (mirror first, same as 我的记忆: `GET /m/api/memory` answers from the mirror and reports `syncing`/`synced_at`; a reset deletes the platform subject with `DELETE /subject`) |
 | "忘掉……" | `mem_forget` → `forget` → event `xiaoyin.memory_forget`; restore from 我的记忆 |
 
 Facts (labs, drugs, scales, check-ins) go to the ledger. Tools, memory page writes, and turn

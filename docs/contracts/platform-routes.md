@@ -50,8 +50,12 @@ per IP (log in once, keep the 7-day session, re-login on 401).
 ## C3 matching
 
 - Prescreen is ours (population + `data/trials.ctgov.json` eligibility text → structured criteria).
-- Per-criterion match = a platform conversation (≈ 15–40 min, ≈ CNY 2–3 per run, one runtime slot):
-  login → `POST /api/projects {name}` (reuse one project `superline-matching`) → `POST /api/runtime/sessions`
+- Per-criterion match = a platform conversation (≈ 3–5 min measured 2026-11-19, ≈ CNY 2–3 per run, one runtime slot; the
+  estimate shown to the patient is the median of the last 5 successful checks, clamped 3–30 min, default 5):
+  login → `POST /api/projects {name}` (one project per job `superline-match-<job>` while `SUPERLINE_MATCH_PROJECT_PER_JOB=1`,
+  the default: the platform refused model calls in a project holding ≥ 2 matching studies — `vcr_cloud_processing_not_authorized`,
+  fix on platform branch `superline/vcr-egress-cross-study`; after the job: stop its runtime, then
+  `DELETE /api/projects/<id> {"confirm": "<id>"}`; with the switch off, reuse one project `superline-matching`) → `POST /api/runtime/sessions`
   (header `X-Open-Science-Project`) → `PUT /api/research-sessions/{sid} {"mode": "open-domain"}` → poll
   `GET /api/patient-matching?projectId=` until `state == "effective"` (install if needed) →
   `POST /api/agent-runs/dispatch {sessionId, dispatchId, text, line: "answer"}` (not `automated`; text =
