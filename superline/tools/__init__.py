@@ -221,12 +221,19 @@ async def run_handler(request, name, args, spec, reason=None):
         return result
 
 
+def redact_reason(reason, device_token):
+    """Audit text without credentials. No word boundaries: a confirmation token may end in "-" (token_urlsafe),
+    where \\b never matches, and that is how a token once reached the audit log."""
+    if not isinstance(reason, str):
+        return None
+    if device_token:
+        reason = reason.replace(device_token, "[凭证]")
+    return re.sub(r"cfm_[A-Za-z0-9_-]{32}", "[凭证]", reason)[:300]
+
+
 def _record(request, name, request_id, reason, ok, started):
     token = request.state.device_token
-    if isinstance(reason, str):
-        reason = re.sub(r"\bcfm_[A-Za-z0-9_-]{32}\b", "[凭证]", reason.replace(token, "[凭证]"))[:300]
-    else:
-        reason = None
+    reason = redact_reason(reason, token)
     if token in name or "cfm_" in name:
         name = "[tool]"
     if not isinstance(request_id, str) or not ids.REQUEST_RE.fullmatch(request_id) or token in request_id or request_id.startswith("cfm_"):
