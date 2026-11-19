@@ -1,0 +1,2 @@
+# Short-lived (6-day) IP certificate for the Super-Line HTTPS entry: try renewal twice a day; the deploy hook reloads nginx.
+23 */12 * * * root /opt/certbot/bin/certbot renew --quiet
