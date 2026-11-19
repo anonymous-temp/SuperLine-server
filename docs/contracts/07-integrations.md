@@ -39,7 +39,7 @@ class FrontierAdapter(Protocol):
 
 class MatchingAdapter(Protocol):
     async def start(self, patient_summary: str, trial: dict) -> dict  # {job_id, status: "queued"|"running"}
-    async def result(self, job_id: str) -> dict                       # {status: queued|running|done|failed, verdict?: eligible|ineligible|uncertain, criteria?: [{text, kind: inclusion|exclusion, verdict: met|not_met|uncertain, evidence, needs?}], finished_at?}
+    async def result(self, job_id: str) -> dict                       # {status: queued|running|done|failed, verdict?: eligible|ineligible|uncertain, criteria?: [{text, kind: inclusion|exclusion, verdict: met|not_met|uncertain, effect: pass|blocks|unknown, evidence, needs?}], counts?: {met, not_met, uncertain, pass, blocks, unknown, not_applicable, total}, finished_at?}
 ```
 
 Subject for the memory capsule = the patient id (`P000043`), sent as the platform's per-subject
@@ -108,7 +108,10 @@ for that item during the poll that first publishes it, and stays zero if there w
   `SLT-` trials only if fewer than 10 real ones fit.
 - Patient summary sent to the platform: generated from the ledger (diagnosis, stage, surgery date,
   regimen, PSA trend, ECOG, comorbidities, continence), no name, ≤ 2,000 characters.
-- Result returned to the patient: met / not met / uncertain with what extra test would settle each
+- Result returned to the patient by **effect on joining** (an exclusion criterion that is *not* met passes): inclusion
+  pass → 符合, blocks → 不符合; exclusion pass → 未发现排除情况, blocks → 有排除情况; unknown → 待确认. Counts say
+  "9 条里 2 条不符合" (blocks only), ordered blocks → unknown → pass. Each criterion keeps its raw `verdict` too.
+- Uncertain criteria say what extra test would settle each
   uncertain criterion, and the sentence "最终能否参加由研究医生判断". When `missingFact` is
   absent, use the corresponding catalogue criterion's `needs_zh` when available. Failed jobs
   expose fixed Chinese reasons selected by error code. The original error text goes to logs.
