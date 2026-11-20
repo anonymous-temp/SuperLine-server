@@ -4,6 +4,8 @@ import logging
 import time
 
 from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
+from python_multipart.exceptions import MultipartParseError
 
 from .. import clock, db, ids, ledger
 from ..config import CONFIG
@@ -89,6 +91,7 @@ def init():
     register_startup(scheduler)
     register_startup(memory.warm_memory)
     register_startup(turn_queue.run)
+    uploads.init()
     reports.clean_legacy_copy()
     _log_future_zhou_records()
     dispatch_due()
@@ -205,15 +208,20 @@ async def confirm(request):
     try:
         data = await read_json(request)
         kind, ref, decision = data.get("kind"), data.get("ref"), data.get("decision")
-        confirmations.reference(kind, ref)
         if decision not in ("confirm", "decline"):
             raise ledger.RuleError("invalid_argument", "请在卡片上选择“同意”或“不同意”")
+        patient = request.state.patient
+        if kind == "labs":
+            confirmations.reference("proposal", ref)
+            if "request_id" in data and data["request_id"] is None:
+                raise ledger.RuleError("invalid_argument", "请求编号格式有误")
+            return respond(uploads.decide(patient, ref, decision, data.get("request_id")))
+        confirmations.reference(kind, ref)
         if kind == "trial":
             from ..integrations.trials_catalogue import get
 
             if get(ref) is None:
                 raise ledger.RuleError("not_found", "找不到这个试验")
-        patient = request.state.patient
         with db.tx() as conn:
             if kind == "proposal" and bookings.proposal(patient, ref, conn=conn)["status"] != "held":
                 raise ledger.RuleError("not_found", "这份预约单已失效")
@@ -262,22 +270,49 @@ async def turns(request):
 
 @device_required
 async def upload(request):
+    started = time.monotonic()
+    body_limit = uploads.MAX_UPLOAD + 65536
     try:
         body_size = int(request.headers.get("content-length", "0"))
     except ValueError:
         return respond({"error": "文件大小有误"}, 400)
-    if body_size > uploads.MAX_UPLOAD + 65536:
+    if body_size > body_limit:
         return respond({"error": "单个文件最多 10 MB"}, 413)
+    if request.headers.get("content-type", "").split(";", 1)[0].lower() != "multipart/form-data":
+        return respond({"error": "请用 file 字段上传报告"}, 400)
+
+    class BodyTooLarge(MultiPartException):
+        pass
+
+    async def limited_stream():
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > body_limit:
+                raise BodyTooLarge("upload too large")
+            yield chunk
+
     try:
-        async with request.form(max_files=1, max_fields=2) as form:
+        form = await MultiPartParser(request.headers, limited_stream(), max_files=1, max_fields=2,
+                                     max_part_size=8192).parse()
+        try:
             file = form.get("file")
             if not isinstance(file, UploadFile):
                 return respond({"error": "请用 file 字段上传报告"}, 400)
             content = await file.read(uploads.MAX_UPLOAD + 1)
-            doc_id = uploads.save(request.state.patient, file.content_type, content)
+            if len(content) > uploads.MAX_UPLOAD:
+                return respond({"error": "单个文件最多 10 MB"}, 413)
+            name, mime = file.filename, file.content_type
+        finally:
+            await form.close()
+        result = await uploads.process(request, name, mime, content)
+    except BodyTooLarge:
+        return respond({"error": "单个文件最多 10 MB"}, 413)
+    except (MultiPartException, MultipartParseError):
+        return respond({"error": "文件上传格式有误"}, 400)
     except ledger.RuleError as exc:
         return problem(exc)
-    return respond({"doc_id": doc_id}, 201)
+    return respond({**result, "elapsed_ms": round((time.monotonic() - started) * 1000, 2)}, 201)
 
 
 @device_required
@@ -286,7 +321,7 @@ async def today(request):
 
 
 def routes():
-    from . import admin
+    from . import admin, snapshot
 
     return [
         Route("/app/v1/bootstrap", bootstrap), Route("/app/v1/page-link", page_link),
@@ -294,5 +329,5 @@ def routes():
         Route("/app/v1/cards/{card_id}", card), Route("/app/v1/proposals/{proposal_id}", proposal),
         Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),
         Route("/app/v1/turns", turns, methods=["POST"]), Route("/app/v1/uploads", upload, methods=["POST"]),
-        Route("/app/v1/today", today), *admin.routes(),
+        Route("/app/v1/today", today), Route("/app/v1/snapshot", snapshot.get), *admin.routes(),
     ]

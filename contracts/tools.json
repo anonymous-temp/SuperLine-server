@@ -162,34 +162,61 @@
   },
   {
    "name": "doc_recognize",
-   "title": "识别单据",
+   "title": "查看化验单解析",
    "group": "ledger",
-   "description": "识别已上传到服务端的化验单/检查单（doc_id），列出识别出的项目和数值；commit=true 时把这些记进账本。不下诊断。",
+   "description": "先由 Super-Line 上传化验单并解析，再用 doc_id 查看解析结果和确认卡。只有本人在卡片上点同意才写入病程，按回执说明结果；模型不自行写入报告数值。",
    "inputSchema": {
     "type": "object",
     "properties": {
      "doc_id": {
-      "type": "string"
-     },
-     "commit": {
-      "type": "boolean",
-      "default": false
-     },
-     "request_id": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.:-]{8,80}$",
-      "description": "本次写入的唯一编号，同一件事重试时用同一个编号"
+      "maxLength": 80
      }
     },
     "required": [
-     "doc_id",
-     "request_id"
+     "doc_id"
     ],
     "additionalProperties": true
    },
    "annotations": {
-    "title": "识别单据",
-    "readOnlyHint": false,
+    "title": "查看化验单解析",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true
+   }
+  },
+  {
+   "name": "patient_snapshot",
+   "title": "患者状态快照",
+   "group": "care",
+   "description": "现查最近垫片数、下一针、总 PSA、睾酮、到期问卷、已约检查、试验核对和记忆要点。按记录日期转述，缺失字段为 null。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "患者状态快照",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true
+   }
+  },
+  {
+   "name": "health_overview",
+   "title": "健康近况",
+   "group": "care",
+   "description": "回答“最近身体怎么样”时一次现查状态快照、近期垫片及化验和问卷变化、已报告的用药不适、到期事项。按观察日期和出处转述。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "健康近况",
+    "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true
    }

@@ -11,6 +11,7 @@ from superline.appapi import store
 from superline.proxy import UPSTREAM
 from tests.s1_support import DEVICE, OPERATOR, OTHER, PATIENT, call, client, confirm, s1_home
 from tests.test_contracts import validator
+from tests.s89_support import decide, install_upstreams, item
 
 
 class ChunkedSSE(httpx.AsyncByteStream):
@@ -139,13 +140,16 @@ def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
     # Minimal PDF with an actual text content stream and collection date.
     content = b"BT\n(Collection date: 2026-11-17) Tj\n(Total PSA: 0.04 ng/mL) Tj\n(FPG: 6.30 mmol/L) Tj\nET\n"
     pdf = b"%%PDF-1.4\n1 0 obj\n<< /Length %d >>\nstream\n" % len(content) + content + b"endstream\nendobj\n%%EOF"
+    requests = install_upstreams(monkeypatch, text=content.decode(),
+                                 items=[item("Total PSA", "0.04", "ng/mL"), item("FPG", "6.30", "mmol/L")])
     result = client.post("/app/v1/uploads", headers=DEVICE, files={"file": ("report.pdf", pdf, "application/pdf")})
     assert result.status_code == 201, result.text
     doc = result.json()["doc_id"]
-    args = {"doc_id": doc, "request_id": "document-preview"}
+    assert pdf in requests[0].content
+    args = {"doc_id": doc}
     assert call(client, "doc_recognize", args, OTHER)["error"]["code"] == "not_found"
-    assert call(client, "doc_recognize", args)["data"]["candidates"][0]["point"] == "x_tpsa"
-    assert call(client, "doc_recognize", {**args, "commit": True, "request_id": "document-commit"})["data"]["committed"]
+    assert call(client, "doc_recognize", args)["data"]["items"][0]["point"] == "x_tpsa"
+    assert decide(client, result.json(), request_id="document-commit").json()["receipt"]["written"] == 3
     assert ledger.latest(PATIENT, "x_tpsa")["value"] == .04
     assert ledger.latest(PATIENT, "point_409")["value"] == 6.3
     assert client.post("/app/v1/uploads", headers=DEVICE,
