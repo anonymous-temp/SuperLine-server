@@ -10,8 +10,10 @@ def init():
     from ..app import register_startup, register_shutdown
     from ..tools import trials
     from .frontier import poll_loop
+    from .trials_v2.refresh import loop as trial_refresh_loop
     trials.install_hooks()
     register_startup(trials.startup)
+    register_startup(trial_refresh_loop)
     register_startup(poll_loop)
     register_shutdown(shutdown)
 

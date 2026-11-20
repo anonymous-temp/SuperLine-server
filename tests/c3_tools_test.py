@@ -12,6 +12,7 @@ from superline.integrations import matching as m
 from superline.integrations import trials_catalogue as cat
 from superline.tools import trials as T
 from tests.c3_support import ROOT, FakeCards, FakeInbox, ZHOU, patch_ledger
+from tests.test_contracts import validator
 
 SCHEMAS = {n: json.loads((ROOT / f"contracts/schemas/{n}.schema.json").read_text(encoding="utf-8")) for n in ("event", "card", "message")}
 BANNED = re.compile("|".join(["(?<!青)" + chr(0x5c9b), chr(0x5c0f) + chr(0x6ee1), chr(0x6f14) + chr(0x793a), "is" + "land", "ming" + "ri"]), re.I)
@@ -46,13 +47,11 @@ async def test_prescreen_lists_uncertain_trials_with_unknowns_and_notice(env):
     assert size(res) <= 3500 and NOTICE in res["say"] and NOTICE in d["notice"]
     first = d["trials"][0]
     assert first["unknown"] and first["trial_id"] and first["url"].startswith("https://")
-    assert any(t.get("note") for t in d["trials"])                     # title-only trials say so
+    assert all(t["fit_status"] == "unknown" and t["assessment_status"] == "待判定" for t in d["trials"])
     assert res["as_of"].endswith("+08:00")
     card = env.cards.cards[res["card"]]
-    assert card["type"] == "push.trial" and set(card["data"]) == {"trial_id", "title", "why", "unknown", "next_step"}
-    # the model must not see ineligible trials
-    ids_ = {t["trial_id"] for t in d["trials"]}
-    assert "NCT04972669" not in ids_ and "NCT06165302" not in ids_
+    assert card["type"] == "push.trial" and card["data"]["trial_id"] == first["trial_id"]
+    validator("trial.v2").validate(card["data"])
 
 
 async def test_prescreen_limit_and_default(env):
@@ -180,7 +179,7 @@ async def test_big_result_is_compacted_under_the_limit(env):
 
 async def test_views(env):
     v = T.trials_view(ZHOU)
-    assert v["trials"] and all("title" in t and t["fit_status"] in ("eligible", "uncertain") and t["match"] is None for t in v["trials"])
+    assert v["trials"] and all("title" in t and t["fit_status"] in ("possible", "unknown", "ineligible") and t["match"] is None for t in v["trials"])
     assert NOTICE in v["notice"]
     o = T.orbit_trials(ZHOU)
     assert o and all(x["category"] == "trial" for x in o) and len(o) <= 8
@@ -195,7 +194,7 @@ async def test_views(env):
     assert "条里" in mine["match"]["count_text"] and NOTICE in mine["match"]["notice"]
     consent = cat.consent_summary(mine["trial_id"], env.ad.service.store)
     assert consent["title"] == mine["title"] == mine["match"]["title"]
-    assert mine["title"] in env.inbox.messages[-1]["speak"]
+    assert mine["title"][:24] in env.inbox.messages[-1]["speak"]
     assert "您的病情摘要" in consent["what_happens"]
     assert next(x for x in T.orbit_trials(ZHOU) if x["trial_id"] == "NCT04972669")["status"] == "match_ineligible"
     assert T.patient_card_trials(ZHOU)["matches"][0]["verdict"] == "ineligible"
