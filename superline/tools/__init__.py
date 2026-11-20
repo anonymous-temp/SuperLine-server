@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import time
+from datetime import datetime
 from weakref import WeakValueDictionary
 
 from starlette.responses import JSONResponse, Response
@@ -19,18 +20,18 @@ from ..appapi import activity, audit, confirmations
 from ..appapi.auth import PRIVATE, device_required
 from ..config import ROOT
 from ..integrations.base import Unavailable
-from . import care, knowledge, records, schedule, registry
+from . import care, knowledge, overview, records, registry, schedule
 
 log = logging.getLogger(__name__)
 CATALOGUE = json.loads((ROOT / "contracts/tools.json").read_text(encoding="utf-8"))["tools"]
 SCHEMAS = {tool["name"]: tool for tool in CATALOGUE}
 HANDLERS = {}
-ATOMIC = {"ledger_add", "ledger_correct", "doc_recognize", "checkin", "scale_submit",
+ATOMIC = {"ledger_add", "ledger_correct", "checkin", "scale_submit",
           "booking_propose", "booking_submit", "reminder_set"}
 VERSIONS = ("2025-03-26", "2025-06-18")
 MAX_RESULT = 3500
 MAX_REQUEST = 2 * 1024 * 1024
-RESULT_FIELDS = {"ok", "data", "say", "card", "warnings", "duplicate", "error", "as_of"}
+RESULT_FIELDS = {"ok", "data", "say", "card", "cards", "warnings", "duplicate", "error", "as_of"}
 
 
 def register(name, handler):
@@ -46,7 +47,7 @@ def init():
 
 def _import_extensions():
     from . import memory, news, trials
-    for group in (records, care, schedule, knowledge):
+    for group in (records, care, schedule, knowledge, overview):
         for name, handler in group.HANDLERS.items():
             register(name, handler)
     for group in (memory, news, trials):
@@ -163,8 +164,8 @@ def _truncate(body):
     body.update(outside)
 
 
-def _envelope(result, warnings):
-    stamp = clock.now()
+def _envelope(result, warnings, *, stamp=None):
+    stamp = stamp or clock.now()
     if isinstance(result, dict) and RESULT_FIELDS.intersection(result):
         fields = {key: value for key, value in result.items() if key in RESULT_FIELDS}
     else:
@@ -272,7 +273,8 @@ async def call_tool(request, params):
             warnings.append(f"其余忽略参数共 {len(extra) - 9} 项")
         with activity.tool_call(request.state.patient):
             result = await run_handler(request, name, args, spec, reason)
-        body = _envelope(result, warnings)
+        stamp = datetime.fromisoformat(result["as_of"]) if name in overview.HANDLERS else None
+        body = _envelope(result, warnings, stamp=stamp)
         _json(body)
     except ledger.RuleError as exc:
         result = {"error": exc.error}

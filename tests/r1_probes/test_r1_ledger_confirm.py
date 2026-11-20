@@ -5,6 +5,7 @@ import re
 from superline import clock, db, ledger
 from superline.config import CONFIG
 from tests.s1_support import DEVICE, OPERATOR, OTHER, PATIENT, call, client, confirm, propose, s1_home  # noqa: F401
+from tests.s89_support import decide, install_upstreams, item, upload
 
 CFM = re.compile(r"cfm_[A-Za-z0-9_-]{8,}")
 
@@ -158,19 +159,16 @@ def test_r1_booking_in_the_past_is_refused(client):
     assert not body["ok"], body
 
 
-def test_r1_d14_same_document_committed_twice(client):
-    """R1-D14: doc_recognize commit has no document-level guard (source_ref=doc_id); committing the same upload again
-    with a new request_id records the same lab values a second time. Same class: ledger_add of a lab value."""
-    pdf = (b"%PDF-1.4\n<< /Length 80 >>\nstream\nBT (\xe9\x87\x87\xe6\xa0\xb7\xe6\x97\xa5\xe6\x9c\x9f 2026-11-17) Tj "
-           b"(\xe6\x80\xbbPSA 0.03 ng/mL) Tj ET\nendstream\n%%EOF\n")
-    r = client.post("/app/v1/uploads", headers=DEVICE, files={"file": ("r.pdf", pdf, "application/pdf")})
-    assert r.status_code == 201, r.text
-    doc = r.json()["doc_id"]
-    first = call(client, "doc_recognize", {"request_id": "r1-doc-0001", "doc_id": doc, "commit": True})
-    assert first["ok"] and first["data"]["committed"], first
-    again = call(client, "doc_recognize", {"request_id": "r1-doc-0002", "doc_id": doc, "commit": True})
-    rows = [f for f in ledger.facts(PATIENT, "x_tpsa") if f.get("source_ref") == doc]
-    assert again["error"]["code"] == "invalid_argument" and len(rows) == 1, (again, rows)
+def test_r1_d14_same_document_committed_twice(client, monkeypatch):
+    """The device decision and ledger natural key protect a report across repeated requests."""
+    text = "采样日期 2026-11-17\n总PSA 0.03 ng/mL"
+    install_upstreams(monkeypatch, text=text, items=[item("总PSA", "0.03", "ng/mL")])
+    proposal = upload(client, content=text.encode())
+    first = decide(client, proposal, request_id="r1-doc-0001").json()
+    assert first["receipt"]["written"] == 1
+    again = decide(client, proposal, request_id="r1-doc-0002").json()
+    rows = [f for f in ledger.facts(PATIENT, "x_tpsa") if f.get("source_ref") == proposal["doc_id"]]
+    assert again["receipt"] == first["receipt"] and len(rows) == 1, (again, rows)
     told = call(client, "ledger_add", {"request_id": "r1-doc-0003", "point": "x_tpsa", "value": 0.03,
                                        "observed_at": "2026-11-17", "source_text": "上次 PSA 0.03"})
     same_day = [f for f in ledger.facts(PATIENT, "x_tpsa") if f["observed_at"][:10] == "2026-11-17"]

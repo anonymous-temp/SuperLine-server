@@ -1,4 +1,4 @@
-"""Ledger tools, including report extraction and commit."""
+"""Ledger tools and read-only previews of uploaded reports."""
 from .. import ledger, points
 from ..appapi import uploads
 
@@ -38,34 +38,7 @@ def timeline(patient, args):
 
 
 def recognize(patient, args):
-    def operation(conn, effects):
-        doc_id = args["doc_id"]
-        commit = args.get("commit", False)
-        if commit and conn.execute(
-            """SELECT 1 FROM uploads AS u LEFT JOIN committed_uploads AS c ON c.doc_id=u.id
-               WHERE u.id=? AND u.patient=? AND (c.doc_id IS NOT NULL OR EXISTS (
-                   SELECT 1 FROM facts WHERE patient=u.patient AND source_ref=u.id))""",
-            (doc_id, patient),
-        ).fetchone():
-            raise ledger.RuleError("invalid_argument", "这份报告已经入账，可用更正功能修改")
-        candidates = uploads.recognize(patient, doc_id)
-        data = {"doc_id": doc_id, "candidates": candidates, "committed": False}
-        if commit:
-            when = candidates[0]["observed_at"]
-            if when is None:
-                raise ledger.RuleError("invalid_argument", "报告没有可核对的采样日期，请核对后再入账")
-            entries = {item["point"]: item["value"] for item in candidates}
-            result = ledger.store_batch(conn, effects, patient, entries, when, "lab", source_ref=doc_id,
-                                        source_text="上传检验报告", request_id=args["request_id"])
-            result.pop("facts", None)
-            data.update(result)
-            if "recorded" in result:
-                conn.execute("INSERT INTO committed_uploads(doc_id) VALUES (?)", (doc_id,))
-                data["committed"] = True
-            return ledger.dated_result(data)
-        return {"data": data}
-
-    return ledger.write(patient, args["request_id"], "doc_recognize", operation, arguments=args)
+    return uploads.preview(patient, args["doc_id"])
 
 
 HANDLERS = {"ledger_add": add, "ledger_query": query, "ledger_correct": correct,
