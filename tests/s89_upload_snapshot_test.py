@@ -158,11 +158,13 @@ def test_lab_expiry_and_multi_day_natural_conflict_are_atomic(client, monkeypatc
     items = [item("总PSA", "0.033", "ng/mL") | {"date": "2026-11-16"}, item("总PSA", "0.040", "ng/mL")]
     requests = install_upstreams(monkeypatch, text=text, items=items)
     monkeypatch.setattr(uploads, "DECISION_TTL", -1)
-    proposal = upload(client, content=text.encode())
-    assert decide(client, proposal).json()["error"]["code"] == "confirm_expired"
+    expired = upload(client, content=text.encode())
+    assert decide(client, expired).json()["error"]["code"] == "confirm_expired"
     monkeypatch.setattr(uploads, "DECISION_TTL", 600)
-    assert upload(client, content=text.encode())["proposal_id"] == proposal["proposal_id"]
-    assert len(requests) == 2
+    proposal = upload(client, content=text.encode())
+    assert proposal["proposal_id"] != expired["proposal_id"] and proposal["status"] == "pending"
+    assert decide(client, expired).json()["error"]["code"] == "confirm_expired"
+    assert len(requests) == 4
     ledger.add_fact(PATIENT, "x_tpsa", 0.11, DATE, "lab")
     reply = decide(client, proposal).json()
     assert reply["status"] == "already_recorded"

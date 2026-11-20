@@ -107,11 +107,11 @@ async def test_clock_accepts_before_replay_and_serves_reads(s1_home, monkeypatch
         assert complete["data"]["to"] <= reply.json()["sim_time"] <= complete["sim_time"]
 
 
-async def test_schedule_continues_after_two_second_preference_deadline(s1_home, monkeypatch):
+async def test_schedule_reads_preferences_without_waiting_for_platform(s1_home, monkeypatch):
     class SlowMemory(FakeAdapter):
-        async def open_context(self, subject):
+        async def list(self, subject):
             await asyncio.sleep(10)
-            return await super().open_context(subject)
+            return await super().list(subject)
 
     adapter = SlowMemory()
     monkeypatch.setattr(base, "get_memory", lambda: adapter)
@@ -120,10 +120,9 @@ async def test_schedule_continues_after_two_second_preference_deadline(s1_home, 
         transport=httpx.ASGITransport(app=service), base_url="http://test"
     ) as http:
         start = time.monotonic()
-        result = await asyncio.wait_for(_call(http, "sched_constraints"), 3)
-        assert 1.9 <= time.monotonic() - start < 3
+        result = await asyncio.wait_for(_call(http, "sched_constraints"), .5)
+        assert time.monotonic() - start < .5
         assert result["ok"] and result["data"]["preferences"] == [] and result["data"]["services"]
-        assert "偏好暂时取不到" in result["warnings"]
 
 
 async def test_open_context_reuses_patient_context_and_invalidates_on_writes(monkeypatch):
@@ -239,6 +238,11 @@ async def test_memory_tools_bound_platform_awaits(name, args, monkeypatch, s1_ho
             assert exc.code == "unavailable"
         else:
             assert result["data"]["status"] == "saving"
+        return
+    if name in ("mem_open", "mem_recall"):
+        result = await asyncio.wait_for(memory.HANDLERS[name](CTX, args), .5)
+        assert result["data"]["syncing"]
+        await memory.close_context_cache()
         return
     with pytest.raises(ToolError) as exc:
         await asyncio.wait_for(memory.HANDLERS[name](CTX, args), .5)

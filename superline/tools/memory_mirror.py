@@ -70,12 +70,18 @@ def finish_pull(patient, revision, result=None):
             _write(conn, patient, checked_at=time(), sync_error=1)
             return
         previous = row["snapshot"]
-        old = {line["line_id"]: line for line in active(previous) + previous.get("forgotten", [])}
-        lines = active(result)
+        old_active = active(previous)
+        old = {line["line_id"]: line for line in old_active + previous.get("forgotten", [])}
+        remember_keys = {line.get("message_id"): line["remember_key"] for line in old_active
+                         if line.get("message_id") and line.get("remember_key")}
+        lines = []
+        for line in active(result):
+            key = old.get(line["line_id"], {}).get("remember_key") or remember_keys.get(line.get("message_id"))
+            lines.append({**line, "remember_key": key} if key else line)
         forgotten = [_with_provenance(line, old.get(line["line_id"])) for line in result.get("forgotten", [])]
         materialized = {line["message_id"] for line in lines + forgotten if line.get("message_id")}
         known_ids = {line["line_id"] for line in lines + forgotten}
-        lines += [line for line in active(previous) if line.get("pending")
+        lines += [line for line in old_active if line.get("pending")
                   and line["line_id"] not in known_ids and line.get("message_id") not in materialized]
         _write(conn, patient, snapshot=_snapshot(lines, forgotten), synced_at=clock.real.iso(),
                checked_at=time(), sync_error=0)

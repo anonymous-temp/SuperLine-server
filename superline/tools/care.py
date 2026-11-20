@@ -52,6 +52,12 @@ def _checkin(patient, args):
         result.pop("facts", None)
         result["due_scales"] = due
         reply = ledger.dated_result(result)
+        if result.get("status") == "already_recorded":
+            existing = ledger.checkin_items(conn, patient, when[:10])
+            result["existing_items"] = existing
+            items = "、".join(f"{row['name']} {row['value']}{' ' + row['unit'] if row['unit'] else ''}"
+                             for row in existing)
+            reply["say"] = f"{when[5:10]} 已记过：{items}。可用更正功能修改。"
         if due:
             reply["say"] += " 可以问一下到期的问卷。"
         return reply
@@ -82,10 +88,10 @@ def _state(patient, args):
     latest = {key: ledger.latest(patient, key) for key in ("x_pads", "x_nocturia", "x_pfmt_sets", "x_leak_g",
                                                           "x_tpsa", "x_testosterone", "x_glucose", "point_409")}
     upcoming = bookings.list_bookings(patient, status="booked")
-    injection = next((item["date"] for item in upcoming if item["service"] == "inject"), bookings.next_injection(patient))
+    injection = bookings.next_injection(patient)
     return {
         "data": {"state_est": {**estimate, "estimate": True}, "level_est": estimate.get("level"),
-                 "latest": latest, "next_injection": injection,
+                 "latest": latest, "next_injection": injection["date"] if injection else None,
                  "next_visit": next((item for item in upcoming if item["service"] == "clinic"), None),
                  "beacons": population.patient_beacons(patient)},
         "say": "恢复状态为估计，近期记录与预约可分别查看。",

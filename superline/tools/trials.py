@@ -220,8 +220,12 @@ async def trial_match_start(ctx, args: dict) -> dict:
     trial = cat.get(trial_id)
     if trial is None:
         raise ToolError("not_found", "没有找到这个试验")
-    confirmations.consume(ctx.patient, "trial", trial_id, args.get("confirm_token"))
     trial_id = trial["trial_id"]
+    if "confirm_token" not in args:
+        card = cards_mod.create(ctx.patient, "confirm.trial", "请确认逐条核对", cat.consent_summary(trial_id))
+        return {"data": {"status": "awaiting_confirmation", "trial_id": trial_id},
+                "card": card, "cards": [card], "say": "请在确认卡上选择是否开始逐条核对。"}
+    confirmations.consume(ctx.patient, "trial", trial_id, args["confirm_token"])
     ad = adapter()
     store = _store(ad)
     minutes = (store or matching.JobStore()).duration_estimate()

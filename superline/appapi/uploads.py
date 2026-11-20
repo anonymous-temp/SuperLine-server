@@ -43,13 +43,20 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS lab_imports (
     entries_json TEXT NOT NULL,
     expires_wall REAL NOT NULL,
     decision TEXT,
-    result_json TEXT,
-    UNIQUE(patient, digest)
+    result_json TEXT
 )"""
 
 
 def init():
-    db.connect().execute(SCHEMA)
+    with db.tx() as conn:
+        conn.execute(SCHEMA)
+        schema = conn.execute("SELECT sql FROM sqlite_master WHERE name='lab_imports'").fetchone()[0]
+        if "UNIQUE(patient, digest)" in schema:
+            conn.execute("ALTER TABLE lab_imports RENAME TO lab_imports_v1")
+            conn.execute(SCHEMA)
+            conn.execute("INSERT INTO lab_imports SELECT * FROM lab_imports_v1")
+            conn.execute("DROP TABLE lab_imports_v1")
+        conn.execute("CREATE INDEX IF NOT EXISTS lab_imports_digest ON lab_imports(patient,digest)")
 
 
 def _filename(name):
@@ -168,12 +175,22 @@ async def _structure(request, text):
 
 
 def _find(conn, patient, field, value):
-    return conn.execute(f"SELECT * FROM lab_imports WHERE patient=? AND {field}=?", (patient, value)).fetchone()
+    return conn.execute(f"SELECT * FROM lab_imports WHERE patient=? AND {field}=? ORDER BY rowid DESC LIMIT 1",
+                        (patient, value)).fetchone()
+
+
+def _status(row):
+    return row["decision"] or ("expired" if row["expires_wall"] <= time.time() else "pending")
+
+
+def _reusable(row):
+    return row is not None and _status(row) in ("pending", "confirm")
 
 
 def _payload(row):
     return {key: row[key] for key in ("doc_id", "proposal_id", "card_id")} | {
         "items": json.loads(row["items_json"]), "unmatched": json.loads(row["unmatched_json"]),
+        "decision": row["decision"], "status": _status(row),
     }
 
 
@@ -184,8 +201,11 @@ def _persist(patient, digest, filename, mime, content, pages, parsed):
     path = folder / doc_id
     items, unmatched, entries = parsed
     try:
-        path.write_bytes(content)
         with db.tx() as conn:
+            row = _find(conn, patient, "digest", digest)
+            if _reusable(row):
+                return _payload(row)
+            path.write_bytes(content)
             conn.execute("INSERT INTO uploads VALUES(?,?,?,?,?)", (doc_id, patient, str(path), mime, clock.real.iso()))
             card_id = store.create_card(patient, "confirm.labs", "核对化验单",
                                         {"proposal_id": proposal_id, "items": items,
@@ -198,7 +218,8 @@ def _persist(patient, digest, filename, mime, content, pages, parsed):
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    return {"doc_id": doc_id, "proposal_id": proposal_id, "card_id": card_id, "items": items, "unmatched": unmatched}
+    return {"doc_id": doc_id, "proposal_id": proposal_id, "card_id": card_id, "items": items, "unmatched": unmatched,
+            "decision": None, "status": "pending"}
 
 
 async def process(request, filename, mime, content):
@@ -212,13 +233,10 @@ async def process(request, filename, mime, content):
     if mime in ("", "application/octet-stream"):
         mime = MIME_BY_SUFFIX.get(PurePosixPath(filename).suffix.lower(), mime)
     digest = hashlib.sha256(content).hexdigest()
-    # The per-app lock avoids repeated upstream work. SQLite's unique key persists deduplication.
+    # The per-app lock avoids repeated upstream work. The transaction rechecks across processes.
     async with request_lock(request, patient, ("lab-upload", digest)):
         row = _find(db.connect(), patient, "digest", digest)
-        if row is not None:
-            if row["decision"] is None and row["expires_wall"] <= time.time():
-                db.connect().execute("UPDATE lab_imports SET expires_wall=? WHERE doc_id=? AND decision IS NULL",
-                                     (time.time() + DECISION_TTL, row["doc_id"]))
+        if _reusable(row):
             return _payload(row)
         file = await run_in_threadpool(_outbound, filename, mime, content)
         text, pages = await _ocr(file)
@@ -235,9 +253,8 @@ def preview(patient, doc_id):
             raise ledger.RuleError("unavailable", "请重新上传原报告以生成确认卡")
         raise ledger.RuleError("not_found", "找不到这份上传的报告")
     data = _payload(row)
-    data["decision"] = row["decision"]
     data["receipt"] = json.loads(row["result_json"])["receipt"] if row["result_json"] else None
-    pending = row["decision"] is None and row["expires_wall"] > time.time()
+    pending = data["status"] == "pending"
     return {"data": data, "cards": [row["card_id"]] if pending else []}
 
 

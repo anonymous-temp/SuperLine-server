@@ -272,6 +272,16 @@ def _natural(conn, patient, point, day, source_kind, exclude=None):
     ).fetchone()
 
 
+def checkin_items(conn, patient, day):
+    items = []
+    for point in sorted(CHECKIN_POINTS):
+        if row := _natural(conn, patient, point, day, "checkin"):
+            fact = fact_from_row(row)
+            items.append({key: fact[key] for key in ("id", "point", "name", "value")} |
+                         {"unit": points.ALL[point].unit or None})
+    return items
+
+
 def _original_source(conn, old):
     while old["supersedes"] is not None:
         old = conn.execute("SELECT * FROM facts WHERE id=?", (old["supersedes"],)).fetchone()

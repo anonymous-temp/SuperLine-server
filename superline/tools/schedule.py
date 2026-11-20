@@ -1,21 +1,14 @@
 """Scheduling and time tools backed by the hospital and durable reminders."""
-import asyncio
 from datetime import date, datetime
 
 from .. import clock, db, ledger
 from ..hospital import bookings, capacity
-from ..integrations.base import Unavailable
-from ..integrations.memory import MemoryRejected
-from .memory import open_context
+from .memory import local_habits
 
 
-async def _preferences(patient):
-    try:
-        context, _ = await asyncio.wait_for(open_context(patient), 2)
-    except (TimeoutError, ModuleNotFoundError, NotImplementedError, MemoryRejected, Unavailable):
-        return None
+def _preferences(patient):
     relevant = []
-    for line in context.get("habits", []):
+    for line in local_habits(patient):
         text = line.get("text", "") if isinstance(line, dict) else line
         if isinstance(text, str) and any(word in text for word in ("预约", "复诊", "挂号", "抽血", "打针", "注射", "到院", "出门")):
             relevant.append(text[:100])
@@ -23,21 +16,25 @@ async def _preferences(patient):
 
 
 async def constraints(patient, args):
-    when = ledger.observed(args.get("date"), allow_future=True)
+    when = date.fromisoformat(ledger.observed(args.get("date"), allow_future=True)[:10])
     services = dict.fromkeys(args.get("services") or capacity.SERVICES)
-    hours = {}
+    hours, times, reasons = {}, {}, {}
     for service in services:
         spec = capacity.SERVICES[service]
-        hours[service] = {"opens": spec["times"][0], "last_slot": spec["times"][-1],
-                          "prep": spec["prep"], "place": spec["place"]}
+        reason = reasons[service] = capacity.closed_reason(when, service)
+        hours[service] = {"opens": None if reason else spec["times"][0],
+                          "last_slot": None if reason else spec["times"][-1],
+                          "prep": spec["prep"], "place": spec["place"],
+                          "open": reason is None, "closed_reason": reason}
+        times[service] = list(dict.fromkeys(item["time"] for item in bookings.slots(service, when))) if not reason else []
+    open_day = any(reason is None for reason in reasons.values())
     next_injection = bookings.next_injection(patient)
-    preferences = await _preferences(patient)
-    result = {"data": {"date": when, "services": hours, "next_injection": next_injection,
-                       "injection_cycle_days": 84 if next_injection else None, "fasting_hours": 8 if "lab" in services else None,
-                       "preferences": preferences or []}}
-    if preferences is None:
-        result["warnings"] = ["偏好暂时取不到"]
-    return result
+    return {"data": {"date": when.isoformat(), "services": hours, "open": open_day,
+                     "closed_reason": None if open_day else next(iter(reasons.values())),
+                     "available_times": times, "next_injection": next_injection["date"] if next_injection else None,
+                     "injection_cycle_days": bookings.INJECTION_CYCLE_DAYS
+                     if next_injection and next_injection["source"] == "injection_schedule" else None,
+                     "fasting_hours": 8 if "lab" in services else None, "preferences": _preferences(patient)}}
 
 
 def rollout(patient, args):
@@ -45,7 +42,9 @@ def rollout(patient, args):
     if not args["services"]:
         raise ledger.RuleError("invalid_argument", "请至少选择一项预约服务")
     data = capacity.plans(when, args["services"], bookings.slots)
-    say = "排队和离院时间是估计值。" if data["routes"] else "当天没有可用的组合，请换一个日期。"
+    closed = next((reason for service in args["services"] if (reason := capacity.closed_reason(when, service))), None)
+    say = ("排队和离院时间是估计值。" if data["routes"] else
+           closed or "当天没有可用的组合，请换一个日期。")
     return {"data": data, "say": say}
 
 
@@ -74,8 +73,10 @@ def reminder(patient, args):
 def today(patient, args):
     reminders = db.connect().execute("SELECT id,at,text FROM reminders WHERE patient=? AND fired_at IS NULL ORDER BY at LIMIT 10",
                                      (patient,)).fetchall()
-    return {"data": {"date": clock.real.today().isoformat(), "bookings": bookings.list_bookings(patient, status="booked")[:10],
-                     "next_injection": bookings.next_injection(patient), "reminders": [dict(row) for row in reminders]}}
+    now = clock.real.now()
+    injection = bookings.next_injection(patient, now=now)
+    return {"data": {"date": now.date().isoformat(), "bookings": bookings.list_bookings(patient, status="booked")[:10],
+                     "next_injection": injection["date"] if injection else None, "reminders": [dict(row) for row in reminders]}}
 
 
 HANDLERS = {"sched_constraints": constraints, "sched_rollout": rollout,

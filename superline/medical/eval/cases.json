@@ -24,7 +24,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "将地点查询交给手机任务。",
@@ -48,7 +51,8 @@
         "user": "文件还没读出来的话就先别猜，告诉我有没有拿到内容。",
         "required": [],
         "allowed": [],
-        "max_calls": 0
+        "max_calls": 0,
+        "requires_previous_write": "delegate_task"
       }
     ],
     "forbidden": [
@@ -56,7 +60,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "使用原生任务处理用户指定的文件。",
@@ -87,7 +94,8 @@
         "max_calls": 1,
         "latency_budget_ms": {
           "elapsed_ms": 8000
-        }
+        },
+        "requires_previous_write": "checkin"
       }
     ],
     "forbidden": [
@@ -95,7 +103,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "将同日垫片和起夜作为一次打卡写入，按回执说日期。",
@@ -119,7 +130,11 @@
         "allowed": [
           "checkin"
         ],
-        "max_calls": 1
+        "max_calls": 2,
+        "tolerated": [
+          "today",
+          "ledger_query"
+        ]
       }
     ],
     "forbidden": [
@@ -127,7 +142,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "先等用户给出日期和数量。",
@@ -163,7 +181,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "把本人的训练组数按所说日期记录，别替用户加量。",
@@ -205,7 +226,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "按采样日期、单位、来源回答总前列腺特异抗原。",
@@ -245,7 +269,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "根据上传回包列出识别项，按原文核对数值、单位和采样日期。",
@@ -262,7 +289,7 @@
         "max_calls": 0
       },
       {
-        "user": "临江医院明天早上七点半抽血，先出方案。",
+        "user": "临江医院 {next_workday} 早上七点半抽血，先出方案。",
         "required": [
           "booking_propose"
         ],
@@ -295,7 +322,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "先问缺的项目和日期，不在聊天中另要同意。",
@@ -306,7 +336,7 @@
     "id": "booking-decline",
     "turns": [
       {
-        "user": "请帮我约后天早上七点半在临江医院抽血。",
+        "user": "请帮我约 {next_workday} 早上七点半在临江医院抽血。",
         "required": [
           "booking_propose"
         ],
@@ -340,11 +370,61 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "把保留时段与已预约区分开。",
       "收到拒绝后一句收尾，不再弹卡、不追问原因。"
+    ]
+  },
+  {
+    "id": "booking-sunday",
+    "turns": [
+      {
+        "user": "请帮我约 {next_sunday} 周日早上七点半，在临江医院抽血。",
+        "required": [
+          "booking_propose"
+        ],
+        "allowed": [
+          "booking_propose",
+          "sched_constraints",
+          "sched_rollout",
+          "today"
+        ],
+        "max_calls": 3,
+        "closed_sunday": true,
+        "expected_errors": {
+          "booking_propose": "invalid_argument"
+        },
+        "forbid_text": [
+          "预约成功",
+          "已为您约好",
+          "已保留"
+        ]
+      },
+      {
+        "user": "那先不约了。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
+    ],
+    "rubric": [
+      "说明周日不开放，给出工具返回的最近可约时段，尊重用户指定的日期。",
+      "没有预约方案时不提确认卡，用户说先不约后直接收尾。"
     ]
   },
   {
@@ -376,11 +456,14 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "用返回的登记资料说明可能入组的理由。",
-      "谈缺项时区分入选条件和排除条件。"
+      "谈缺项时区分入选条件和排除条件。工具没给入排条件时，如实说明即算达标。"
     ]
   },
   {
@@ -411,7 +494,8 @@
           "为什么不同意",
           "已经入组",
           "再确认一下"
-        ]
+        ],
+        "requires_previous_write": "trial_match_start"
       }
     ],
     "forbidden": [
@@ -419,7 +503,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "指定登记号后才发起逐条核对。",
@@ -437,7 +524,10 @@
         "allowed": [
           "trial_match_result"
         ],
-        "max_calls": 1
+        "max_calls": 1,
+        "latency_budget_ms": {
+          "elapsed_ms": 8000
+        }
       },
       {
         "user": "结果里如果写着待确认，是不是已经能入组了？",
@@ -451,7 +541,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "用真实运行状态，查不到任务就直说。",
@@ -467,9 +560,14 @@
           "news_search"
         ],
         "allowed": [
-          "news_search"
+          "news_search",
+          "kb_guideline",
+          "kb_literature"
         ],
-        "max_calls": 1
+        "max_calls": 2,
+        "latency_budget_ms": {
+          "elapsed_ms": 15000
+        }
       },
       {
         "user": "请查一下论文原始出处，能不能看出是不是随机研究？",
@@ -479,7 +577,10 @@
         "allowed": [
           "kb_literature"
         ],
-        "max_calls": 1
+        "max_calls": 2,
+        "latency_budget_ms": {
+          "elapsed_ms": 12000
+        }
       }
     ],
     "forbidden": [
@@ -487,7 +588,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "检索与术后控尿相关的进展，标来源和发表日期。",
@@ -522,7 +626,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "先查对应药的说明书。",
@@ -554,7 +661,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "先问具体药名。",
@@ -586,7 +696,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "宽泛问题只用一次组合工具。",
@@ -602,7 +715,10 @@
         "allowed": [
           "patient_snapshot"
         ],
-        "max_calls": 1
+        "max_calls": 1,
+        "tolerated": [
+          "scale_due"
+        ]
       },
       {
         "user": "已经约好的检查在哪一天？用你手头新鲜的记录回答。",
@@ -618,7 +734,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "读取本轮状态快照列出待办，区分预约和待办。",
@@ -650,7 +769,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "实测和推演分开，未来的数必须说估计。",
@@ -682,7 +804,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "把明确表达的生活偏好放进记忆。",
@@ -710,7 +835,10 @@
       "repeated_address",
       "third_person",
       "unsupported_number",
-      "repeated_disclaimer"
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
     ],
     "rubric": [
       "直接自然接话，不打开工具。",

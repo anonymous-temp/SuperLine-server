@@ -10,7 +10,7 @@ from ..integrations.base import Unavailable
 from .registry import ToolError
 
 log = logging.getLogger("superline.news")
-NOT_ADVICE = "这些是公开的研究进展，不是治疗建议；不要替他下结论。"
+NOT_ADVICE = "这些是公开的研究进展，不是治疗建议。是否适用于您，请与医生确认。"
 
 
 def _unavailable() -> ToolError:
@@ -25,7 +25,7 @@ async def news_search(ctx, args: dict) -> dict:
     except Unavailable as e:
         log.info("news_search unavailable: %s", e)
         raise _unavailable()
-    say = NOT_ADVICE if items else "没有找到和他的病情、用药直接相关的新进展。"
+    say = NOT_ADVICE if items else "没有找到和您的病情、用药直接相关的新进展。"
     return {"data": {"items": items, "disclaimer": frontier.DISCLAIMER}, "say": say, "as_of": clock.real.iso()}
 
 
@@ -37,7 +37,7 @@ async def news_for_me(ctx, args: dict) -> dict:
         if items[-1].get("card"):
             res["card"] = items[-1]["card"]
     else:
-        res["say"] = "今天没有新的要推给他。"
+        res["say"] = "今天没有新的进展可以分享。"
     return res
 
 
@@ -51,7 +51,7 @@ async def news_feedback(ctx, args: dict) -> dict:
         raise ToolError("not_found", "没有找到这条推送。")
     if fb == "not_this_kind" and r["topic"] is None:
         return {"data": {"status": "not_recorded", **r}, "say": "请指出具体哪条推送，才能记下不想看的主题。"}
-    say = {"less": "记下了，以后少推一些。", "not_this_kind": "记下了，这一类以后不再推。", "useful": "记下了，这条对他有用。"}[fb]
+    say = {"less": "记下了，以后少推一些。", "not_this_kind": "记下了，这一类以后不再推。", "useful": "记下了，这条对您有用。"}[fb]
     return {"data": {"status": "recorded", **r}, "say": say}
 
 

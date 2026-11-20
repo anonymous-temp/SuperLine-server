@@ -39,8 +39,20 @@ DOCTORS = {
 CLOSURES = {("2026-11-25", "D000002"): "2026 年 11 月 25 日上午，许蔚副主任医师停诊。请另选日期。"}
 
 
-def load(service, day, time, doctor=None):
+def closed_reason(day, service=None, doctor=None):
     if day.weekday() == 6:
+        return "临江医院周日不开放。"
+    if service == "clinic":
+        doctors = (doctor,) if doctor else DOCTORS
+        if not any(key in DOCTORS and day.weekday() in DOCTORS[key]["hours"] and (day.isoformat(), key) not in CLOSURES
+                   for key in doctors):
+            return next((CLOSURES[(day.isoformat(), key)] for key in doctors
+                         if (day.isoformat(), key) in CLOSURES), "当天没有泌尿外科门诊。")
+    return None
+
+
+def load(service, day, time, doctor=None):
+    if closed_reason(day, service, doctor):
         return 1.0
     key = f"{service}|{day}|{(doctor or '') + time}"
     fraction = int(hashlib.md5(key.encode(), usedforsecurity=False).hexdigest()[:6], 16) / 0xFFFFFF
@@ -60,10 +72,11 @@ def available(item, reserved=0, *, now=None):
     if day < now.date() or (day == now.date() and time <= now.strftime("%H:%M")):
         return 0
     doctor = item.get("doctor")
+    if closed_reason(day, service, doctor):
+        return 0
     if service == "clinic":
         half = "am" if time < "12:00" else "pm"
-        if (doctor not in DOCTORS or DOCTORS[doctor]["hours"].get(day.weekday()) != half
-                or (when, doctor) in CLOSURES):
+        if doctor not in DOCTORS or DOCTORS[doctor]["hours"].get(day.weekday()) != half:
             return 0
     return max(0, round(spec["capacity"] * (1 - load(service, day, time, doctor))) - reserved)
 
@@ -72,7 +85,7 @@ def slot_key(item):
     return item["service"], item["date"], item["time"], item.get("doctor")
 
 
-def _minutes(time):
+def minutes(time):
     hours, minutes = map(int, time.split(":"))
     return 60 * hours + minutes
 
@@ -83,7 +96,7 @@ def simulate(steps, samples=1000, seed=7):
     visits = []
     for _, items in itertools.groupby(sorted(steps, key=lambda item: (item["date"], item["time"])),
                                      key=lambda item: item["date"]):
-        visits.append([(_minutes(item["time"]),
+        visits.append([(minutes(item["time"]),
                         load(item["service"], date.fromisoformat(item["date"]), item["time"], item.get("doctor")),
                         SERVICES[item["service"]]["service_min"]) for item in items])
     durations, departures = [], []

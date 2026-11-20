@@ -418,7 +418,7 @@ def score_item(item: dict, prof: dict, interests: list[str]) -> dict:
     for d in TERMS["drugs"]:
         if d["key"] in prof.get("drugs", []) and _hits(hay, d["terms"]):
             drug_s += W["drug"]
-            reasons.append(f"提到他在用的药（{d['terms'][0]}）")
+            reasons.append(f"提到您在用的药（{d['terms'][0]}）")
     s += min(drug_s, W["drug_cap"])
     class_s = 0.0
     for cls, terms in TERMS["classes"].items():
@@ -434,10 +434,10 @@ def score_item(item: dict, prof: dict, interests: list[str]) -> dict:
         reasons.append("涉及术后控尿和盆底训练")
     if disease and prof.get("phase") and _hits(hay, TERMS["phase"].get(prof["phase"], [])):
         s += W["phase"]
-        reasons.append(f"和他所处的{prof['phase']}阶段有关")
+        reasons.append(f"和您所处的{prof['phase']}阶段有关")
     if disease and prof.get("stage") and _hits(hay, TERMS["stage"].get(prof["stage"], [])):
         s += W["stage"]
-        reasons.append("和他的病情分期有关")
+        reasons.append("和您的病情分期有关")
     for c in prof.get("comorbid", []):
         if (disease or drug_s) and _hits(hay, TERMS["comorbid"].get(c, [])):
             s += W["comorbid"]
@@ -445,7 +445,7 @@ def score_item(item: dict, prof: dict, interests: list[str]) -> dict:
     for t in interests:
         if _hits(hay, TERMS["interest_topics"].get(t, [])):
             s += W["interest"]
-            reasons.append(f"他关心{t}")
+            reasons.append(f"您关心{t}")
             break
     if not disease and _hits(hay, TERMS["other_cancers"]):
         s += W["other_cancer_penalty"]
@@ -531,7 +531,7 @@ CHECK_SYSTEM = (
     "只是别的药、别的病种、别的癌分期、或一般性科普，一律回答 false。拿不准就回答 false。"
     "只输出一行 JSON，不要任何其他文字，不要思考过程："
     "{\"yes\": true或false, \"similar\": 资讯讲的是同类别但不是他正在用的药则为true否则false, "
-    "\"why\": \"不超过 30 字的中文理由，说明和他本人的关系\"}。")
+    "\"why\": \"不超过 30 字的中文理由，用您来称呼读者，说明和读者本人的关系\"}。")
 
 
 def _relevance_key(prof, interests):

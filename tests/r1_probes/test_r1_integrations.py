@@ -265,13 +265,13 @@ async def test_I2_platform_error_answer_is_unavailable(monkeypatch, name, args):
     ad = mem_platform(lambda req: FORBIDDEN)
     monkeypatch.setattr(base, "get_memory", lambda: ad)
     try:
-        await TM.HANDLERS[name](mctx(rid="req-r1-i2-000001"), args)
+        result = await TM.HANDLERS[name](mctx(rid="req-r1-i2-000001"), args)
     except ToolError as e:
         assert e.code == "unavailable", (e.code, e.message)
     except Exception as e:  # noqa: BLE001
         pytest.fail(f"{name}: {type(e).__name__} escaped the handler (transport turns it into `internal`)")
     else:
-        pytest.fail(f"{name}: no error at all")
+        assert name == "mem_open" and result["warnings"] == [TM.MIRROR_ERROR]
 
 
 def test_I2_turns_endpoint_platform_error_answer_is_not_a_500(client):
@@ -420,7 +420,7 @@ def test_ok_memory_subject_comes_from_the_device_token_not_the_model(client):
 
 
 def test_ok_memory_outage_marks_pages_and_operator_views_unavailable(s1_home):
-    """The patient page keeps its snapshot and reports the outage; live tool and operator reads fail."""
+    """Mirror readers degrade during an outage and live operator reads report it."""
     class Down:
         async def _boom(self, *a, **k):
             raise Unavailable("down")
@@ -431,7 +431,10 @@ def test_ok_memory_outage_marks_pages_and_operator_views_unavailable(s1_home):
                            ("mem_remember", {"text": "他喜欢散步", "request_id": "req-r1-down-001"}),
                            ("mem_forget", {"text": "散步", "request_id": "req-r1-down-002"})):
             body = call(client, name, args)
-            assert body["error"]["code"] == "unavailable" and body["error"]["message"].startswith("现在取不到"), name
+            if name in ("mem_open", "mem_recall"):
+                assert body["ok"] and (body["data"]["syncing"] or body["warnings"]), name
+            else:
+                assert body["error"]["code"] == "unavailable" and body["error"]["message"].startswith("现在取不到"), name
         page = settled_memory_page(client)
         assert page["ok"] and page["error"]["message"] == "云端暂时没连上，先显示本机记录"
         assert not all_lines(page)
@@ -606,7 +609,7 @@ def test_ok_three_verdicts_with_notice_on_every_patient_surface(c3env, elig, ver
 
 
 def test_ok_match_start_confirm_gate_over_mcp(client, monkeypatch):
-    """Checked: missing / other trial / other patient / expired / used tokens are rejected, a fresh one works."""
+    """Missing tokens produce a consent card. Only a fresh, scoped token starts the check."""
     def start(token, req):
         args = {"trial_id": TRIAL, "request_id": req}
         if token is not None:
@@ -614,7 +617,8 @@ def test_ok_match_start_confirm_gate_over_mcp(client, monkeypatch):
         body = call(client, "trial_match_start", args)
         assert "cfm_" not in json.dumps(body, ensure_ascii=False)
         return body
-    assert start(None, "r1-gate-0001")["error"]["code"] == "confirm_required"
+    awaiting = start(None, "r1-gate-0001")
+    assert awaiting["ok"] and awaiting["data"]["status"] == "awaiting_confirmation" and awaiting["cards"]
     assert start(mint_trial(client, OTHER_TRIAL), "r1-gate-0002")["error"]["code"] == "confirm_invalid"
     assert start(mint_trial(client, headers=OTHER), "r1-gate-0003")["error"]["code"] == "confirm_invalid"
     assert start("cfm_" + "A" * 32, "r1-gate-0004")["error"]["code"] == "confirm_invalid"
