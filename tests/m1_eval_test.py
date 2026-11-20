@@ -1,14 +1,18 @@
 import json
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from threading import Barrier
+from time import perf_counter
 
 import httpx
 
 from scripts import m1_eval as ev
 
 
-def test_twenty_multiturn_cases():
+def test_twenty_one_multiturn_cases():
     cases = ev.load_cases()
-    assert len({c["id"] for c in cases}) == len(cases) == 20
+    assert len({c["id"] for c in cases}) == len(cases) == 21
     assert all(len(c["turns"]) >= 2 and c["rubric"] for c in cases)
     catalogue = {t["name"] for t in json.loads((ev.ROOT / "contracts/tools.json").read_text())["tools"]}
     known = catalogue | {"patient_snapshot", "health_overview", "delegate_task"}
@@ -22,10 +26,13 @@ def test_twenty_multiturn_cases():
 
 def test_output_checks():
     rubric = list(ev.CHECKS)
-    hits = ev.check_text("周叔，患者今天用了99片。周叔，请遵医嘱。请遵医嘱。\n```superline-card card_123```",
-                         "今天用了2片", [], rubric)
+    hits = ev.check_text("周叔，患者今天用了99片。周叔，请遵医嘱。以医嘱为准。"
+                         "\n```superline-card card_123```\n未授权 ledger_query。" + "字" * 350,
+                         "今天用了2片", [], rubric, catalogue={"ledger_query"})
     assert set(hits) == set(rubric)
     assert not ev.check_text("周叔，记录里是2片。", "今天用了2片", [], rubric)
+    assert ev.check_text("好的，周叔。资格由研究团队判断。", "", ["周叔好。不能保证入组。"], rubric) == [
+        "repeated_address", "repeated_disclaimer"]
 
 
 def test_two_runs_with_fake_proxy_and_mcp(tmp_path):
@@ -35,11 +42,16 @@ def test_two_runs_with_fake_proxy_and_mcp(tmp_path):
         assert req.headers["authorization"] == f"Bearer {token}"
         path = req.url.path
         requests[path] += 1
+        if path == "/admin/reset":
+            assert req.headers["cookie"] == "sl_op=operator-test-token"
+            assert req.content == b"patient=P000043"
+            return httpx.Response(200, text="平台记忆已清除。")
         data = json.loads(req.content) if req.content else {}
         if path == "/app/v1/bootstrap":
-            body = {"model": {"main": "deepseek-flash"}, "medical_layer": {
+            body = {"patient": {"id": "P000043"}, "model": {"main": "deepseek-flash"}, "medical_layer": {
                 "enabled": True, "persona": "小茵", "skills": [], "tool_groups": {"overview": ["health_overview"]}}}
         elif path == "/app/v1/snapshot":
+            assert requests["/admin/reset"] == (requests[path] + 1) // 2
             body = {"text": "今天用了2片", "today": "2026-11-20"}
         elif path == "/mcp":
             method = data["method"]
@@ -51,7 +63,7 @@ def test_two_runs_with_fake_proxy_and_mcp(tmp_path):
                                      "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}]}
             elif method == "tools/call":
                 assert data["params"]["name"] == "health_overview"
-                result = {"content": [{"type": "text", "text": '{"ok":true,"data":{"pads":2}}'}]}
+                result = {"content": [{"type": "text", "text": '{"ok":true,"data":{"pads":2,"marker":37}}'}]}
             else:
                 result = {"protocolVersion": "2025-03-26"}
             body = {"jsonrpc": "2.0", "id": data["id"], "result": result}
@@ -67,7 +79,7 @@ def test_two_runs_with_fake_proxy_and_mcp(tmp_path):
                 msg = {"role": "assistant", "content": "记录里是2片。"}
             else:
                 assert any(m.get("content") == "记录里是2片。" for m in history)
-                msg = {"role": "assistant", "content": f"好。{token}"}
+                msg = {"role": "assistant", "content": f"记号是37。{token}"}
             body = {"choices": [{"message": msg}]}
         return httpx.Response(200, json=body)
 
@@ -76,13 +88,14 @@ def test_two_runs_with_fake_proxy_and_mcp(tmp_path):
         {"user": "谢谢", "required": [], "allowed": [], "max_calls": 0}]}
     with httpx.Client(base_url="http://unit.test", headers={"Authorization": f"Bearer {token}"},
                       transport=httpx.MockTransport(service)) as client:
-        summary = ev.run(client, [case], tmp_path, token)
+        summary = ev.run(client, [case], tmp_path, token, reset=True, operator_token="operator-test-token")
     assert [r["passed"] for r in summary] == [True, True]
-    assert requests["tools/call"] == 2 and requests["/v1/chat/completions"] == 6
+    assert requests["/admin/reset"] == requests["tools/call"] == 2 and requests["/v1/chat/completions"] == 6
     traces = sorted(tmp_path.glob("smoke-*.json"))
     assert len(traces) == 2
     for path in tmp_path.glob("*.json"):
         assert token not in path.read_text()
+        assert "operator-test-token" not in path.read_text()
     for path in traces:
         turn = json.loads(path.read_text())["turns"][0]
         assert turn["tool_counts"] == {"health_overview": 1} and turn["elapsed_ms"] >= 0
@@ -122,6 +135,7 @@ def test_upload_and_decline_use_returned_reference():
         if req.url.path == "/app/v1/uploads":
             assert b'filename="followup.txt"' in req.content
             assert b"0.08 ng/mL" in req.content
+            assert "报告编号：".encode() in req.content
             result = {"items": [{"value": "0.08"}], "proposal_id": "p-from-upload"}
         else:
             assert req.url.path == "/app/v1/confirm"
@@ -169,3 +183,106 @@ def test_unexpected_read_is_counted_and_executed():
     assert ev.dispatch(session, call, {"allowed": [], "max_calls": 0}, record, {})["data"] == {"facts": []}
     assert seen == [("tools/call", {"name": "ledger_query", "arguments": {}})]
     assert record["issues"] == ["unexpected_call:ledger_query"]
+
+
+def test_number_evidence_preserves_provenance_and_warns_for_derivations():
+    evidence = ev.Evidence()
+    evidence.add("服务端日期：2026-11-20，预约时段 07:30，温度 70")
+    evidence.add_tool({"ok": True, "as_of": "2026-11-20T14:05:00+08:00", "data": {
+        "facts": [{"point": "psa", "value": 0.09, "date": "2026-10-04"},
+                  {"point": "psa", "value": 0.03, "date": "2026-11-13"}],
+        "p_by_week": [0.126], "fasting_hours": 8, "value": 6.0
+    }})
+    today = date(2026, 11, 20)
+    assert evidence.audit("1. 14点查到 6。相隔约 40 天、差 0.06，概率12.6% 或 87%。前天18日，23:30禁食。", today) == (
+        set(), {ev.Decimal(value) for value in ("40", "0.06", "12.6", "87", "18", "23")})
+    unrelated = ev.Evidence()
+    unrelated.add("2026-11-10、2026-12-10，两个不同指标分别是 40 和 70。")
+    assert unrelated.audit("近30天，0.1以下。", today)[0] == {ev.Decimal("30"), ev.Decimal("0.1")}
+
+
+def test_tolerated_reads_and_a_changed_retry_do_not_block_writes():
+    class FakeMcp:
+        catalogue = {"today": {"annotations": {"readOnlyHint": True}}, "checkin": {}}
+        writes = []
+
+        def rpc(self, method, params):
+            if params["name"] == "today":
+                return {"structuredContent": {"ok": True, "data": {}}}
+            self.writes.append(params["arguments"])
+            if len(self.writes) == 1:
+                return {"structuredContent": {"ok": False, "error": {"code": "invalid_argument"}}}
+            return {"structuredContent": {"ok": True, "data": {}}}
+
+    def call(name, args):
+        return {"function": {"name": name, "arguments": json.dumps(args)}}
+
+    session = FakeMcp()
+    turn = {"allowed": ["checkin"], "tolerated": ["today"], "max_calls": 0}
+    record = {"tools": [], "issues": [], "tool_counts": Counter()}
+    assert ev.dispatch(session, call("today", {}), turn, record, {})["ok"]
+    assert not ev.dispatch(session, call("checkin", {"pads": 11}), turn, record, {})["ok"]
+    assert ev.dispatch(session, call("checkin", {"pads": 2}), turn, record, {})["ok"]
+    assert record["issues"] == []
+    assert record["warnings"] == ["extra_read:today", "tool_error:checkin:invalid_argument"]
+    assert record["call_counts"] == {"reads": 1, "writes": 2}
+    assert not ev.dispatch(session, call("checkin", {"pads": 3}), turn, record, {})["ok"]
+
+
+def test_one_model_message_executes_parallel_tools_in_message_order():
+    class FakeMcp:
+        catalogue = {name: {"annotations": {"readOnlyHint": True}} for name in ("today", "ledger_query")}
+        barrier = Barrier(2, timeout=1)
+
+        def rpc(self, method, params):
+            self.barrier.wait()
+            return {"structuredContent": {"ok": True, "data": {"name": params["name"]}}}
+
+    calls = [{"function": {"name": name, "arguments": "{}"}} for name in ("today", "ledger_query")]
+    record = {"tools": [], "issues": [], "tool_counts": Counter()}
+    turn = {"allowed": ["today", "ledger_query"], "max_calls": 2}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        bodies = ev.dispatch_batch(FakeMcp(), calls, turn, record, {}, perf_counter(), pool)
+    assert [body["data"]["name"] for body in bodies] == ["today", "ledger_query"]
+    assert not record["issues"]
+
+
+def test_missing_proposal_has_no_latency_error_and_skips_decline():
+    from types import SimpleNamespace
+
+    questions = []
+    def chat(history):
+        questions.append(history[-1]["content"])
+        return {"choices": [{"message": {"content": "这个时段约不上。"}}]}
+
+    case = next(c for c in ev.load_cases() if c["id"] == "booking-decline")
+    with httpx.Client(base_url="http://unit.test", transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"today": "2026-11-20", "text": "暂无预约"})
+    )) as client:
+        session = SimpleNamespace(client=client, chat=chat, catalogue={}, prompt="小茵")
+        history, previous, state, evidence = [{}], [], {}, ev.Evidence()
+        results = []
+        for turn in case["turns"]:
+            record = {"issues": [], "tools": [], "tool_counts": Counter(), "model_outputs": []}
+            assert ev.run_turn(session, case, turn, history, previous, state, record, evidence)
+            results.append(record)
+    assert len(questions) == 1 and "2026-11-23" in questions[0]
+    assert set(results[0]["issues"]) == {"missing_call:booking_propose", "no_proposal"}
+    assert not results[1]["issues"] and results[1]["warnings"] == ["skipped_precondition"]
+
+
+def test_reset_waits_for_platform_memory_clear_without_putting_token_in_url(monkeypatch):
+    seen = []
+    def service(request):
+        seen.append(request.url.path)
+        assert not request.url.query
+        assert request.headers["cookie"] == "sl_op=operator-test-token"
+        if request.url.path == "/admin/reset":
+            assert request.content == b"patient=P000043"
+            return httpx.Response(200, headers={"Refresh": "2; url=/admin/reset/status"})
+        return httpx.Response(200, text="平台记忆已清除。")
+
+    monkeypatch.setattr(ev, "sleep", lambda _: None)
+    with httpx.Client(base_url="http://unit.test", transport=httpx.MockTransport(service)) as client:
+        ev.reset_patient(client, "operator-test-token")
+    assert seen == ["/admin/reset", "/admin/reset/status"]

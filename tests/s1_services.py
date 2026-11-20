@@ -228,7 +228,8 @@ def test_long_poll_and_decline(client, monkeypatch, wall_clock):
 def test_trial_gate_and_operator_reset(client, monkeypatch):
     trial = "NCT04972669"
     args = {"trial_id": trial, "request_id": "trial-submit"}
-    assert call(client, "trial_match_start", args)["error"]["code"] == "confirm_required"
+    consent = call(client, "trial_match_start", {**args, "request_id": "trial-consent"})
+    assert consent["data"]["status"] == "awaiting_confirmation" and consent["cards"]
     args["confirm_token"] = confirm(client, trial, "trial").json()["confirm_token"]
     job = call(client, "trial_match_start", args)["data"]["job_id"]
     replay = call(client, "trial_match_start", args)
@@ -248,7 +249,7 @@ def test_trial_gate_and_operator_reset(client, monkeypatch):
     assert client.get(f"/api/v1/patients/{PATIENT}").json()["state"]["level"] == original
     assert response.status_code == 200
     assert ledger.latest(PATIENT, "x_note") is None and ledger.latest("P000044", "x_note")["value"] == "他人的记录"
-    assert len(ledger.facts(PATIENT)) == 119 + 31 * 3
+    assert len(ledger.facts(PATIENT)) == 120 + 31 * 3
     assert client.get(f"/api/v1/patients/{PATIENT}/ledger?point=x_pads").json()["facts"]
 
 

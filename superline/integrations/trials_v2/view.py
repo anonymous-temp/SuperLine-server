@@ -9,6 +9,9 @@ FIT = {"possible": "可能符合", "unknown": "还不确定", "ineligible": "初
 RECRUIT_RANK = {value: n for n, value in enumerate(
     ("招募中", "邀请入组", "尚未招募", "进行中（招募状态未确认）", "进行中（不再招募）"))}
 FIT_RANK = {value: n for n, value in enumerate(FIT)}
+STUDY_TYPES = {"INTERVENTIONAL": "干预性研究", "OBSERVATIONAL": "观察性研究",
+               "EXPANDED_ACCESS": "扩展用药研究"}
+NOT_PROVIDED = "初筛没给出"
 
 
 def sort_key(card):
@@ -65,6 +68,23 @@ def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None)
 
 
 def summary(card):
-    return {key: card[key] for key in ("trial_id", "registry", "url", "title_zh", "title_en", "phase", "recruiting",
+    result = {key: card[key] for key in ("trial_id", "registry", "url", "title_zh", "title_en", "phase", "recruiting",
                                         "last_update", "plain", "fit_status", "assessment_status", "relevance_tier",
                                         "title", "fit", "why", "unknown")}
+    raw_type = (card.get("design") or {}).get("study_type")
+    result["study_type"] = STUDY_TYPES.get(raw_type, raw_type) if isinstance(raw_type, str) and raw_type else NOT_PROVIDED
+    criteria = screening.criteria_for(card)
+    effects = {(item["kind"], item["text"]): item["effect"] for item in card.get("assessment") or []}
+    ranked = sorted(criteria, key=lambda item: {"blocks": 0, "unknown": 1, "pass": 2}.get(
+        effects.get((item["kind"], item["text"])), 1))
+    key_criteria = {}
+    for kind in ("inclusion", "exclusion"):
+        first = next((item for item in ranked if item["kind"] == kind), None)
+        if first:
+            key_criteria[kind] = [first["text"]]
+            ranked.remove(first)
+    for item in ranked[:3 - len(key_criteria)]:
+        key_criteria.setdefault(item["kind"], []).append(item["text"])
+    result["key_criteria"] = {kind: [text if len(text) <= 140 else text[:139] + "…" for text in group]
+                              for kind, group in key_criteria.items()} or NOT_PROVIDED
+    return result

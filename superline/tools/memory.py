@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import unicodedata
 from collections import OrderedDict
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from time import monotonic, time
 from weakref import WeakValueDictionary
 
@@ -115,7 +117,9 @@ def _record_remember(patient, result, text, source_text, said_at, *, old_id=None
         "line_id": result["line_id"], "category": result["category"], "text": result.get("text") or text,
         "created_at": said_at, "source": {"date": said_at[:10], "text": (source_text or text).strip()},
         "message_id": result.get("message_id"), "pending": result["line_id"].startswith("mem:pending-"),
+        "saving": bool(result.get("saving")),
     }
+    line = {**line, "remember_key": _remember_key(text)}
     mirror.change(patient, line=line, old_id=old_id)
     _invalidate(patient)
     if not result.get("saving"):
@@ -201,25 +205,38 @@ async def patient_snapshot(patient, *, poll=None):
     return data
 
 
-async def _tool_snapshot(patient):
+async def _tool_snapshot(patient, *, cold_wait=None):
     row = mirror.state(patient)
     active = mirror.active(row["snapshot"])
     task = _pull_task(patient, row)
     if not active and task:
         try:
-            await asyncio.wait_for(asyncio.shield(task), PLATFORM_TIMEOUT)
+            await asyncio.wait_for(asyncio.shield(task), PLATFORM_TIMEOUT if cold_wait is None else cold_wait)
         except TimeoutError:
             # A concurrent write can populate the mirror while the pull is pending.
             pass
         row = mirror.state(patient)
         active = mirror.active(row["snapshot"])
     syncing = task is not None and not task.done()
-    if mirror.blocked(row) or (not active and (row["sync_error"] or not row["synced_at"])):
+    if mirror.blocked(row):
         raise _unavailable()
     dates = [line["created_at"] for line in active if line.get("created_at")]
     if row["synced_at"]:
         dates.append(row["synced_at"])
-    return row["snapshot"], active, syncing, max(dates, default=clock.real.iso())
+    return row["snapshot"], active, syncing, max(dates, default=clock.real.iso()), bool(row["sync_error"])
+
+
+def local_habits(patient):
+    """Read the mirror and a recent cached opening without waiting for the platform."""
+    row = mirror.state(patient)
+    if mirror.blocked(row):
+        return []
+    habits = [line["text"] for line in row["snapshot"].get("groups", {}).get("habit", [])]
+    hit = _contexts.get(patient)
+    if not habits and hit and hit[0] is _adapter() and monotonic() - hit[1] < CONTEXT_MAX_AGE_S:
+        habits = hit[2].get("habits", [])
+    _pull_task(patient, row)
+    return habits
 
 
 def begin_reset(conn, patient):
@@ -305,11 +322,14 @@ def _out_line(ln: dict) -> dict:
 # --------------------------------------------------------------------------- handlers
 
 async def mem_open(ctx: ToolContext, args: dict) -> dict:
-    snapshot, _, syncing, as_of = await _tool_snapshot(ctx.patient)
+    snapshot, _, syncing, as_of, degraded = await _tool_snapshot(ctx.patient)
     out = {**opening_from_groups(snapshot.get("groups", {})), "syncing": syncing}
     res = {"data": out, "as_of": as_of}
     if not (out["about"] or out["habits"] or out["doing"]):
-        res["say"] = "小茵还没有记下关于您的事，可以在聊天里慢慢了解。"
+        res["say"] = ("本机暂无可用记忆。" if syncing or degraded
+                      else "小茵还没有记下关于您的事，可以在聊天里慢慢了解。")
+    if degraded:
+        res["warnings"] = [MIRROR_ERROR]
     return res
 
 
@@ -333,7 +353,8 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
                 "say": "正在记，已经放在“我的记忆”里，等云端写好会更新。", "as_of": clock.real.iso()}
     return {"data": {"status": "remembered", "line_id": r["line_id"], "category": r["category"],
                      "pending": bool(r.get("pending", True))},
-            "say": "已经记下，可以在“我的记忆”里看到。", "as_of": clock.real.iso()}
+            "say": "这句话已记过。" if r.get("already") else "已经记下，可以在“我的记忆”里看到。",
+            "as_of": clock.real.iso()}
 
 
 async def mem_recall(ctx: ToolContext, args: dict) -> dict:
@@ -341,11 +362,13 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
     if not query:
         raise ToolError("invalid_argument", "要找什么，请给出 query。")
     limit = int(args.get("limit") or 8)
-    _, active, syncing, as_of = await _tool_snapshot(ctx.patient)
+    _, active, syncing, as_of, degraded = await _tool_snapshot(ctx.patient, cold_wait=0.1)
     items = recall_from_lines(active, query, max(1, min(limit, 20)))
     res = {"data": {"items": items, "count": len(items), "syncing": syncing}, "as_of": as_of}
     if not items:
-        res["say"] = "没有找到相关的记忆。"
+        res["say"] = "本机没有找到相关的记忆。" if syncing or degraded else "没有找到相关的记忆。"
+    if degraded:
+        res["warnings"] = [MIRROR_ERROR]
     return res
 
 
@@ -539,6 +562,11 @@ def check_remember_text(text: str, source_text: str | None) -> None:
         raise ToolError("invalid_argument", "这是病程数据，请记到账本。", reason="ledger_fact")
 
 
+def _remember_key(text):
+    normalized = "".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip("。.!！?？")
+    return sha256(normalized.encode()).hexdigest() if normalized else None
+
+
 async def remember_line(patient: str, text: str, category: str | None, source_text: str | None,
                         *, request_id: str | None = None) -> dict:
     check_remember_text(text, source_text)
@@ -550,6 +578,12 @@ async def remember_line(patient: str, text: str, category: str | None, source_te
 
 
 async def _remember_line(patient, text, category, source_text, request_id, epoch):
+    key = _remember_key(text)
+    for line in mirror.active(mirror.state(patient)["snapshot"]):
+        if key and key in (line.get("remember_key"), _remember_key(line["text"])):
+            return {"line_id": line["line_id"], "category": line["category"],
+                    "pending": bool(line.get("pending")), "saving": bool(line.get("saving")),
+                    "already": True}
     said_at = clock.real.iso()
     try:
         result = await _platform(_adapter().remember(patient, text, category, source_text,

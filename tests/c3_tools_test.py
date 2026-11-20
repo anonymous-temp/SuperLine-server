@@ -60,9 +60,9 @@ async def test_prescreen_limit_and_default(env):
 
 
 async def test_match_start_requires_confirm_token(env):
-    with pytest.raises(T.ToolError) as e:
-        await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "request_id": "r-0000001"})
-    assert e.value.code == "confirm_required" and "点确认" in str(e.value)
+    consent = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "request_id": "r-0000001"})
+    assert consent["data"]["status"] == "awaiting_confirmation"
+    assert env.cards.cards[consent["cards"][0]]["type"] == "confirm.trial"
     with pytest.raises(T.ToolError) as e:
         await T.trial_match_start(CTX, {"trial_id": "NCT99999999", "confirm_token": "cfm_x", "request_id": "r-0000001"})
     assert e.value.code == "not_found"

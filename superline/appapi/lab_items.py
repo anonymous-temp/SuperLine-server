@@ -14,7 +14,7 @@ value 必须是字符串，原样复制结果（包括小数位、比较符号�
 date 用报告中的采样日期，未知用 null。单位和参考范围未知也用 null。不做推算、单位转换或诊断。"""
 
 ALIASES = {
-    "x_tpsa": ("PSA", "tPSA", "总PSA", "总前列腺特异性抗原", "total PSA"),
+    "x_tpsa": ("PSA", "tPSA", "总PSA", "总前列腺特异抗原", "前列腺特异抗原", "total PSA"),
     "x_testosterone": ("睾酮", "总睾酮", "testosterone", "total testosterone"),
     "x_glucose": ("空腹血糖", "空腹葡萄糖", "FPG", "fasting blood glucose", "fasting plasma glucose"),
     "x_leak_g": ("1小时尿垫试验漏尿量", "1小时尿垫试验"),
@@ -45,12 +45,15 @@ ALIASES = {
 
 
 def _normalized(label):
-    return "".join(unicodedata.normalize("NFKC", label).casefold().split()).replace("μ", "u")
+    return "".join(unicodedata.normalize("NFKC", label).casefold().split()).replace("μ", "u").replace(
+        "特异性抗原", "特异抗原")
 
 
 POINT_BY_NAME = {_normalized(label): point for point, labels in ALIASES.items()
                  for label in (*labels, points.ALL[point].name)}
 PAREN = re.compile(r"[(（\[【]([^()（）\[\]【】]*)[)）\]】]")
+ROW_LABEL_PREFIX = re.compile(r"^[|:(\s*•]*(?:\d+(?:[.、)]|\s+)[|:\s]*)?")
+FREE_PSA = re.compile(r"游离|freepsa|fpsa")
 
 
 def point_for(name):
@@ -63,6 +66,8 @@ def point_for(name):
     parts = [PAREN.sub("", label), *PAREN.findall(label)]
     found = {POINT_BY_NAME.get(_normalized(part)) for part in parts if _normalized(part)}
     found.discard(None)
+    if "x_tpsa" in found and FREE_PSA.search(whole):
+        return None
     return found.pop() if len(found) == 1 else None
 
 
@@ -131,21 +136,10 @@ def _ledger_value(point, value, unit, day):
 
 def _matches_row(point, occurrence):
     prefix, _, suffix = occurrence
-    # English abbreviations must match a word: fPSA and total PSA are different points.
-    spaced = unicodedata.normalize("NFKC", prefix).casefold()
-    for label in (*ALIASES[point], points.ALL[point].name):
-        label = unicodedata.normalize("NFKC", label).casefold()
-        pos = spaced.rfind(label)
-        if pos < 0:
-            continue
-        left = spaced[pos - 1:pos] if pos else ""
-        right = spaced[pos + len(label):pos + len(label) + 1]
-        ascii_letter = lambda char: char.isascii() and char.isalpha()
-        if (ascii_letter(label[0]) and ascii_letter(left)) or (ascii_letter(label[-1]) and ascii_letter(right)):
-            continue
-        unit = _normalized(points.ALL[point].unit)
-        return _normalized(suffix).lstrip("|:").startswith(unit)
-    return False
+    # Verify the whole label field so a free PSA or ratio row cannot supply a total PSA value.
+    label = ROW_LABEL_PREFIX.sub("", unicodedata.normalize("NFKC", prefix)).rstrip(" |:\t")
+    unit = _normalized(points.ALL[point].unit)
+    return point_for(label) == point and _normalized(suffix).lstrip("|:").startswith(unit)
 
 
 def verified_items(text, output):

@@ -9,6 +9,8 @@ from ..appapi import activity, confirmations, store
 from . import capacity
 
 HOLD_MINUTES = 30
+INJECTION_CYCLE_DAYS = 84
+ZHOU_INJECTION_DRUG = "曲普瑞林"
 
 
 def init():
@@ -62,6 +64,40 @@ def slots(service, day, *, conn=None):
     return result
 
 
+def _slot_error(service, day, time, doctor, options, *, conn):
+    now = clock.real.now()
+    reason = capacity.closed_reason(day, service, doctor)
+    if not reason:
+        if day < now.date() or (day == now.date() and time <= now.strftime("%H:%M")):
+            reason = "这个时段已经过去。"
+        elif time not in capacity.SERVICES[service]["times"]:
+            reason = "这个时间不在该项目的预约时段内。"
+        elif doctor and capacity.DOCTORS[doctor]["hours"][day.weekday()] != ("am" if time < "12:00" else "pm"):
+            reason = "这位医生在该时段没有门诊。"
+        else:
+            reason = "这个时段已约满。"
+    alternatives = []
+    start = max(day, now.date())
+    for offset in range(15):
+        when = start + timedelta(days=offset)
+        candidates = options if when == day else slots(service, when, conn=conn)
+        if when == day and len(time) == 5 and time[2] == ":" and (time[:2] + time[3:]).isdigit():
+            requested = int(time[:2]) * 60 + int(time[3:])
+            candidates = sorted(candidates, key=lambda item: abs(capacity.minutes(item["time"]) - requested))
+        for item in candidates:
+            if doctor and item.get("doctor") != doctor:
+                continue
+            slot = {key: item[key] for key in ("date", "time")}
+            if slot not in alternatives:
+                alternatives.append(slot)
+        if len(alternatives) >= 3:
+            break
+    alternatives = alternatives[:3]
+    detail = "、".join(f"{item['date']} {item['time']}" for item in alternatives)
+    message = reason + (f"最近可约时段：{detail}。" if detail else "未来两周内没有可约时段。")
+    return ledger.RuleError("invalid_argument", message, closed_reason=reason, available_times=alternatives)
+
+
 def proposal(patient, ref, *, conn=None):
     conn = conn or db.connect()
     row = conn.execute("SELECT * FROM proposals WHERE id=? AND patient=?", (ref, patient)).fetchone()
@@ -83,17 +119,22 @@ def propose(patient, args):
         items, chosen = [], set()
         for req in requested:
             service, day, time = req["service"], req["date"], req["time"]
-            if service not in capacity.SERVICES or time not in capacity.SERVICES[service]["times"]:
+            if service not in capacity.SERVICES:
                 raise ledger.RuleError("invalid_argument", "预约项目或时段有误")
-            ledger.observed(day, allow_future=True)
+            when = date.fromisoformat(ledger.observed(day, allow_future=True)[:10])
             if (service, day, time) in chosen:
                 raise ledger.RuleError("invalid_argument", "预约单里有重复时段")
-            choices = [item for item in slots(service, date.fromisoformat(day), conn=conn) if item["time"] == time]
+            options = slots(service, when, conn=conn)
+            doctor = None
             if service == "clinic" and req.get("dept") not in (None, "", "泌尿外科", "泌尿外科门诊"):
                 dept = req["dept"]
-                choices = [item for item in choices if dept in (item["doctor"], item["doctor_name"])]
+                doctor = next((key for key, spec in capacity.DOCTORS.items() if dept in (key, spec["name"])), None)
+                if not doctor:
+                    raise ledger.RuleError("invalid_argument", "没有找到这位门诊医生。")
+                options = [item for item in options if item["doctor"] == doctor]
+            choices = [item for item in options if item["time"] == time]
             if not choices:
-                raise ledger.RuleError("invalid_argument", "这个时段无法预约，请另选时间")
+                raise _slot_error(service, when, time, doctor, options, conn=conn)
             item = choices[0]
             item.pop("remaining")
             items.append(item)
@@ -166,9 +207,20 @@ def list_proposals(patient):
     return [proposal(patient, row["id"]) for row in rows]
 
 
-def next_injection(patient):
+def next_injection(patient, *, now=None):
+    """Return a confirmed appointment or the due date calculated from the last recorded injection."""
+    now = now or clock.real.now()
+    booked = db.connect().execute(
+        """SELECT date FROM bookings WHERE patient=? AND status='booked' AND service='inject' AND date>=?
+            ORDER BY date,time,id LIMIT 1""", (patient, now.date().isoformat()),
+    ).fetchone()
+    if booked:
+        return {"drug": None, "date": booked["date"], "source": "booking"}
     if patient != ids.ZHOU:
         return None
-    last = ledger.latest(patient, "x_injection")
-    day = date.fromisoformat(last["observed_at"][:10]) if last else date(2026, 8, 27)
-    return (day + timedelta(days=84)).isoformat()
+    last = next(iter(ledger.facts(patient, "x_injection", until=clock.real.iso(now), limit=1)), None)
+    if last and ZHOU_INJECTION_DRUG in last["value"]:
+        day = date.fromisoformat(last["observed_at"][:10])
+        return {"drug": ZHOU_INJECTION_DRUG, "date": (day + timedelta(days=INJECTION_CYCLE_DAYS)).isoformat(),
+                "source": "injection_schedule", "last_date": day.isoformat()}
+    return None

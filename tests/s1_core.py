@@ -66,8 +66,8 @@ def test_ledger_write_guards_correction_and_events(client, monkeypatch):
 def test_seed_and_restart(s1_home, wall_clock):
     with TestClient(create_app()) as client:
         base_count = db.connect().execute("SELECT count(*) FROM facts WHERE source_kind='seed'").fetchone()[0]
-        assert base_count == 8088 + 31 * 3
-        assert db.connect().execute("SELECT count(*) FROM facts WHERE patient=? AND source_kind='seed'", (PATIENT,)).fetchone()[0] == 119 + 31 * 3
+        assert base_count == 8089 + 31 * 3
+        assert db.connect().execute("SELECT count(*) FROM facts WHERE patient=? AND source_kind='seed'", (PATIENT,)).fetchone()[0] == 120 + 31 * 3
         live = call(client, "checkin", {"pads": 1, "request_id": "restart-facts"})
         ref = propose(client)
         token = confirm(client, ref).json()["confirm_token"]

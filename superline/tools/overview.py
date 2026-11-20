@@ -1,8 +1,9 @@
 """Patient-scoped snapshots and recent trends assembled from local records."""
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
-from .. import clock, db, ids, ledger, points
+from .. import clock, db, ledger, points
+from ..hospital import bookings
 from ..integrations import trials_catalogue
 from ..integrations.memory import opening_from_groups
 from . import care, memory_mirror
@@ -18,7 +19,7 @@ DUE_WINDOW_DAYS = 7
 
 
 def phone_now():
-    return datetime.now(clock.TZ)
+    return clock.real.now()
 
 
 def _compact(value, maximum=80):
@@ -48,23 +49,6 @@ def _appointments(patient, today, maximum):
     return [{**dict(row), "service": BOOKING_NAMES.get(row["service"], row["service"]), "source": "booking"} for row in rows]
 
 
-def _next_injection(patient, now):
-    booked = db.connect().execute(
-        """SELECT date FROM bookings WHERE patient=? AND status='booked' AND service='inject' AND date>=?
-            ORDER BY date,time,id LIMIT 1""", (patient, now.date().isoformat()),
-    ).fetchone()
-    last = next(iter(_rows(patient, ("x_injection",), now)), None)
-    drug = next((name for name in trials_catalogue.ADT_DRUGS if name in last["value"]), None) if last else None
-    if booked:
-        # The booking does not specify a drug.
-        return {"drug": None, "date": booked["date"], "source": "booking"}
-    if patient == ids.ZHOU and last and drug:
-        last_date = date.fromisoformat(last["observed_at"][:10])
-        return {"drug": drug, "date": (last_date + timedelta(days=84)).isoformat(),
-                "source": "injection_schedule", "last_date": last_date.isoformat()}
-    return None
-
-
 def _scales_due(patient, now):
     result = []
     for scale, keys in care.SCALES.items():
@@ -73,6 +57,7 @@ def _scales_due(patient, now):
         due = last_day + timedelta(days=care.INTERVALS[scale]) if last_day else None
         if due is None or due <= now.date() + timedelta(days=DUE_WINDOW_DAYS):
             result.append({"name": SCALE_NAMES[scale], "due": due.isoformat() if due else None,
+                           "last_done": last_day.isoformat() if last_day else None,
                            "source": last["source_kind"] if last else None})
     return result
 
@@ -131,8 +116,9 @@ def _summary(data):
         label = "已约注射" if item["source"] == "booking" else "按周期计算的注射日"
         phrases.append(f"{label} {item['date']}{drug}")
     for item in data["scales_due"] or ():
-        when = item["due"] or "日期待确认"
-        phrases.append(f"{item['name']} 问卷 {when}")
+        when = f"{item['due']} 到期" if item["due"] else "到期日待确认"
+        last = f"上次填 {item['last_done']}" if item["last_done"] else "暂无填写记录"
+        phrases.append(f"{item['name']} 问卷 {when}（{last}）")
     for item in data["bookings"] or ():
         phrases.append(f"已约{item['service']} {item['date']} {item['time']}")
     for item in data["trial_checks"] or ():
@@ -157,7 +143,7 @@ def patient_snapshot(patient, *, now=None):
     for name, keys in INDICATORS.items():
         facts = _rows(patient, keys, now)
         data[name] = _reading(facts[0]) if facts else None
-    data.update(next_injection=_next_injection(patient, now),
+    data.update(next_injection=bookings.next_injection(patient, now=now),
                 scales_due=_scales_due(patient, now) or None,
                 bookings=_appointments(patient, now.date(), 3) or None,
                 trial_checks=_checks(patient, now, 3) or None,

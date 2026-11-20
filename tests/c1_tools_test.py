@@ -88,6 +88,11 @@ async def test_unavailable_maps_to_chinese_message(monkeypatch, name, args):
             raise Unavailable("down")
         open_context = list = recall = remember = forget = restore = submit_turn = overview = _boom
     monkeypatch.setattr(base, "get_memory", lambda: Down())
+    if name in ("mem_open", "mem_recall"):
+        reply = await T.HANDLERS[name](ctx("PT-d"), args)
+        assert reply.get("warnings") or reply["data"]["syncing"]
+        await T.close_context_cache()
+        return
     with pytest.raises(ToolError) as e:
         await T.HANDLERS[name](ctx("PT-d"), args)
     assert e.value.code == "unavailable" and e.value.message.startswith("现在取不到")
