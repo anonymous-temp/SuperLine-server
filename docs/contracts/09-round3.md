@@ -110,7 +110,9 @@ ChiCTR and EviMed trial search; no 10–20 row cap.
 
 `POST /app/v1/turns` answers 202 at once (`{queued: true}`); the server commits in the background with the write
 timeout, exponential backoff and the request id as the idempotency key; stuck turns are re-submitted on start.
-The memory page reads the platform and falls back to the mirror. Target: ≥ 95 % of turns committed.
+The memory page answers from the local mirror at once (`syncing: true`) and refreshes from the platform in the background; the platform's content wins after the sync. Turns are confirmed through the platform's `confirm.path` (URL-encoded; decode before validating). Target: ≥ 95 % of turns committed; `/api/v1/memory/stats` reports queued, accepted, confirmed and readable counts.
+
+Round 3 additions recorded by the commander: lab facts carry `source_kind` `lab` (confirmed report) or `patient_report` (said in chat) or `sim_hospital` (simulated hospital); patient-side tool audit times (`sim_time` kept as the field name) are wall-clock; `today` pages reminders with `reminder_cursor` / `next_reminder_cursor` and reminder inbox messages carry `reminder_id`; `confirm.labs` cards carry per-item `writable`/`reason` and `writable_count`, receipts report `written_items` and `derived_facts`; trial cards add `key_criteria`, `study_type`, translated arms/endpoints and `match.blocks`; `trial_match_start` without a token answers `awaiting_confirmation` with a card id.
 
 ## 7. Frontier (给你看看)
 
