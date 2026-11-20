@@ -657,7 +657,7 @@
    "name": "mem_open",
    "title": "开场情况",
    "group": "memory",
-   "description": "取回他的常驻情况：怎么称呼、关于他、他的习惯和偏好、正在办的事。每次对话开场先调用。",
+   "description": "取回他的常驻情况：怎么称呼、关于他、他的习惯和偏好、正在办的事。本轮上下文的状态快照已带记忆要点；需要完整记忆或他问起时再调用。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -820,7 +820,7 @@
    "name": "news_for_me",
    "title": "取给他的推送",
    "group": "news",
-   "description": "取今天要推给他的进展（最多两条），每条三句大白话加出处。",
+   "description": "取和他有关的近期进展（近 30 天、按相关度排序；每天最多主动推一条），每条一句结论加出处和日期。",
    "inputSchema": {
     "type": "object",
     "properties": {},
