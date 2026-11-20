@@ -1,0 +1,135 @@
+# 09 · Round 3 (2026-11-20): Mika whole, medicine as a layer
+
+Owner principle: **every Mika ability stays usable; the medical capability is one separately configured layer on
+top, served by the server, and switchable off (off = stock Mika on the managed deepseek-flash model).**
+Decided: demo patient stays 周叔 (P000043); model stays `deepseek-flash`. Plan:
+`outputs/super-line/Super-Line-整改方案-R3.md` (main checkout). This file overrides older contracts where they differ.
+
+## 1. Bootstrap v2 (`GET /app/v1/bootstrap`)
+
+Everything in v1 stays (old apps keep working). New top-level fields:
+
+```json
+{
+  "version": 2,
+  "clock": {"mode": "real", "server_time": "2026-11-20T10:00:00+08:00", "today": "2026-11-20", "tz": "Asia/Shanghai"},
+  "medical_layer": {
+    "enabled": true,
+    "persona": "<the one persona prompt; also served as assistant.persona_prompt for v1 apps>",
+    "skills": [{"name": "lab-report-reading", "description": "…", "content": "<SKILL.md body in Mika skill format>"}],
+    "tool_groups": {"records": ["ledger_query", "…"], "booking": ["booking_propose"], "trials": ["…"], "memory": ["…"], "news": ["…"], "overview": ["patient_snapshot", "health_overview"]},
+    "quick_actions": [
+      {"id": "lab_photo", "label": "拍化验单", "action": "camera"},
+      {"id": "checkin", "label": "今天打卡", "action": "fill", "text": "今天打卡："},
+      {"id": "booking", "label": "约检查", "action": "fill", "text": "帮我约"},
+      {"id": "news", "label": "新进展", "action": "send", "text": "最近有什么和我有关的新进展？"},
+      {"id": "trials", "label": "找试验", "action": "send", "text": "有没有适合我的临床试验？"}
+    ],
+    "pages": [{"id": "trajectory", "title": "我的轨迹"}, {"id": "memory", "title": "我的记忆"}, {"id": "foryou", "title": "给你看看"}],
+    "push": {"news_daily_max": 1, "quiet_hours": ["22:00", "07:30"]},
+    "snapshot_url": "<PUBLIC_BASE>/app/v1/snapshot"
+  },
+  "voice": {
+    "realtime_url": "ws://43.248.117.249:8454/inputbase/voice-input/realtime",
+    "health_url": "http://43.248.117.249:8454/inputbase/voice-input/health",
+    "language": "zh-CN", "finish_timeout_s": 30
+  },
+  "documents": {"upload_url": "<PUBLIC_BASE>/app/v1/uploads", "accept": ["image/jpeg", "image/png", "image/webp", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]}
+}
+```
+
+- `clock.mode` is `real` for the phone patient. The time machine moves only the star-map simulation; it never changes
+  what the phone sees (dates in chat, reminders, frontier windows, pages). `/app/v1/today` follows the same clock.
+- The voice URLs come only from bootstrap (no default in the APK that could fall back to `.129` or `staic.evimed.com`).
+  The app connects to the voice service directly (plain `ws://`, cleartext is allowed); the server never proxies audio.
+- The app never calls `documents/extract` itself: uploads go to our server (§5).
+- `medical_layer.enabled=false` from the server, or the app's own switch, turns the layer off on the device.
+
+## 2. Cards come from tool results, never from model text
+
+- Any tool result (MCP `structuredContent` or JSON text) may carry `"cards": ["card_…", …]`. After the tool result
+  arrives the app fetches `GET /app/v1/cards/{id}` and inserts the card under the current reply. Inbox messages keep
+  their single `card` field.
+- Prompts never ask the model to write card markers. The app drops any `superline-card …` marker text and any
+  unknown marker the model writes anyway; nothing marker-like is ever shown.
+
+## 3. Patient snapshot and health overview
+
+`GET /app/v1/snapshot` (device token) and MCP tool `patient_snapshot` return, in < 300 ms:
+
+```json
+{"as_of": "…", "pads": {"value": 2, "date": "2026-11-19"}, "next_injection": {"drug": "曲普瑞林", "date": "2026-11-27"},
+ "psa": {"value": 0.03, "unit": "ng/mL", "date": "2026-11-13"}, "testosterone": {"value": 0.3, "unit": "nmol/L", "date": "…"},
+ "scales_due": [{"name": "ICIQ-SF", "due": "2026-11-22"}], "bookings": [{"service": "抽血", "date": "…", "time": "…"}],
+ "trial_checks": [{"trial_id": "NCT…", "title": "…", "status": "running|done|failed", "label": "不符合"}],
+ "memory": {"address_as": "周叔", "habits": ["…"]}, "text": "<compact Chinese summary, ≤ 600 chars, for the prompt>"}
+```
+
+Missing values are `null`, never invented. The app puts `text` into the system context of every personal turn
+(refresh when older than 60 s or after any write tool). MCP tool `health_overview` answers broad questions
+("最近身体情况怎么样") in one call: snapshot + recent trends per category (pads, PSA, testosterone, scales, side
+effects) + what is due, each with dates and sources.
+
+## 4. Trial card v2
+
+Served in `/m/api/foryou` `trials[]`, by the trials tools, and as `push.trial` card data:
+
+```json
+{"trial_id": "NCT04972669", "registry": "clinicaltrials.gov", "url": "…", "title_zh": "…", "title_en": "…",
+ "phase": "…", "design": {"randomized": true, "multicenter": true, "masking": "单盲"},
+ "arms": [{"name": "…", "role": "experimental|control", "intervention": "…"}],
+ "primary_endpoints": ["…"], "secondary_endpoints": ["…"], "enrollment": 120,
+ "start_date": "…", "completion_date": "…", "last_update": "…",
+ "sites": [{"name": "…", "city": "…"}], "sponsor": "…", "pi": "…", "contacts": [{"name": "…", "phone": "…", "email": "…"}],
+ "recruiting": "招募中", "eligibility": {"inclusion": ["…"], "exclusion": ["…"]},
+ "assessment": [{"kind": "inclusion|exclusion", "text": "…", "verdict": "met|not_met|uncertain", "effect": "pass|blocks|unknown", "reason": "…", "needs": "…"}],
+ "plain": "<one plain-Chinese line: what it tests, whether he may fit, what is missing>",
+ "fit_status": "possible|ineligible|unknown", "missing_fields": ["contacts", "pi"], "match": "<latest platform check, as today>"}
+```
+
+A field the registry does not give is `null` and listed in `missing_fields`; pages show 「登记信息未提供」.
+`assessment` is our screening per criterion (stored, refreshed when the trial or his record changes); the
+platform's per-criterion check (`match`) stays the deeper one. Data refreshes daily from ClinicalTrials.gov API v2,
+ChiCTR and EviMed trial search; no 10–20 row cap.
+
+## 5. Upload → recognise → confirm → ledger
+
+1. App: camera / gallery / file → `POST /app/v1/uploads` (multipart `file`, optional `note`).
+2. Server: image → single-page PDF → `POST http://43.248.117.249:8454/inputbase/voice-input/documents/extract`
+   (PDF/DOCX/TXT go as they are) → text.
+3. deepseek-flash turns the text into items `{name, value, unit, ref_range, date, point?}`; code keeps only items
+   whose value appears verbatim in the recognised text; unknown names stay unmapped (shown, not written).
+4. The server answers `{doc_id, proposal_id, card_id, items, unmatched, elapsed_ms}`; card type `confirm.labs`
+   `{proposal_id, items: [{name, value, unit, ref_range, date}], source: {file_name, pages}}`.
+5. The app opens the native confirm card. Agree → `POST /app/v1/confirm {kind: "labs", ref: proposal_id,
+   decision: "confirm"}` commits the facts in the same request and returns `{receipt: {written, fact_ids}}`;
+   decline writes nothing. The model is told the outcome afterwards; it never writes lab values itself.
+   The regex extraction path is removed.
+
+## 6. Memory writes
+
+`POST /app/v1/turns` answers 202 at once (`{queued: true}`); the server commits in the background with the write
+timeout, exponential backoff and the request id as the idempotency key; stuck turns are re-submitted on start.
+The memory page reads the platform and falls back to the mirror. Target: ≥ 95 % of turns committed.
+
+## 7. Frontier (给你看看)
+
+`/m/api/foryou` returns `news: [{item_id, title, one_line, source, date, url, relevance, pushed}]` — related items of
+the last 30 days by relevance — and `trials: [trial card v2]`. At most one news push per day into the chat,
+outside quiet hours.
+
+## 8. Ownership in round 3
+
+| Package | Owns |
+|---|---|
+| S5 | `superline/clock.py` phone/real split, frontier windows, foryou news API, daily push cap |
+| S6 | memory write path, turn queue, memory page source order |
+| S7 | trial fetchers, trial store v2, per-criterion screening, trial tools/data |
+| S8 | uploads, OCR client, lab structuring, `confirm.labs` |
+| S9 | `patient_snapshot`, `health_overview`, `/app/v1/snapshot` |
+| S10 | `web/m/*` page redesign |
+| M1 | bootstrap v2 serving, `superline/medical/` (persona, skills, quick actions, eval set) |
+| A5 | managed-mode gates, medical-layer switch, bootstrap v2 parsing, skills install, native reminders, attachments |
+| A6 | personal loop: streaming, parallel tools, thinking off on chat, connection reuse, one prompt, cards from results |
+| A7 | composer (voice/text modes, quick actions, camera/＋, read-aloud) |
+| A8 | voice protocol adapter for the company service |

@@ -16,6 +16,7 @@ narrowest reasonable reading; do not silently diverge.
 | `06-population.md` | 400k patients / 300k doctors model, continence levels, layouts, star-map data API | S2 → V1, V2, C3 |
 | `07-integrations.md` | Memory capsule, frontier feed, trial matching adapters and their fakes | C1–C3 → tools, pages, stream |
 | `08-app-and-web.md` | App-facing API (inbox, cards, confirm tokens, model proxy), web routes and pages | S1, S4 → A1–A3, V1, V2 |
+| `09-round3.md` | Round 3: bootstrap v2 (medical layer, voice, real clock), cards from tool results, snapshot, trial card v2, uploads, memory writes, frontier; overrides older files where they differ | everyone |
 
 Runnable examples: `contracts/schemas/*.schema.json` and `contracts/fixtures/*.json`;
 `python -m pytest tests/test_contracts.py` validates every fixture against its schema and the tool
