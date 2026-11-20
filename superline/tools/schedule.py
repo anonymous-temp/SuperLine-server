@@ -54,7 +54,7 @@ def reminder(patient, args):
         parsed = ledger.observed(args["at"], allow_future=True)
         if len(parsed) == 10 or not args["text"].strip():
             raise ledger.RuleError("invalid_argument", "请填写提醒内容和带时区的时间")
-        when = clock.iso(datetime.fromisoformat(parsed))
+        when = clock.real.iso(datetime.fromisoformat(parsed))
         # Natural-key guard: the same reminder (same time, same text once whitespace is ignored) is set only once,
         # even when the model retries with a new request id.
         norm = "".join(args["text"].split())
@@ -64,7 +64,7 @@ def reminder(patient, args):
                         "say": "这个提醒已经设过了，不用再设。"}
         reminder_id = conn.execute(
             "INSERT INTO reminders(patient,at,text,created_at) VALUES (?,?,?,?)",
-            (patient, when, args["text"], clock.iso()),
+            (patient, when, args["text"], clock.real.iso()),
         ).lastrowid
         return {"data": {"id": reminder_id, "at": when, "text": args["text"]}, "say": "提醒已设置。"}
 
@@ -74,7 +74,7 @@ def reminder(patient, args):
 def today(patient, args):
     reminders = db.connect().execute("SELECT id,at,text FROM reminders WHERE patient=? AND fired_at IS NULL ORDER BY at LIMIT 10",
                                      (patient,)).fetchall()
-    return {"data": {"date": clock.today().isoformat(), "bookings": bookings.list_bookings(patient, status="booked")[:10],
+    return {"data": {"date": clock.real.today().isoformat(), "bookings": bookings.list_bookings(patient, status="booked")[:10],
                      "next_injection": bookings.next_injection(patient), "reminders": [dict(row) for row in reminders]}}
 
 

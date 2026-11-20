@@ -22,9 +22,9 @@ class Ctx:
 
 
 @pytest.fixture(autouse=True)
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, wall_clock):
     monkeypatch.setattr(CONFIG, "home", tmp_path)
-    clock.init("2026-11-18T10:00:00+08:00", rate=1)
+    wall_clock.set("2026-11-18T10:00:00+08:00")
     from superline.ledger.seed import seed
     seed()
     frontier._interest_cache.clear()
@@ -133,97 +133,97 @@ def test_llm_check_cached_per_item_and_profile():
     assert calls == ["check", "check"]
 
 
-def test_push_cycle_only_his_topics_with_sources_and_event(env):
+def test_push_cycle_only_his_topics_with_sources_and_event(env, wall_clock):
     seed_items()
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     got = run(frontier.push_cycle(P))
     assert len(got) == 1
-    clock.init("2026-11-18T13:00:00+08:00")
+    wall_clock.set("2026-11-18T13:00:00+08:00")
     got += run(frontier.push_cycle(P))
-    assert len(got) == 2
-    clock.init("2026-11-18T18:00:00+08:00")
-    assert run(frontier.push_cycle(P)) == []  # cap of 2 per day
+    assert len(got) == 1
+    wall_clock.set("2026-11-18T18:00:00+08:00")
+    assert run(frontier.push_cycle(P)) == []  # cap of one per day
     for push in got:
         it = frontier.get_item(push["item_id"])
         assert it["item_id"] in {"fr:a01", "fr:a02", "fr:a03", "fr:a04", "fr:a05", "fr:a06"}
         assert it["url"].startswith("https://example.org")
     for c in env["cards"]:
         assert len(c["sentences"]) == 3 and c["source"]["url"] and c["disclaimer"] == "这不是治疗建议"
-    assert len(env["posts"]) == 2 and all(p["card"] for p in env["posts"])
+    assert len(env["posts"]) == 1 and all(p["card"] for p in env["posts"])
     assert [e for e in bus.recent(50) if e["kind"] == "xiaoyin.news_push"][-1]["target"]["id"] == P
-    assert len(frontier.foryou_view(P)) == 2
+    assert sum(item["pushed"] for item in frontier.foryou_view(P)) == 1
 
 
-def test_not_while_busy_and_not_in_quiet_hours(env):
+def test_not_while_busy_and_not_in_quiet_hours(env, wall_clock):
     seed_items()
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     frontier.set_busy(P, True)
     assert run(frontier.push_cycle(P)) == []
     frontier.set_busy(P, False)
     for hhmm in ("22:00:00", "23:30:00", "03:00:00", "07:29:00"):
-        clock.init(f"2026-11-19T{hhmm}+08:00")
+        wall_clock.set(f"2026-11-19T{hhmm}+08:00")
         assert run(frontier.push_cycle(P)) == [], hhmm
-    clock.init("2026-11-19T07:31:00+08:00")
+    wall_clock.set("2026-11-19T07:31:00+08:00")
     assert len(run(frontier.push_cycle(P))) == 1
 
 
-def test_min_gap_between_pushes():
+def test_daily_limit_blocks_second_push(wall_clock):
     seed_items()
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     assert len(run(frontier.push_cycle(P))) == 1
-    clock.init("2026-11-18T10:00:00+08:00")
+    wall_clock.set("2026-11-18T10:00:00+08:00")
     assert run(frontier.push_cycle(P)) == []
 
 
-def test_llm_no_vetoes_push():
+def test_llm_no_vetoes_push(wall_clock):
     seed_items()
     frontier.set_llm_transport(deepseek_transport(yes=lambda t: False))
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     assert run(frontier.push_cycle(P)) == []
 
 
-def test_model_down_defers_without_inventing(env):
+def test_model_down_defers_without_inventing(env, wall_clock):
     seed_items()
 
     def boom(request):
         return httpx.Response(500, text="secret-echo")
     frontier.set_llm_transport(httpx.MockTransport(boom))
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     assert run(frontier.push_cycle(P)) == [] and env["posts"] == []
 
 
-def test_less_feedback_reduces_next_days_cap(env):
+def test_less_feedback_reduces_next_days_cap(env, wall_clock):
     seed_items()
-    clock.init("2026-11-18T09:00:00+08:00")
-    assert frontier.daily_cap(P) == 2
+    wall_clock.set("2026-11-18T09:00:00+08:00")
+    assert frontier.daily_cap(P) == 1
     first = run(frontier.push_cycle(P))[0]
     run(news.news_feedback(Ctx(), {"feedback": "less", "item_id": first["item_id"], "request_id": "fb-test-0001"}))
-    assert frontier.daily_cap(P) == 1
-    clock.init("2026-11-19T09:00:00+08:00")
+    assert frontier.daily_cap(P) == 0
+    wall_clock.set("2026-11-19T09:00:00+08:00")
     n1 = run(frontier.push_cycle(P))
-    clock.init("2026-11-19T14:00:00+08:00")
+    wall_clock.set("2026-11-19T14:00:00+08:00")
     n2 = run(frontier.push_cycle(P))
-    assert len(n1) == 1 and n2 == []
-    clock.init("2026-12-04T09:00:00+08:00")  # 14 days later it recovers
-    assert frontier.daily_cap(P) == 2
+    assert n1 == n2 == []
+    wall_clock.set("2026-12-04T09:00:00+08:00")  # 14 days later it recovers
+    assert frontier.daily_cap(P) == 1
 
 
-def test_not_this_kind_blocks_topic():
+def test_not_this_kind_blocks_topic(wall_clock):
     seed_items()
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     first = run(frontier.push_cycle(P))[0]
     topic = frontier.record_feedback(P, "not_this_kind", first["item_id"])["topic"]
     assert topic
-    clock.init("2026-11-19T09:00:00+08:00")
+    wall_clock.set("2026-11-19T09:00:00+08:00")
     for _ in range(3):
         for push in run(frontier.push_cycle(P)):
             assert frontier.topic_of(frontier.get_item(push["item_id"])) != topic
-        clock.init(clock.iso(clock.now() + timedelta(hours=4)))
+        wall_clock.set(clock.real.iso(clock.real.now() + timedelta(hours=4)))
 
 
-def test_handlers(env):
+def test_handlers(env, wall_clock):
     seed_items()
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     r = run(news.news_for_me(Ctx(), {}))
     assert r["data"]["items"] == [] and "今天没有" in r["say"]
     run(frontier.push_cycle(P))
@@ -253,9 +253,9 @@ def test_search_unavailable_is_an_error(monkeypatch):
     assert e.value.code == "unavailable"
 
 
-def test_poll_publishes_events_and_pushes(env):
+def test_poll_publishes_events_and_pushes(env, wall_clock):
     from superline import population
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     before = len(bus.recent(500))
     new = run(frontier.poll_once(force=True))
     assert len(new) == 15
@@ -309,7 +309,7 @@ def test_platform_login_once_headers_dedupe_and_relogin():
     logins = [l for l in log if l[1] == "/api/auth/login"]
     assert len(logins) == 1
     gets = [l[2] for l in log if l[1] == "/api/frontier/items"]
-    assert len(gets) == 6 and all(g["view"] == "all" and g["window"] == "7d" for g in gets)
+    assert len(gets) == 6 and all(g["view"] == "all" and g["window"] == "30d" and g["by"] == "published" for g in gets)
     assert {g.get("tag") for g in gets} >= {"prostatic-neoplasms", "urinary-incontinence"}
     assert any(g.get("specialty") == "urology" for g in gets)
     assert {g.get("q") for g in gets if g.get("q")} == {"盆底", "雄激素剥夺", "前列腺癌术后"}

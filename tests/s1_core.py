@@ -63,7 +63,7 @@ def test_ledger_write_guards_correction_and_events(client, monkeypatch):
     assert {e["kind"] for e in bus.recent(10)} >= {"patient.checkin", "system.forecast"}
 
 
-def test_seed_and_restart(s1_home):
+def test_seed_and_restart(s1_home, wall_clock):
     with TestClient(create_app()) as client:
         base_count = db.connect().execute("SELECT count(*) FROM facts WHERE source_kind='seed'").fetchone()[0]
         assert base_count == 8088 + 31 * 3
@@ -75,6 +75,7 @@ def test_seed_and_restart(s1_home):
         assert booked["ok"]
         assert call(client, "reminder_set", {"at": "2026-11-19T09:00:00+08:00", "text": "准备复诊", "request_id": "restart-reminder"})["ok"]
         assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2, "rate": 30}).status_code == 202
+    wall_clock.set("2026-11-20T09:00:00+08:00")
     with TestClient(create_app()) as client:
         assert client.get("/app/v1/today", headers=DEVICE).json()["today"] == "2026-11-20"
         assert client.get("/healthz").json()["rate"] == 30
@@ -130,7 +131,7 @@ def test_result_truncation_and_unavailable_world_model(client, monkeypatch):
     assert call(client, "forecast")["data"]["estimate"]
     assert call(client, "status_read")["data"]["state_est"]["estimate"]
 
-    def down(*args):
+    def down(*args, **kwargs):
         raise NotImplementedError
     monkeypatch.setattr(tools.care.wm, "predict", down)
     monkeypatch.setattr(tools.care.wm, "state", down)

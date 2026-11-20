@@ -36,7 +36,7 @@ def page(title, body, *, status=200, operator=False):
 <body>
 <header><div class="frame masthead"><a href="{root}">{brand}</a>{nav}</div></header>
 <main class="frame"><h1>{escape(title)}</h1>{body}</main>
-<footer class="frame">{brand} · {foot} · {clock.today().isoformat()}</footer>
+<footer class="frame">{brand} · {foot} · {clock.real.today().isoformat()}</footer>
 </body></html>""", status, headers=PRIVATE)
 
 
@@ -83,7 +83,7 @@ async def departments(request):
 
 
 async def notices(request):
-    active = [notice for (day, _), notice in capacity.CLOSURES.items() if day >= clock.today().isoformat()]
+    active = [notice for (day, _), notice in capacity.CLOSURES.items() if day >= clock.real.today().isoformat()]
     body = "".join(f"<li>{escape(notice)}</li>" for notice in active)
     return page("停诊通知", f'<section class="panel">{f"<ul>{body}</ul>" if body else "<p>暂无停诊通知。</p>"}</section>')
 
@@ -111,7 +111,7 @@ async def book(request):
     service = request.path_params["service"]
     if service not in capacity.SERVICES:
         return page("找不到预约项目", "", status=404)
-    today = clock.today()
+    today = clock.real.today()
     days = [(today + timedelta(days=i)).isoformat() for i in range(8)]
     day = request.query_params.get("d", days[1])
     if day not in days:

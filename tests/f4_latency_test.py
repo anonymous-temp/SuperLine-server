@@ -81,10 +81,10 @@ async def test_clock_accepts_before_replay_and_serves_reads(s1_home, monkeypatch
             ), 1)
             assert time.monotonic() - start < 1
             assert health.json()["ok"] and facts["ok"]
-            assert [(f["source_kind"], f["observed_at"][:10]) for f in facts["data"]["facts"]] == [("lab", "2026-11-19")]
+            assert facts["data"]["facts"] == []
             inbox = await http.get("/app/v1/inbox?wait=0", headers=DEVICE)
             reports = [m for m in inbox.json()["messages"] if m["kind"] == "lab_result"]
-            assert len(reports) == 1 and reports[0]["created_at"][:10] == "2026-11-20"
+            assert not reports
             busy = await http.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1})
             assert busy.status_code == 409 and not finished.is_set()
             release.set()

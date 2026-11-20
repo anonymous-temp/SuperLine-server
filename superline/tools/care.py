@@ -33,7 +33,7 @@ def due_scales(patient, *, questions=False):
     for scale, keys in SCALES.items():
         rows = [row for key in keys if (row := ledger.latest(patient, key))]
         last_done = max((row["observed_at"][:10] for row in rows), default=None)
-        days = (clock.today() - date.fromisoformat(last_done)).days if last_done else None
+        days = (clock.real.today() - date.fromisoformat(last_done)).days if last_done else None
         if days is None or days >= INTERVALS[scale]:
             scale_info = {"scale": scale, "last_done": last_done, "days_since": days}
             if questions:
@@ -78,7 +78,7 @@ def _scale_due(patient, args):
 
 
 def _state(patient, args):
-    estimate = wm.state({"patient": patient})
+    estimate = wm.state({"patient": patient}, now=clock.real.now())
     latest = {key: ledger.latest(patient, key) for key in ("x_pads", "x_nocturia", "x_pfmt_sets", "x_leak_g",
                                                           "x_tpsa", "x_testosterone", "x_glucose", "point_409")}
     upcoming = bookings.list_bookings(patient, status="booked")
@@ -100,14 +100,14 @@ def _known_point(key):
 def _baseline(patient, args):
     key = args["point"]
     _known_point(key)
-    return {"data": {**wm.baseline({"patient": patient, "point": key}), "estimate": True},
+    return {"data": {**wm.baseline({"patient": patient, "point": key}, now=clock.real.now()), "estimate": True},
             "say": "这是按已有记录算出的估计。"}
 
 
 def _peers(patient, args):
     key = args.get("point", "x_pads")
     _known_point(key)
-    return {"data": {**wm.peers({"patient": patient}), "requested_point": key, "estimate": True},
+    return {"data": {**wm.peers({"patient": patient}, now=clock.real.now()), "requested_point": key, "estimate": True},
             "say": "同伴比较为估计。"}
 
 
@@ -121,8 +121,9 @@ def _forecast(patient, args):
     sets = args.get("pfmt_sets_per_day")
     scenario = {"pfmt_sets_per_day": sets} if sets is not None else None
     compare = scenario is not None and args.get("compare_current", True)
-    current = wm.predict({**req, "scenario": None}) if compare else None
-    result = wm.predict({**req, "scenario": scenario})
+    now = clock.real.now()
+    current = wm.predict({**req, "scenario": None}, now=now) if compare else None
+    result = wm.predict({**req, "scenario": scenario}, now=now)
     reference = current if current is not None else result
     chart = {"weeks": reference["quantiles"]["weeks"], "current": _curves(reference), "goal_line": 1,
              "start": reference["start"], "note": "估计"}

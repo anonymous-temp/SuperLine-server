@@ -42,7 +42,7 @@ def _tokens(data):
 def _record(model, start, status, usage, **error_fields):
     ms = round((time.monotonic() - start) * 1000, 2)
     prompt, completion, cached = _tokens(usage)
-    now = clock.iso()
+    now = clock.real.iso()
     fields = {"model": model, "prompt_tokens": prompt, "completion_tokens": completion,
               "cached_tokens": cached, "ms": ms, "status": status, "sim_time": now}
     db.connect().execute(
@@ -122,7 +122,7 @@ class SSEUsage:
 
 
 def _proxy_headers(response):
-    headers = {**PRIVATE, "X-Superline-Time": clock.iso(), "X-Superline-Today": clock.today().isoformat()}
+    headers = {**PRIVATE, "X-Superline-Time": clock.real.iso(), "X-Superline-Today": clock.real.today().isoformat()}
     for header in ("Content-Type", "Retry-After", "X-Request-Id"):
         if header in response.headers:
             headers[header] = response.headers[header]

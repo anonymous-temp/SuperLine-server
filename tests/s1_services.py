@@ -132,19 +132,9 @@ def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
              "request_id": "turns-pending"}
     assert client.post("/app/v1/turns", headers=DEVICE, json=turns).status_code == 202
 
-    got = []
-
-    class Memory:
-        async def submit_turn(self, patient, turn):
-            got.append((patient, turn))
-            return {"accepted": True, "job_id": "job-one"}
-
-    from superline.integrations import base
-    monkeypatch.setattr(base, "get_memory", Memory)
     data = {**turns, "request_id": "turns-forward"}
-    assert client.post("/app/v1/turns", headers=DEVICE, json=data).json()["job_id"] == "job-one"
+    assert client.post("/app/v1/turns", headers=DEVICE, json=data).json()["queued"] is True
     assert client.post("/app/v1/turns", headers=DEVICE, json=data).json()["duplicate"] is True
-    assert got == [(PATIENT, turns["turn"][:1])]
 
     # Minimal PDF with an actual text content stream and collection date.
     content = b"BT\n(Collection date: 2026-11-17) Tj\n(Total PSA: 0.04 ng/mL) Tj\n(FPG: 6.30 mmol/L) Tj\nET\n"
@@ -163,7 +153,7 @@ def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
     assert uploads.MAX_UPLOAD > len(pdf)
 
 
-def test_booking_from_hospital_then_reports_cards_and_visits(client):
+def test_booking_from_hospital_then_reports_cards_and_visits(client, wall_clock):
     assert "线上就诊服务" in client.get("/hospital/").text
     assert "陈立群" in client.get("/hospital/departments").text
     assert "停诊" in client.get("/hospital/notices").text
@@ -180,7 +170,8 @@ def test_booking_from_hospital_then_reports_cards_and_visits(client):
     reports = []
     unsubscribe = bus.subscribe(lambda event: reports.append(event) if event["kind"] == "patient.lab" else None)
     try:
-        assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2}).is_success
+        wall_clock.set("2026-11-20T08:00:00+08:00")
+        assert client.get("/app/v1/inbox?wait=2", headers=DEVICE).json()["messages"]
     finally:
         unsubscribe()
     assert booking in client.get("/hospital/reports").text and "空腹血糖" in client.get(f"/hospital/report/{booking}").text
@@ -203,7 +194,7 @@ def test_booking_from_hospital_then_reports_cards_and_visits(client):
         validator("event").validate(event)
 
 
-def test_long_poll_and_decline(client, monkeypatch):
+def test_long_poll_and_decline(client, monkeypatch, wall_clock):
     ready = Event()
     inbox = store.inbox
 
@@ -217,7 +208,7 @@ def test_long_poll_and_decline(client, monkeypatch):
         polling = worker.submit(client.get, "/app/v1/inbox?wait=3", headers=DEVICE)
         assert ready.wait(2)
         call(client, "reminder_set", {"at": "2026-11-19T07:00:00+08:00", "text": "准备检查", "request_id": "poll-reminder"})
-        client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1})
+        wall_clock.set("2026-11-19T08:00:00+08:00")
         assert polling.result(timeout=2).json()["messages"][0]["speak"] == "准备检查"
 
     trial = "NCT04972669"
@@ -277,9 +268,9 @@ def test_questionnaires_scheduling_and_world_model_adapters(client, monkeypatch)
     status = call(client, "sched_constraints")
     assert status["data"]["injection_cycle_days"] == 84 and call(client, "today")["today"] == "2026-11-18"
 
-    monkeypatch.setattr(wm, "state", lambda req: {"level": 2} if req["patient"] == PATIENT else {})
-    monkeypatch.setattr(wm, "baseline", lambda req: {"point": req["point"], "median": 2})
-    monkeypatch.setattr(wm, "peers", lambda req: {"position": {"percentile": 50}})
+    monkeypatch.setattr(wm, "state", lambda req, *, now: {"level": 2} if req["patient"] == PATIENT else {})
+    monkeypatch.setattr(wm, "baseline", lambda req, *, now: {"point": req["point"], "median": 2})
+    monkeypatch.setattr(wm, "peers", lambda req, *, now: {"position": {"percentile": 50}})
     assert call(client, "status_read")["data"]["level_est"] == 2
     assert call(client, "baseline", {"point": "x_pads"})["data"]["median"] == 2
     assert call(client, "peers_compare")["data"]["position"]["percentile"] == 50
@@ -295,14 +286,14 @@ def test_triage_returns_a_rule_basis(client, symptom, action):
     assert info["action"] == action and info["reasons"]
 
 
-def test_deferred_message_does_not_fall_behind_cursor(client):
+def test_deferred_message_does_not_fall_behind_cursor(client, wall_clock):
     from superline import clock
 
     delayed = store.enqueue(PATIENT, "greeting", "后到的消息", "", due_at="2026-11-19T07:00:00+08:00")
-    immediate = store.enqueue(PATIENT, "greeting", "现在的消息", "", due_at=clock.iso())
+    immediate = store.enqueue(PATIENT, "greeting", "现在的消息", "", due_at=clock.real.iso())
     assert delayed < immediate
     messages = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]
     assert [message["id"] for message in messages] == [immediate]
-    assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1}).is_success
-    messages = client.get(f"/app/v1/inbox?since={immediate}&wait=0", headers=DEVICE).json()["messages"]
+    wall_clock.set("2026-11-19T08:00:00+08:00")
+    messages = client.get(f"/app/v1/inbox?since={immediate}&wait=2", headers=DEVICE).json()["messages"]
     assert len(messages) == 1 and messages[0]["id"] > immediate and messages[0]["speak"] == "后到的消息"

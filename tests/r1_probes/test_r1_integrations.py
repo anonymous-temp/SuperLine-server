@@ -481,17 +481,17 @@ def test_I7_not_this_kind_without_a_push_does_not_claim_a_block(c2env):
     assert "不再推" not in r["say"], r["say"]
 
 
-def test_ok_two_per_day_and_quiet_hour_edges(c2env):
-    """Checked: at most 2 pushes per day; 21:59 and 07:30 allowed, 22:00 and 07:29 refused (simulated clock)."""
+def test_one_per_day_and_quiet_hour_edges(c2env, wall_clock):
+    """Verify the daily cap and the wall-clock boundaries at 07:30 and 22:00."""
     seed_items()
     got = []
     for hh in ("08:00", "11:00", "14:00", "17:00", "20:00"):
-        clock.init(f"2026-11-18T{hh}:00+08:00")
+        wall_clock.set(f"2026-11-18T{hh}:00+08:00")
         got += asyncio.run(frontier.push_cycle(PATIENT))
-    assert len(got) == 2
+    assert len(got) == 1
     for when, n in (("2026-11-19T07:29:00", 0), ("2026-11-19T07:30:00", 1), ("2026-11-19T22:00:00", 0),
-                    ("2026-11-19T21:59:00", 1), ("2026-11-20T03:00:00", 0)):
-        clock.init(when + "+08:00")
+                    ("2026-11-20T21:59:00", 1), ("2026-11-21T03:00:00", 0)):
+        wall_clock.set(when + "+08:00")
         assert len(asyncio.run(frontier.push_cycle(PATIENT))) == n, when
 
 
@@ -512,13 +512,13 @@ def test_ok_running_match_and_inflight_tool_call_block_pushes(c2env):
     assert len(asyncio.run(frontier.push_cycle(PATIENT))) == 1 and len(c2env.posts) == 1
 
 
-def test_ok_less_halves_the_cap_for_exactly_14_days(c2env):
+def test_less_pauses_pushes_for_14_wall_days(c2env, wall_clock):
     seed_items()
-    clock.init("2026-11-18T09:00:00+08:00")
+    wall_clock.set("2026-11-18T09:00:00+08:00")
     first = asyncio.run(frontier.push_cycle(PATIENT))[0]
     frontier.record_feedback(PATIENT, "less", first["item_id"])
-    assert frontier.daily_cap(PATIENT, datetime.fromisoformat("2026-12-02T08:59:00+08:00")) == 1
-    assert frontier.daily_cap(PATIENT, datetime.fromisoformat("2026-12-02T09:01:00+08:00")) == 2
+    assert frontier.daily_cap(PATIENT, datetime.fromisoformat("2026-12-02T08:59:00+08:00")) == 0
+    assert frontier.daily_cap(PATIENT, datetime.fromisoformat("2026-12-02T09:01:00+08:00")) == 1
 
 
 def test_ok_model_failures_never_push_made_up_text(c2env):
@@ -667,7 +667,7 @@ def test_ok_restart_keeps_pushes_prefs_and_runs_and_finishes_the_running_match(s
     with TestClient(create_app()) as first:
         frontier.upsert_items(asyncio.run(frontier.FakeAdapter().recent(None, 20)))
         asyncio.run(frontier.push_cycle(PATIENT))
-        pushes = frontier.pushes_on(PATIENT, clock.today())
+        pushes = frontier.pushes_on(PATIENT, clock.real.today())
         assert pushes
         frontier.record_feedback(PATIENT, "less", pushes[0]["item_id"])
         job = call(first, "trial_match_start", {"trial_id": TRIAL, "request_id": "r1-restart-0001",
@@ -675,8 +675,8 @@ def test_ok_restart_keeps_pushes_prefs_and_runs_and_finishes_the_running_match(s
         wait_run(first, TRIAL, states=("running",))
     monkeypatch.setenv("SUPERLINE_FAKE_MATCH_DELAY", "0.05")
     with TestClient(create_app()) as second:
-        assert [p["item_id"] for p in frontier.pushes_on(PATIENT, clock.today())] == [p["item_id"] for p in pushes]
-        assert frontier.daily_cap(PATIENT) == 1
+        assert [p["item_id"] for p in frontier.pushes_on(PATIENT, clock.real.today())] == [p["item_id"] for p in pushes]
+        assert frontier.daily_cap(PATIENT) == 0
         done = wait_run(second, TRIAL)
         runs = done["data"]["runs"]
         assert len(runs) == 1 and runs[0]["job_id"] == job and runs[0]["status"] == "done"

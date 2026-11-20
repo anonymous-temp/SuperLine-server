@@ -124,7 +124,7 @@ def test_r1_zhou_never_simulated(client):
     assert sim == []
 
 
-def test_r1_time_machine_and_restart(s1_home):
+def test_r1_time_machine_and_restart(s1_home, wall_clock):
     """Lab booking + reminder; advance 1 day; restart; advance 1.5 days; restart; advance 1 day. Report, inbox,
     reminder and facts appear exactly once, clock and event ids are monotonic, P000043's population state persists."""
     with TestClient(create_app()) as c:
@@ -134,15 +134,18 @@ def test_r1_time_machine_and_restart(s1_home):
         assert call(c, "reminder_set", {"request_id": "r1-tm-r0001", "at": "2026-11-19T06:00:00+08:00",
                                         "text": "抽血前别吃早饭"})["ok"]
         assert c.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1}).is_success
-        inbox1 = c.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]
+        wall_clock.set("2026-11-19T08:00:00+08:00")
+        inbox1 = c.get("/app/v1/inbox?wait=2", headers=DEVICE).json()["messages"]
         assert [m["kind"] for m in inbox1].count("reminder") == 1, inbox1
         assert not [m for m in inbox1 if m["kind"] == "lab_result"]
-        clock1 = c.get("/healthz").json()["server_time"]
+        clock1 = c.get("/api/v1/snapshot", headers=OPERATOR).json()["server_time"]
         hwm1 = int(db.connect().execute("SELECT value FROM meta WHERE key='event_hwm'").fetchone()[0])
     with TestClient(create_app()) as c:
-        assert c.get("/healthz").json()["server_time"] >= clock1
+        assert c.get("/api/v1/snapshot", headers=OPERATOR).json()["server_time"] >= clock1
         assert c.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 1.5}).is_success
-        messages = c.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]
+        wall_clock.set("2026-11-20T09:00:00+08:00")
+        cursor = max(msg["id"] for msg in inbox1)
+        messages = c.get(f"/app/v1/inbox?since={cursor}&wait=2", headers=DEVICE).json()["messages"]
         labs = [m for m in messages if m["kind"] == "lab_result"]
         assert len(labs) == 1, messages
         assert all(m["id"] > max(x["id"] for x in inbox1) for m in labs)
@@ -155,9 +158,9 @@ def test_r1_time_machine_and_restart(s1_home):
         state = population.get_state()
         with state.lock:
             glucose = state.value(ZHOU_INDEX, "x_glucose")
-        clock2 = c.get("/healthz").json()["server_time"]
+        clock2 = c.get("/api/v1/snapshot", headers=OPERATOR).json()["server_time"]
     with TestClient(create_app()) as c:
-        assert c.get("/healthz").json()["server_time"] >= clock2
+        assert c.get("/api/v1/snapshot", headers=OPERATOR).json()["server_time"] >= clock2
         state = population.get_state()
         with state.lock:
             assert state.value(ZHOU_INDEX, "x_glucose") == glucose

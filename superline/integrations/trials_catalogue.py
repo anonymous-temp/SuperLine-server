@@ -160,7 +160,7 @@ def _num(v) -> float | None:
 
 def patient_attributes(patient: str, today: date | None = None) -> dict:
     """Facts the criteria refer to, from the ledger. An unknown value is None (never guessed)."""
-    today = today or clock.today()
+    today = today or clock.real.today()
     fb = _by_point(_facts(patient))
     a: dict = {}
     dx = fb.get("point_147") or fb.get("point_171") or fb.get("point_153")

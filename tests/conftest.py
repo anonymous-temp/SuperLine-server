@@ -15,6 +15,25 @@ os.environ.setdefault("SUPERLINE_DOC_N", "15000")
 os.environ.setdefault("SUPERLINE_DETAIL_N", "1000")
 
 
+@pytest.fixture(autouse=True)
+def wall_clock(monkeypatch):
+    """Keep the dated clinical fixtures stable without coupling wall time to simulation."""
+    from datetime import datetime
+
+    from superline import clock
+
+    class WallClock:
+        def __init__(self):
+            self.set("2026-11-18T08:00:00+08:00")
+
+        def set(self, stamp):
+            self.now = datetime.fromisoformat(stamp)
+
+    wall = WallClock()
+    monkeypatch.setattr(clock.real, "now", lambda: wall.now)
+    return wall
+
+
 @pytest.fixture
 def tmp_db(tmp_path):
     from superline import db

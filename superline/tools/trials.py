@@ -195,7 +195,7 @@ async def trial_prescreen(ctx, args: dict) -> dict:
     data = _fit_size(data, "trials")
     say = (f"按现有资料初筛，有 {len(fits)} 个试验您可能适合或还要确认，其余 {res['counts']['ineligible']} 个看起来不符合。" if fits
            else "按现有资料初筛，目前没有您可能适合的试验。") + f"这只是初筛，{NOTICE}。"
-    out = {"data": data, "say": say, "as_of": clock.iso()}
+    out = {"data": data, "say": say, "as_of": clock.real.iso()}
     if card:
         out["card"] = card
     return out
@@ -217,11 +217,11 @@ async def trial_match_start(ctx, args: dict) -> dict:
             if j["status"] in ("queued", "running"):
                 return {"data": {**_run_summary(j), "already": True, "duration_min_est": minutes},
                         "say": f"《{title}》的核对已安排，开始后{eta}出结果，我会告诉您。{NOTICE}。",
-                        "as_of": clock.iso()}
+                        "as_of": clock.real.iso()}
             if j["status"] == "done":
                 s = _run_summary(j)
                 return {"data": {**s, "already": True}, "say": f"《{title}》已经核对过了，{s['verdict_zh']}。{NOTICE}。",
-                        "as_of": clock.iso()}
+                        "as_of": clock.real.iso()}
     summary = cat.patient_summary(ctx.patient)
     try:
         async with asyncio.timeout(START_TIMEOUT):
@@ -234,7 +234,7 @@ async def trial_match_start(ctx, args: dict) -> dict:
             "queue_position": pos, "eta_min": [minutes, minutes], "duration_min_est": minutes, "notice": NOTICE}
     say = (f"《{title}》已安排逐条核对，{eta}出结果，我会告诉您。" if pos == 0 else
            f"《{title}》正在排队，轮到后{eta}出结果，我会告诉您。") + NOTICE + "。"
-    return {"data": data, "say": say, "as_of": clock.iso()}
+    return {"data": data, "say": say, "as_of": clock.real.iso()}
 
 
 async def trial_match_result(ctx, args: dict) -> dict:
@@ -244,7 +244,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
     jobs = store.for_patient(ctx.patient, trial_id, latest_only=True) if store is not None else []
     if not jobs:
         return {"data": {"runs": [], "notice": NOTICE},
-                "say": "还没有做过逐条核对。您可以先看看初筛结果。", "as_of": clock.iso()}
+                "say": "还没有做过逐条核对。您可以先看看初筛结果。", "as_of": clock.real.iso()}
     runs = [_run_summary(j, with_criteria=(i < 2)) for i, j in enumerate(jobs[:5])]
     head = runs[0]
     if head["status"] in ("queued", "running"):
@@ -256,7 +256,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
     else:
         say = _match_say(head["title"], matching.public_result(jobs[0]))
     data = _fit_size({"runs": runs, "notice": NOTICE}, "runs")
-    return {"data": data, "say": say, "as_of": clock.iso()}
+    return {"data": data, "say": say, "as_of": clock.real.iso()}
 
 
 def _store(ad):
@@ -339,7 +339,7 @@ def trials_view(patient: str = ids.ZHOU, limit: int = 6) -> dict:
                       "match": _run_summary(runs[r["trial_id"]], max_criteria=None, for_page=True) if has_run else None})
         extra += 0 if has_run else 1
     return {"patient": patient, "trials": items, "counts": res["counts"], "notice": f"{NOTICE}。",
-            "as_of": clock.iso()}
+            "as_of": clock.real.iso()}
 
 
 def orbit_trials(patient: str = ids.ZHOU, limit: int = 8) -> list[dict]:

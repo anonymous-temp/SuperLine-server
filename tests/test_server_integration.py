@@ -15,14 +15,14 @@ from tests.s1_support import DEVICE, OPERATOR, PATIENT, call, client, propose, s
 
 
 def test_turn_outage_and_partial_patient_views(client, monkeypatch):
-    async def down(*args):
+    async def down(*args, **kwargs):
         raise base.Unavailable("offline")
     monkeypatch.setattr(memory, "submit_turn_for", down)
     monkeypatch.setattr(memory, "memory_view", down)
     monkeypatch.setattr(memory, "orbit_view", down)
     response = client.post("/app/v1/turns", headers=DEVICE, json={
         "request_id": "turn-offline", "turn": [{"role": "user", "text": "喜欢散步", "ts": clock.iso()}]})
-    assert response.status_code == 202 and response.json()["memory_unavailable"]
+    assert response.status_code == 202 and response.json()["queued"]
     for suffix in ("", "/orbit"):
         body = client.get(f"/api/v1/patients/{PATIENT}{suffix}", headers=OPERATOR).json()
         assert body["memory"] == [] and body["unavailable"] and body["unavailable_fields"] == ["memory"]

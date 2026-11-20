@@ -35,13 +35,12 @@ _POPULATION_PROFILE = {
 DISCLAIMER = "这不是治疗建议"
 DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
 LIVE_PATIENTS = ["P000043"]
-DAILY_CAP = 2
+DAILY_CAP = 1
 QUIET_START = (22, 0)
 QUIET_END = (7, 30)
-MIN_PUSH_GAP_H = 3
 LESS_DAYS = 14
-POLL_SIM_MIN = 30
-POLL_WALL_MIN = 5
+POLL_INTERVAL = 30 * 60
+FEED_DAYS = 30
 SEARCH_TIMEOUT = 8.0
 INTEREST_TIMEOUT = 2.0
 
@@ -87,7 +86,7 @@ def normalize_item(raw: dict) -> dict:
         "summary": raw.get("summary") or "",
         "url": raw.get("url") or "",
         "source": src_name or raw.get("sourceType") or "",
-        "published_at": clock.iso(pub) if pub else None,
+        "published_at": clock.real.iso(pub) if pub else None,
         "topics": [t for t in topics if t],
         "tags": [t.get("slug") for t in raw.get("tags") or [] if isinstance(t, dict) and t.get("slug")],
         "language": raw.get("lang") or "zh",
@@ -157,8 +156,8 @@ class PlatformAdapter:
             raise Unavailable(f"platform answered {r.status_code}")
         return response_object(r)
 
-    async def _items(self, extra: dict, limit: int, window: str = "7d") -> list[dict]:
-        params = {"view": "all", "window": window, "limit": min(limit, 50), **extra}
+    async def _items(self, extra: dict, limit: int) -> list[dict]:
+        params = {"view": "all", "by": "published", "window": "30d", "limit": min(limit, 50), **extra}
         data = await self._get("/api/frontier/items", params)
         items = data.get("items")
         if not isinstance(items, list):
@@ -186,7 +185,7 @@ class PlatformAdapter:
         return out[:limit]
 
     async def search(self, query: str, limit: int = 10) -> list[dict]:
-        raws = await self._items({"q": query, "sort": "relevance"}, limit, window="30d")
+        raws = await self._items({"q": query, "sort": "relevance"}, limit)
         return _dedupe(raws)[:limit]
 
     async def detail(self, item_id: str) -> dict:
@@ -246,16 +245,16 @@ _FIXTURES = [
 
 
 class FakeAdapter:
-    """Deterministic in-memory adapter with ~15 fixture items; times are relative to the sim clock."""
+    """Deterministic in-memory adapter with ~15 fixture items relative to wall time."""
 
     def _items(self) -> list[dict]:
-        now = clock.now()
+        now = clock.real.now()
         out = []
         for fid, hours, title, summary, topics, source in _FIXTURES:
             out.append({
                 "item_id": "fr:" + fid, "title": title, "summary": summary,
                 "url": f"https://example.org/frontier/{fid}", "source": source,
-                "published_at": clock.iso(now - timedelta(hours=hours)), "topics": topics,
+                "published_at": clock.real.iso(now - timedelta(hours=hours)), "topics": topics,
                 "tags": [], "language": "zh", "evidence_type": None, "title_raw": None,
             })
         return out
@@ -334,7 +333,7 @@ def profile_for(patient: str) -> dict:
     """Use the latest active ledger values for personal relevance."""
     from .. import ledger
     latest = {}
-    facts = ledger.facts(patient)
+    facts = ledger.facts(patient, until=clock.real.iso())
     for fact in facts:
         latest.setdefault(fact["point"], fact["value"])
     drug_text = " ".join(str(f["value"]) for f in facts if f["point"] in ("point_2", "point_3", "point_4")).lower()
@@ -469,7 +468,7 @@ def upsert_items(items: list[dict]) -> list[dict]:
         if row:
             continue
         conn.execute("INSERT INTO frontier_items(item_id, raw_json, fetched_at) VALUES (?,?,?)",
-                     (it["item_id"], json.dumps(it, ensure_ascii=False), clock.iso()))
+                     (it["item_id"], json.dumps(it, ensure_ascii=False), clock.real.iso()))
         new.append(it)
     return new
 
@@ -479,15 +478,14 @@ def get_item(item_id: str) -> dict | None:
     return json.loads(row["raw_json"]) if row else None
 
 
-def stored_items(max_age_days: int = 8) -> list[dict]:
-    cut = clock.now() - timedelta(days=max_age_days)
-    out = []
-    for row in db.connect().execute("SELECT raw_json FROM frontier_items"):
-        it = json.loads(row["raw_json"])
-        pub = _parse_dt(it.get("published_at"))
-        if pub is None or pub >= cut:
-            out.append(it)
-    return out
+def _in_window(items, now, days):
+    cut = now - timedelta(days=days)
+    return [item for item in items if (pub := _parse_dt(item.get("published_at"))) and cut <= pub <= now]
+
+
+def stored_items(max_age_days: int = 8, *, now=None) -> list[dict]:
+    rows = db.connect().execute("SELECT raw_json FROM frontier_items")
+    return _in_window((json.loads(row["raw_json"]) for row in rows), now or clock.real.now(), max_age_days)
 
 
 def _json_col(item_id: str, col: str) -> dict:
@@ -638,7 +636,7 @@ async def rewrite(item: dict, similar: bool = False) -> dict | None:
             msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词" + ("，其中一句要写明这说的是类似的药、不是您在用的药。" if similar else "。")})
         sents, reason = validate_rewrite(await llm_chat(msgs, 2000), similar)
         if sents:
-            rec = {"sentences": sents, "made_at": clock.iso()}
+            rec = {"sentences": sents, "made_at": clock.real.iso()}
             if similar:
                 cached["similar"] = rec
                 _save_col(item["item_id"], "rewrite_json", cached)
@@ -666,16 +664,19 @@ def is_busy(patient: str) -> bool:
 
 
 def in_quiet_hours(now: datetime | None = None) -> bool:
-    n = now or clock.now()
+    n = now or clock.real.now()
     hm = (n.hour, n.minute)
     return hm >= QUIET_START or hm < QUIET_END
 
 
 def daily_cap(patient: str, now: datetime | None = None) -> int:
-    n = now or clock.now()
+    n = now or clock.real.now()
     since = (n - timedelta(days=LESS_DAYS)).isoformat(timespec="seconds")
-    row = db.connect().execute("SELECT 1 FROM frontier_prefs WHERE patient=? AND kind='less' AND created_at>=? LIMIT 1", (patient, since)).fetchone()
-    return max(1, DAILY_CAP // 2) if row else DAILY_CAP
+    row = db.connect().execute(
+        "SELECT 1 FROM frontier_prefs WHERE patient=? AND kind='less' AND created_at BETWEEN ? AND ? LIMIT 1",
+        (patient, since, clock.real.iso(n)),
+    ).fetchone()
+    return DAILY_CAP // 2 if row else DAILY_CAP
 
 
 def blocked_topics(patient: str) -> set[str]:
@@ -700,14 +701,12 @@ def _post_message(patient: str, speak: str, prompt_hint: str, card: str, conn) -
 
 
 def _can_push_today(patient, now):
-    todays = pushes_on(patient, now.date())
-    return len(todays) < daily_cap(patient, now) and (
-        not todays or now - _parse_dt(todays[-1]["pushed_at"]) >= timedelta(hours=MIN_PUSH_GAP_H))
+    return len(pushes_on(patient, now.date())) < daily_cap(patient, now)
 
 
 async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
     """Try to push at most one item. Returns the pushes made (0 or 1)."""
-    n = now or clock.now()
+    n = now or clock.real.now()
     if is_busy(patient) or in_quiet_hours(n):
         return []
     if not _can_push_today(patient, n):
@@ -717,7 +716,7 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
     blocked = blocked_topics(patient)
     pushed_ids = {r[0] for r in db.connect().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
     cands = []
-    for it in stored_items():
+    for it in stored_items(now=n):
         if it["item_id"] in pushed_ids:
             continue
         sc = score_item(it, prof, interests)
@@ -735,9 +734,10 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
             return []
         if not rw:
             continue
-        if is_busy(patient) or in_quiet_hours(now or clock.now()):
+        ready_at = now or clock.real.now()
+        if is_busy(patient) or in_quiet_hours(ready_at):
             return []
-        return _do_push(patient, it, sc, rw, now or clock.now())
+        return _do_push(patient, it, sc, rw, ready_at)
     return []
 
 
@@ -756,7 +756,7 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
         hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用两三句大白话告诉他，说明出处（" + (it.get("source") or "") +
                 "），不要给用药或治疗建议；他问细节时可以用 news_search 再查。")
         _post_message(patient, speak, hint, card, conn)
-        conn.execute("INSERT OR REPLACE INTO frontier_pushes(patient, item_id, pushed_at, feedback) VALUES (?,?,?,NULL)", (patient, it["item_id"], clock.iso(n)))
+        conn.execute("INSERT OR REPLACE INTO frontier_pushes(patient, item_id, pushed_at, feedback) VALUES (?,?,?,NULL)", (patient, it["item_id"], clock.real.iso(n)))
         conn.execute("INSERT OR REPLACE INTO frontier_push_meta(patient, item_id, card_id, topic, score, why, sentences_json) VALUES (?,?,?,?,?,?,?)",
                      (patient, it["item_id"], card, sc["topic"], sc["score"], "；".join(sc["reasons"]), json.dumps(rw["sentences"], ensure_ascii=False)))
     bus.publish({"kind": "xiaoyin.news_push", "source": "system", "actor": {"type": "frontier", "id": it["item_id"]},
@@ -832,24 +832,23 @@ def publish_event(item: dict, pushed: int) -> dict | None:
 
 # --------------------------------------------------------------------------- poller
 
-_last_poll_sim: datetime | None = None
-_last_poll_wall = 0.0
+_last_poll: float | None = None
 
 
 async def poll_once(force: bool = False) -> list[dict]:
     """Pull recent items, store them, push for live patients, emit frontier.publish per new item."""
-    global _last_poll_sim, _last_poll_wall
-    now_s, now_w = clock.now(), time.time()
-    if not force and _last_poll_sim is not None:
-        if (now_s - _last_poll_sim) < timedelta(minutes=POLL_SIM_MIN) or (now_w - _last_poll_wall) < POLL_WALL_MIN * 60:
-            return []
-    _last_poll_sim, _last_poll_wall = now_s, now_w
+    global _last_poll
+    tick = time.monotonic()
+    if not force and _last_poll is not None and tick - _last_poll < POLL_INTERVAL:
+        return []
+    _last_poll = tick
+    now = clock.real.now()
     try:
-        items = await adapter().recent(now_s - timedelta(days=7), 200)
+        items = await adapter().recent(now - timedelta(days=FEED_DAYS), 300)
     except Unavailable as e:
         log.warning("frontier poll skipped: %s", e)
-        return []
-    new = upsert_items(items)
+        items = []
+    new = upsert_items(_in_window(items, clock.real.now(), FEED_DAYS))
     pushed_by_item: dict[str, int] = {}
     for p in LIVE_PATIENTS:
         try:
@@ -863,26 +862,16 @@ async def poll_once(force: bool = False) -> list[dict]:
 
 
 async def poll_loop() -> None:
-    advanced = asyncio.Event()
-    unsubscribe = clock.on_advance(lambda old, new: advanced.set(), key="frontier.poll")
+    global _last_poll
     try:
         while True:
             try:
                 await poll_once()
-                if advanced.is_set():  # time machine jump: pacing may allow pushes now, no extra platform call
-                    advanced.clear()
-                    for p in LIVE_PATIENTS:
-                        await push_cycle(p)
-            except asyncio.CancelledError:
-                raise
             except Exception:
                 log.exception("frontier poller error")
-            try:
-                await asyncio.wait_for(advanced.wait(), timeout=10)
-            except TimeoutError:
-                pass
+            await asyncio.sleep(10)
     finally:
-        unsubscribe()
+        _last_poll = None
 
 
 # --------------------------------------------------------------------------- reads used by tools and pages
@@ -943,8 +932,8 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> list[di
                 if query:
                     found = await adapter().search(query, 30)
                 else:
-                    found = await adapter().recent(clock.now() - timedelta(days=8), 30)
-                found = _dedupe(found)
+                    found = await adapter().recent(clock.real.now() - timedelta(days=8), 30)
+                found = _dedupe(_in_window(found, clock.real.now(), FEED_DAYS if query else 8))
                 upsert_items(found)
                 await complete(ranked(found))
     except (TimeoutError, Unavailable):
@@ -955,7 +944,7 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> list[di
 
 def todays_pushes(patient: str) -> list[dict]:
     out = []
-    for r in pushes_on(patient, clock.today()):
+    for r in pushes_on(patient, clock.real.today()):
         it = get_item(r["item_id"])
         if not it or not r["sentences_json"]:
             continue
@@ -965,21 +954,43 @@ def todays_pushes(patient: str) -> list[dict]:
     return out
 
 
-def foryou_view(patient: str, limit: int = 50) -> list[dict]:
-    """Pushed items for the 给你看看 page, newest first."""
+def foryou_view(patient: str) -> list[dict]:
+    """Rank dated, personally relevant articles without making model calls for the page."""
+    profile = profile_for(patient)
+    interests = _cached_interests(patient) or []
+    relevance_key = _relevance_key(profile, interests)
     rows = db.connect().execute(
-        "SELECT p.item_id, p.pushed_at, p.feedback, m.card_id, m.topic, m.why, m.sentences_json FROM frontier_pushes p "
-        "JOIN frontier_push_meta m ON m.patient=p.patient AND m.item_id=p.item_id WHERE p.patient=? ORDER BY p.pushed_at DESC LIMIT ?",
-        (patient, limit)).fetchall()
+        """SELECT p.item_id, p.feedback, m.sentences_json
+           FROM frontier_pushes p LEFT JOIN frontier_push_meta m USING(patient, item_id)
+           WHERE p.patient=?""",
+        (patient,),
+    )
+    pushes = {row["item_id"]: row for row in rows}
     out = []
-    for r in rows:
-        it = get_item(r["item_id"])
-        if not it:
+    for it in stored_items(FEED_DAYS):
+        score = score_item(it, profile, interests)
+        if not score["relevant"]:
             continue
-        d = _card_item(it, {"sentences": json.loads(r["sentences_json"])})
-        d.update({"card": r["card_id"], "pushed_at": r["pushed_at"], "feedback": r["feedback"], "topic": r["topic"], "disclaimer": DISCLAIMER})
-        out.append(d)
-    return out
+        item_id = it["item_id"]
+        verdict = _json_col(item_id, "relevance_json").get(relevance_key)
+        if verdict and not verdict["yes"]:
+            continue
+        push = pushes.get(item_id)
+        rewrite_data = _rewrite_variant(_json_col(item_id, "rewrite_json"), similar_drug(it, profile))
+        if push and push["sentences_json"]:
+            one_line = json.loads(push["sentences_json"])[0]
+        elif rewrite_data:
+            one_line = rewrite_data["sentences"][0]
+        else:
+            summary = " ".join((it.get("summary") or "").split())
+            one_line = re.split(r"(?<=[。！？!?])|(?<=\.)\s+", summary, maxsplit=1)[0]
+        date = _parse_dt(it["published_at"]).date().isoformat()
+        item = {"item_id": item_id, "title": it["title"], "one_line": one_line, "source": it.get("source") or "",
+                "date": date, "url": it.get("url") or "", "relevance": score["score"], "pushed": push is not None}
+        if push and push["feedback"]:
+            item["feedback"] = push["feedback"]
+        out.append(item)
+    return sorted(out, key=lambda item: (item["relevance"], item["date"], item["item_id"]), reverse=True)
 
 
 def record_feedback(patient: str, feedback: str, item_id: str | None) -> dict:
@@ -1000,8 +1011,8 @@ def record_feedback(patient: str, feedback: str, item_id: str | None) -> dict:
         if feedback in ("less", "not_this_kind"):
             pref_topic = topic if feedback == "not_this_kind" else None
             dup = conn.execute("SELECT 1 FROM frontier_prefs WHERE patient=? AND kind=? AND topic IS ? AND created_at>=?",
-                               (patient, feedback, pref_topic, clock.iso(clock.now() - timedelta(hours=1)))).fetchone()
+                               (patient, feedback, pref_topic, clock.real.iso(clock.real.now() - timedelta(hours=1)))).fetchone()
             if not dup:
                 conn.execute("INSERT INTO frontier_prefs(patient, kind, topic, item_id, created_at) VALUES (?,?,?,?,?)",
-                             (patient, feedback, pref_topic, item_id, clock.iso()))
+                             (patient, feedback, pref_topic, item_id, clock.real.iso()))
     return {"item_id": item_id, "topic": topic, "daily_cap": daily_cap(patient)}

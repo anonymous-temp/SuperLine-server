@@ -38,7 +38,8 @@ def register_shutdown(fn) -> None:
 
 
 async def healthz(request):
-    return JSONResponse({"ok": True, "server_time": clock.iso(), "today": clock.today().isoformat(),
+    now = clock.real.now()
+    return JSONResponse({"ok": True, "server_time": clock.real.iso(now), "today": now.date().isoformat(),
                          "rate": clock.rate(), "integrations": {
                              kind: getattr(CONFIG, kind) for kind in ("memory", "frontier", "matching")}})
 

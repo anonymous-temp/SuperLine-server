@@ -26,7 +26,7 @@ def init():
 
 
 def held(conn):
-    return conn.execute("SELECT id,items_json FROM proposals WHERE status='held' AND expires_at>?", (clock.iso(),))
+    return conn.execute("SELECT id,items_json FROM proposals WHERE status='held' AND expires_at>?", (clock.real.iso(),))
 
 
 def reserved_slots(conn, day):
@@ -68,7 +68,7 @@ def proposal(patient, ref, *, conn=None):
     if row is None:
         raise ledger.RuleError("not_found", "找不到这份预约单")
     status = row["status"]
-    if status == "held" and row["expires_at"] <= clock.iso():
+    if status == "held" and row["expires_at"] <= clock.real.iso():
         status = "expired"
     items = json.loads(row["items_json"])
     return {"proposal_id": ref, "status": status, "items": items, "expires_at": row["expires_at"],
@@ -99,10 +99,10 @@ def propose(patient, args):
             items.append(item)
             chosen.add((service, day, time))
         ref = ids.new_proposal()
-        now = clock.now()
-        expires = clock.iso(now + timedelta(minutes=HOLD_MINUTES))
+        now = clock.real.now()
+        expires = clock.real.iso(now + timedelta(minutes=HOLD_MINUTES))
         conn.execute("INSERT INTO proposals(id,patient,items_json,status,created_at,expires_at) VALUES (?,?,?,'held',?,?)",
-                     (ref, patient, json.dumps(items, ensure_ascii=False), clock.iso(now), expires))
+                     (ref, patient, json.dumps(items, ensure_ascii=False), clock.real.iso(now), expires))
         data = {"proposal_id": ref, "items": items, "expires_at": expires,
                 "total_on_site_min_est": capacity.simulate(items)["minutes_median"],
                 "what_happens": "确认后预约生效，请按时到院。"}
@@ -127,7 +127,7 @@ def submit(patient, args):
             booking_ids.append(booking_id)
             dept = item.get("doctor") if item["service"] == "clinic" else item["label"]
             conn.execute("INSERT INTO bookings VALUES (?,?,?,?,?,?,'booked',?,?)",
-                         (booking_id, patient, item["service"], dept, item["date"], item["time"], ref, clock.iso()))
+                         (booking_id, patient, item["service"], dept, item["date"], item["time"], ref, clock.real.iso()))
             target = ({"target": {"type": "doctor", "id": item["doctor"]}} if "doctor" in item else {})
             ledger.store_batch(conn, effects, patient, {"x_booking": booking_id}, None, "booking", source_ref=booking_id,
                                event_data={"type": "booked", "dept": item["label"], "date": item["date"]},
@@ -161,7 +161,7 @@ def list_bookings(patient, *, status=None):
 def list_proposals(patient):
     rows = db.connect().execute(
         "SELECT id FROM proposals WHERE patient=? AND status='held' AND expires_at>? ORDER BY created_at,id",
-        (patient, clock.iso()),
+        (patient, clock.real.iso()),
     ).fetchall()
     return [proposal(patient, row["id"]) for row in rows]
 

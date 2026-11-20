@@ -95,7 +95,7 @@ class JobStore:
 
     def create(self, patient: str, trial_id: str, summary: str) -> str:
         job_id = "tm_" + secrets.token_hex(6)
-        now = clock.iso()
+        now = clock.real.iso()
         c = self.conn
         c.execute("INSERT INTO trial_runs(job_id, patient, trial_id, status, result_json, started_at, finished_at) VALUES (?,?,?,?,?,?,NULL)",
                   (job_id, patient, trial_id, "queued", None, now))
@@ -127,7 +127,7 @@ class JobStore:
             if result is not None:
                 sets.append("result_json=?"); args.append(json.dumps(result, ensure_ascii=False))
             if finished:
-                sets.append("finished_at=?"); args.append(clock.iso())
+                sets.append("finished_at=?"); args.append(clock.real.iso())
             c.execute(f"UPDATE trial_runs SET {', '.join(sets)} WHERE job_id=?", (*args, job_id))
         cols = {}
         for k, v in state.items():
@@ -141,7 +141,7 @@ class JobStore:
                 raise KeyError(k)
         if cols:
             c.execute(f"UPDATE trial_run_state SET {', '.join(f'{k}=?' for k in cols)}, updated_at=? WHERE job_id=?",
-                      (*cols.values(), clock.iso(), job_id))
+                      (*cols.values(), clock.real.iso(), job_id))
 
     def open_jobs(self) -> list[dict]:
         ids_ = [r[0] for r in self.conn.execute("SELECT job_id FROM trial_runs WHERE status IN ('queued','running') ORDER BY started_at, rowid")]
@@ -350,7 +350,7 @@ class MatchService:
             log.exception("match job %s crashed", jid)
             self._fail(ctx, {"where": "internal", "message": f"{type(e).__name__}: {e}", "code": None})
         else:
-            result = dict(result, status="done", finished_at=clock.iso(), duration_s=wall_time() - start)
+            result = dict(result, status="done", finished_at=clock.real.iso(), duration_s=wall_time() - start)
             self.store.update(jid, status="done", result=result, finished=True, phase="done")
             self._hooks(jid)
         finally:
@@ -360,7 +360,7 @@ class MatchService:
     def _fail(self, ctx: JobContext, err: dict) -> None:
         log.warning("match job %s failed at %s (%s): %s", ctx.job_id, err["where"], err.get("code"), err["message"])
         err = {"where": err["where"], "code": err.get("code"), "message": failure_message(err.get("code"))}
-        res = {"status": "failed", "error": err, "finished_at": clock.iso()}
+        res = {"status": "failed", "error": err, "finished_at": clock.real.iso()}
         self.store.update(ctx.job_id, status="failed", result=res, finished=True, phase="failed", error=err)
         self._hooks(ctx.job_id)
 
@@ -931,7 +931,7 @@ class PlatformExecutor:
                 keys = sorted({k for r in runs for k in r})
                 raise MatchFailed("follow_run", f"the dispatched run {ctx.job['run_id']} is not in the run list (fields seen: {keys})", "run_missing")
             statuses = {str(r.get("id")): _status(r) or ("ended" if _is_terminal(r) else "?") for r in tracked}
-            ctx.save(progress={**ctx.job["progress"], "statuses": statuses, "polled_at": clock.iso(), "run_ids": sorted(rounds),
+            ctx.save(progress={**ctx.job["progress"], "statuses": statuses, "polled_at": clock.real.iso(), "run_ids": sorted(rounds),
                                "run_keys": sorted(tracked[0])})
             active = [str(r.get("id")) for r in tracked if not _is_terminal(r)]
             bad = [r for r in mine if _is_bad(r)]
