@@ -8,7 +8,7 @@
   {"name":"booking_submit","args":{"proposal_id":"$proposal","confirm_token":"$token","request_id":"walk-submit"},"expected":{"ok":true},"save":{"bookings":"data.booking_ids"}},
   {"name":"booking_submit","args":{"proposal_id":"$proposal","confirm_token":"$token","request_id":"walk-submit"},"expected":{"ok":true,"duplicate":true,"data":{"booking_ids":"$bookings"}}},
   {"post":"/api/v1/clock","operator":true,"args":{"advance_days":2},"expected":{"today":"2026-11-20"}},
-  {"name":"ledger_query","args":{"point":"x_tpsa","since":"2026-11-19"},"expected":{"ok":true,"data":{"facts":[{"point":"x_tpsa","source_kind":"lab"}]}}},
+  {"name":"ledger_query","args":{"point":"x_tpsa","since":"2026-11-19"},"expected":{"ok":true,"data":{"facts":[{"point":"x_tpsa","source_kind":"sim_hospital"}]}}},
   {"get":"/app/v1/inbox?wait=0","expected":{"messages":[{"kind":"lab_result"}]}},
   {"name":"forecast","args":{"pfmt_sets_per_day":3},"expected":{"ok":true,"data":{"estimate":true,"scenario":{"pfmt_sets_per_day":3}}},"save":{"forecast_card":"card"}},
   {"get":"/app/v1/cards/$forecast_card","expected":{"type":"chart.recovery","data":{"note":"估计"}}}

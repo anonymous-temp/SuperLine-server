@@ -168,3 +168,17 @@ test("shared page styles use Mika sizing and light and dark neutral palettes", a
     assert.ok(css.includes(token), `missing Mika token: ${token}`);
   }
 });
+
+test("dated review history stays out of the doctor summary and current screening", async t => {
+  const trial = {
+    ...trials[0], match: null, fit_status: "possible",
+    match_history: [{historical: true, status: "done", label: "不符合", finished_at: "2026-11-17T10:00:00+08:00",
+      criteria: [{kind: "入选", text: "旧入选条件", verdict: "不符合", reason: "旧记录"}]}],
+  };
+  const {nodes, module} = await loadPage(t, {trials: [trial], news: []});
+  assert.match(nodes["#trials"].text, /11月17日 历史核对.*旧入选条件/);
+  assert.equal(module.fitLabel(trial), "可能符合");
+  const text = module.trialDoctorText(trial);
+  assert.match(text, /状态：可能符合/);
+  assert.doesNotMatch(text, /旧入选条件|旧记录|历史核对/);
+});

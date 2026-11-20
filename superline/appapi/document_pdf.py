@@ -2,10 +2,16 @@
 import struct
 import zlib
 from dataclasses import dataclass, field
+from threading import BoundedSemaphore
 
 PNG = b"\x89PNG\r\n\x1a\n"
 MAX_PIXELS = 32_000_000
 MAX_SAMPLE_BYTES = 64 * 1024 * 1024
+_CONVERSIONS = BoundedSemaphore(2)
+
+
+class ConversionBusy(Exception):
+    pass
 
 
 @dataclass
@@ -80,7 +86,8 @@ def _predictor(width, channels, bits):
             f"/BitsPerComponent {bits} /Columns {width} >>").encode()
 
 
-def _png_chunks(data):
+def _png_chunks(data, *, verify_checksum=True):
+    data = memoryview(data)
     pos = len(PNG)
     while pos + 12 <= len(data):
         size, kind = struct.unpack_from(">I4s", data, pos)
@@ -89,13 +96,27 @@ def _png_chunks(data):
             break
         content = data[pos + 8:end]
         checksum = struct.unpack_from(">I", data, end)[0]
-        if zlib.crc32(content, zlib.crc32(kind)) != checksum:
+        if verify_checksum and zlib.crc32(content, zlib.crc32(kind)) != checksum:
             raise ValueError("invalid PNG checksum")
         yield kind, content
         if kind == b"IEND":
             return
         pos = end + 4
     raise ValueError("incomplete PNG")
+
+
+def _palette_mask(transparent):
+    first = last = None
+    for index, opacity in enumerate(transparent):
+        if opacity == 0:
+            if last is not None and index != last + 1:
+                raise ValueError("unsupported PNG palette transparency")
+            if first is None:
+                first = index
+            last = index
+        elif opacity != 255:
+            raise ValueError("unsupported PNG palette transparency")
+    return b" /Mask [%d %d]" % (first, last) if first is not None else b""
 
 
 def _png(data):
@@ -111,39 +132,49 @@ def _png(data):
     if compression or filtering or interlace or depth not in valid_bits.get(color, ()):
         raise ValueError("unsupported PNG encoding")
     channels, space = mode[color]
-    idat, palette, transparent = [], b"", b""
+    seen_data, palette, mask = False, None, None
     for kind, content in chunks:
         if kind == b"IDAT":
-            idat.append(content)
+            if color == 3 and palette is None:
+                raise ValueError("missing PNG palette")
+            seen_data = True
         elif kind == b"PLTE":
+            maximum = (1 << depth) if color == 3 else 256
+            if mask is not None or seen_data or palette is not None or color in (0, 4) or not (
+                    3 <= len(content) <= 3 * maximum and len(content) % 3 == 0):
+                raise ValueError("invalid PNG palette")
             palette = content
         elif kind == b"tRNS":
-            transparent = content
-    compressed = b"".join(idat)
+            if seen_data or mask is not None:
+                raise ValueError("invalid PNG transparency order")
+            if color == 3 and palette is not None and 1 <= len(content) <= len(palette) // 3:
+                mask = _palette_mask(content)
+            elif color in (0, 2) and len(content) == 2 * channels:
+                values = struct.unpack(">" + "H" * channels, content)
+                if any(value >= 1 << depth for value in values):
+                    raise ValueError("invalid PNG transparency sample")
+                mask = b" /Mask [" + b" ".join(f"{value} {value}".encode() for value in values) + b"]"
+            else:
+                raise ValueError("invalid PNG transparency length or color type")
+    if not seen_data:
+        raise ValueError("missing PNG samples")
     stride = 1 + (width * channels * depth + 7) // 8
     if stride * height > MAX_SAMPLE_BYTES:
         raise ValueError("too many PNG samples")
+    # Collect compressed samples only after every chunk's metadata has been checked.
+    idat = bytearray()
+    for kind, content in _png_chunks(data, verify_checksum=False):
+        if kind == b"IDAT":
+            idat.extend(content)
     inflated = zlib.decompressobj()
-    filtered = inflated.decompress(compressed, stride * height + 1)
+    filtered = inflated.decompress(idat, stride * height + 1)
     if len(filtered) != stride * height or not inflated.eof or inflated.unused_data:
         raise ValueError("invalid PNG samples")
-    if any(f > 4 for f in filtered[::stride]):
+    if any(filtered[offset] > 4 for offset in range(0, len(filtered), stride)):
         raise ValueError("invalid PNG predictor")
-    mask, alpha = b"", None
+    compressed, mask, alpha = idat, mask or b"", None
     if color == 3:
-        if not palette or len(palette) % 3 or len(palette) > 3 * (1 << depth):
-            raise ValueError("invalid PNG palette")
         space = b"[/Indexed /DeviceRGB %d <%s>]" % (len(palette) // 3 - 1, palette.hex().encode())
-        if transparent:
-            zeros = [index for index, value in enumerate(transparent) if value == 0]
-            if (any(value not in (0, 255) for value in transparent)
-                    or (zeros and zeros != list(range(zeros[0], zeros[-1] + 1)))):
-                raise ValueError("unsupported PNG palette transparency")
-            if zeros:
-                mask = b" /Mask [%d %d]" % (zeros[0], zeros[-1])
-    elif transparent and color in (0, 2):
-        values = struct.unpack(">" + "H" * channels, transparent)
-        mask = b" /Mask [" + b" ".join(f"{value} {value}".encode() for value in values) + b"]"
     elif color in (4, 6):
         channels -= 1
         compressed, alpha = _separate_alpha(filtered, width, stride, channels, depth)
@@ -179,6 +210,15 @@ def _stream(options, data):
 
 
 def single_page(content, mime):
+    if not _CONVERSIONS.acquire(blocking=False):
+        raise ConversionBusy
+    try:
+        return _single_page(content, mime)
+    finally:
+        _CONVERSIONS.release()
+
+
+def _single_page(content, mime):
     image = _jpeg(content) if mime == "image/jpeg" else _png(content)
     w, h = (image.height, image.width) if image.orientation >= 5 else (image.width, image.height)
     factor = min(612 / w, 792 / h)

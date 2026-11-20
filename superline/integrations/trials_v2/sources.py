@@ -80,7 +80,14 @@ def ct_record(study):
     mask = (design_info.get("maskingInfo") or {}).get("masking")
     raw_status = status.get("overallStatus")
     eligibility_raw = eligibility.get("eligibilityCriteria")
-    return normalize({
+    removed = []
+    if "eligibilityCriteria" in eligibility and not string(eligibility_raw):
+        removed.append("eligibility")
+    if "locations" in locations and not china:
+        removed.append("sites")
+    if {"centralContacts", "locations"} <= locations.keys() and not contacts:
+        removed.append("contacts")
+    row = normalize({
         "trial_id": tid, "url": f"https://clinicaltrials.gov/study/{tid}",
         "title_en": identity.get("officialTitle") or identity.get("briefTitle"),
         "brief_title_en": identity.get("briefTitle"),
@@ -106,8 +113,12 @@ def ct_record(study):
         "eligibility_meta": {"sex": eligibility.get("sex"), "min_age": eligibility.get("minimumAge"),
                              "max_age": eligibility.get("maximumAge"), "healthy": eligibility.get("healthyVolunteers")},
         "registered": date_of(status, "studyFirstSubmitDateStruct"), "sources": ["ctgov_api_v2"],
-        "conditions": conditions.get("conditions"), "keywords": conditions.get("keywords"), "china_site_count": len(china),
+        "conditions": conditions.get("conditions"), "keywords": conditions.get("keywords"),
+        "china_site_count": len(china) if "locations" in locations else None,
     })
+    if removed:
+        row["removed_fields"] = removed
+    return row
 
 
 def evimed_record(row, registry):

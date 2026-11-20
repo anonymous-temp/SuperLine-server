@@ -90,7 +90,7 @@ def baseline(req, *, now=None):
     last_number = number(last.value) if last else None
     return {
         "point": point, "median": median, "p25": p25, "p75": p75, "n": len(values),
-        "window_days": BASELINE_DAYS, "last": {"value": last.value, "observed_at": last.observed_at} if last else None,
+        "window_days": BASELINE_DAYS, "last": {key: value for key, value in last.public.items() if key != "point"} if last else None,
         "delta_vs_median": last_number - median if last_number is not None and median is not None else None,
         **metadata(now),
     }

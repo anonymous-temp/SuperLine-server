@@ -45,7 +45,9 @@
     "doc",
     "booking",
     "medication",
-    "correction"
+    "correction",
+    "patient_report",
+    "sim_hospital"
    ]
   },
   "source_text": {

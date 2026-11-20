@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import math
+import os
 import re
 from datetime import timedelta
 from html import escape
@@ -105,7 +106,11 @@ def _mint(data):
         return confirmations.mint(conn, patient, data.get("kind"), data.get("ref"))
 
 
-def _console(note="", *, token=None, status=200):
+def _operator_confirm_enabled():
+    return os.getenv("SUPERLINE_OPERATOR_CONFIRM") == "1"
+
+
+def _console(note="", *, status=200):
     from ..proxy import usage
 
     used = "".join(
@@ -114,19 +119,18 @@ def _console(note="", *, token=None, status=200):
         for row in usage()
     )
     message = f'<p role="status">{escape(note)}</p>' if note else ""
-    if token:
-        message += f'<p><output>{escape(token)}</output></p>'
+    confirm_panel = """<section class="panel"><h2>签发确认凭证</h2>
+<form method="post" action="/admin/confirm">
+<label>就诊人编号<input name="patient" value="P000043" required></label>
+<label>项目类型<select name="kind"><option value="proposal">预约</option><option value="trial">试验核对</option></select></label>
+<label>项目编号<input name="ref" required></label><button>签发凭证</button></form></section>""" if _operator_confirm_enabled() else ""
     return page("Super-Line 运维台", f"""{message}
 <section class="panel"><h2>时间机</h2><p>当前时间 {clock.iso()} · {clock.rate():g} 倍速</p>
 <form method="post" action="/admin/clock">
 <label>前进天数<input name="advance_days" type="number" min="0.0001" step="any"></label>
 <label>速度倍数<input name="rate" type="number" min="0.01" max="300" step="any"></label><button>应用</button>
 </form></section>
-<section class="panel"><h2>签发确认凭证</h2>
-<form method="post" action="/admin/confirm">
-<label>就诊人编号<input name="patient" value="P000043" required></label>
-<label>项目类型<select name="kind"><option value="proposal">预约</option><option value="trial">试验核对</option></select></label>
-<label>项目编号<input name="ref" required></label><button>签发凭证</button></form></section>
+{confirm_panel}
 <section class="panel"><h2>重置周叔的数据</h2>
 <p>清除周叔的随访、预约、提醒、上传文件和平台记忆，并恢复初始账本。平台记忆清除后无法恢复。</p>
 <form method="post" action="/admin/reset"><label>输入 P000043 确认<input name="patient" required></label>
@@ -157,17 +161,22 @@ async def adjust_form(request):
 
 @operator_required
 async def mint(request):
-    if request.headers.get("content-type", "").startswith("application/json"):
+    as_json = request.headers.get("content-type", "").startswith("application/json")
+    if not _operator_confirm_enabled():
+        error = ledger.RuleError("confirm_invalid", "运维签发未启用")
+        return problem(error, 403) if as_json else _console(str(error), status=403)
+    if as_json:
         try:
-            return respond({"confirm_token": _mint(await read_json(request))})
+            _mint(await read_json(request))
+            return respond({"status": "issued"})
         except ledger.RuleError as exc:
             return problem(exc)
     async with request.form(max_fields=4, max_files=0) as form:
         try:
-            token = _mint(form)
+            _mint(form)
         except ledger.RuleError as exc:
             return _console(str(exc), status=400)
-        return _console("确认凭证已签发。", token=token)
+        return _console("确认凭证已签发。")
 
 
 def _reset():

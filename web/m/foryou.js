@@ -60,7 +60,7 @@ function contactText(contact) {
 }
 
 export function criteriaFor(item) {
-  if (present(item.match?.criteria)) return item.match.criteria;
+  if (!item.match?.historical && present(item.match?.criteria)) return item.match.criteria;
   return Array.isArray(item.assessment) ? item.assessment : [];
 }
 
@@ -82,7 +82,8 @@ export function criterionLabel(criterion) {
 }
 
 export function fitLabel(item) {
-  const matchLabel = item.match?.status === "done" || !item.match?.status ? item.match?.label : null;
+  const matchLabel = !item.match?.historical && (item.match?.status === "done" || !item.match?.status)
+    ? item.match?.label : null;
   if (["符合", "可能符合"].includes(matchLabel)) return "可能符合";
   if (matchLabel === "不符合") return "不符合";
   if (matchLabel) return "待确认";
@@ -171,7 +172,10 @@ function appendDetails(details, item) {
   fields.append(detailRow("联系方式", joined(item.contacts, contactText)));
   details.append(fields);
   details.append(element("h4", "入排逐条判定", "assessment-title"));
-  const criteria = criteriaFor(item);
+  appendCriteria(details, criteriaFor(item));
+}
+
+function appendCriteria(details, criteria) {
   if (!criteria.length) {
     details.append(element("p", MISSING, "missing"));
     return;
@@ -294,6 +298,14 @@ export function trialCard(item) {
     details.append(element("p", `还缺什么：${item.match.open_questions.join("；")}`, "quiet"));
   }
   card.append(details);
+  for (const review of item.match_history || []) {
+    const history = element("details", "", "professional");
+    const date = review.finished_at ? day(review.finished_at) : "日期待核对";
+    history.append(element("summary", `${date} 历史核对 · ${display(review.label)}`));
+    if (present(review.count_text)) history.append(element("p", review.count_text, "quiet"));
+    appendCriteria(history, review.criteria || []);
+    card.append(history);
+  }
   const actions = element("div", "", "card-actions doctor-action");
   const doctor = element("button", "整理给医生", "secondary");
   doctor.type = "button";

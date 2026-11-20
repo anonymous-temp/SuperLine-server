@@ -91,20 +91,40 @@ def _legacy_record(tid):
     })
 
 
-def _card_for(patient, tid, *, store=None, match=None):
+def _card_for(patient, tid, *, store=None, match=None, history=None):
     store = v2.catalogue() if store is None else store
     row = store.get(tid) or _legacy_record(tid)
     if row is None:
         return None
     card = v2.make_card(row, store=store, patient=patient, match=match)
+    if history:
+        card["match_history"] = history
     card["next_step"] = _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
     return card
 
 
-def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10, *, for_page=False) -> dict:
+def _current(job, *, row=None, trial=None, facts_version=None):
+    if job is None:
+        return False
+    tid = job["trial_id"]
+    trial = cat.get(tid) if trial is None else trial
+    row = v2.catalogue().get(tid) if row is None or "legacy_catalogue" in row["sources"] else row
+    facts_version = matching.review_facts_version(job["patient"]) if facts_version is None else facts_version
+    return matching.review_is_current(job, facts_version, matching.review_criteria_version(trial, row))
+
+
+def _finished_at(job):
+    return job.get("finished_at") or (job.get("result") or {}).get("finished_at")
+
+
+def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10, *, for_page=False,
+                 historical=False) -> dict:
     t = cat.get(j["trial_id"]) or {}
     out = {"job_id": j["job_id"], "trial_id": j["trial_id"], "title": t.get("title_zh", j["trial_id"]), "status": j["status"],
            "started_at": j["started_at"], "notice": NOTICE}
+    out.update(facts_version=j.get("facts_version"), criteria_version=j.get("criteria_version"))
+    if historical:
+        out["historical"] = True
     res = matching.public_result(j)
     if j["status"] in ("queued", "running"):
         out["progress"] = "排队中" if j["status"] == "queued" else "平台正在逐条核对"
@@ -127,7 +147,7 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
             out["label"] = f"还有 {unknown} 条待确认" if unknown else "还需确认"
         if counts["total"]:
             out["count_text"] = _count_text(counts)
-        out["finished_at"] = res.get("finished_at")
+        out["finished_at"] = _finished_at(j)
         crit = res.get("criteria") or []
         questions = [q.get("fact") if isinstance(q, dict) else q for q in res.get("open_questions") or []]
         questions = [q.strip() for q in questions if isinstance(q, str) and q.strip()]
@@ -233,6 +253,8 @@ async def trial_match_start(ctx, args: dict) -> dict:
     title = trial["title_zh"]
     if store is not None:
         for j in store.for_patient(ctx.patient, trial_id, latest_only=True):
+            if not _current(j, trial=trial):
+                continue
             if j["status"] in ("queued", "running"):
                 return {"data": {**_run_summary(j), "already": True, "duration_min_est": minutes},
                         "say": f"《{title}》的核对已安排，开始后{eta}出结果，我会告诉您。{NOTICE}。",
@@ -256,6 +278,25 @@ async def trial_match_start(ctx, args: dict) -> dict:
     return {"data": data, "say": say, "as_of": clock.real.iso()}
 
 
+def _historical_say(job, title):
+    if job["status"] == "done":
+        finished = _finished_at(job)
+        when = f"{finished[:10]} 完成的历史核对" if finished else "完成日期待核对的历史核对"
+        return (f"{when}。{_match_say(title, matching.public_result(job))}"
+                "请以当前初筛为准，重新核对需要您同意。")
+    return f"{job['started_at'][:10]} 开始的逐条核对用的是旧资料。按当前资料重新核对需要您同意。"
+
+
+def refresh_start_replay(patient, result):
+    job_id = result.get("data", {}).get("job_id")
+    store = _store(adapter()) if job_id else None
+    job = store.get(job_id) if store else None
+    if not job or job["patient"] != patient or job["status"] == "failed" or _current(job):
+        return result
+    run = _run_summary(job, historical=True, with_criteria=False)
+    return {**result, "data": run, "say": _historical_say(job, run["title"])}
+
+
 async def trial_match_result(ctx, args: dict) -> dict:
     trial_id = args.get("trial_id") or None
     catalogue = v2.catalogue()
@@ -264,12 +305,17 @@ async def trial_match_result(ctx, args: dict) -> dict:
         trial_id = row["trial_id"]
     store = _store(adapter())
     jobs = store.for_patient(ctx.patient, trial_id, latest_only=True) if store is not None else []
-    runs = [_run_summary(j, with_criteria=(i < 2)) for i, j in enumerate(jobs[:5])]
+    facts_version = matching.review_facts_version(ctx.patient) if jobs else None
+    stale = [job["status"] in ("done", "queued", "running") and not _current(job, facts_version=facts_version)
+             for job in jobs[:5]]
+    runs = [_run_summary(j, with_criteria=(i < 2), historical=stale[i]) for i, j in enumerate(jobs[:5])]
     data = {"runs": runs, "notice": NOTICE}
     out = {"data": data, "as_of": clock.real.iso()}
     if trial_id:
-        match = _run_summary(jobs[0], max_criteria=None, for_page=True) if jobs else None
-        trial = _card_for(ctx.patient, trial_id, store=catalogue, match=match)
+        match = (_run_summary(jobs[0], max_criteria=None, for_page=True, historical=stale[0]) if jobs else None)
+        history = [match] if match and match.get("historical") and match["status"] == "done" else None
+        trial = _card_for(ctx.patient, trial_id, store=catalogue,
+                          match=match if match and not match.get("historical") else None, history=history)
         if trial is None:
             raise ToolError("not_found", "没有找到这个试验")
         card = _make_card(ctx.patient, "push.trial", trial["title"], trial)
@@ -286,7 +332,9 @@ async def trial_match_result(ctx, args: dict) -> dict:
         return out
 
     head = runs[0]
-    if head["status"] in ("queued", "running"):
+    if head.get("historical"):
+        say = _historical_say(jobs[0], head["title"])
+    elif head["status"] in ("queued", "running"):
         minutes = store.duration_estimate()
         head["duration_min_est"] = minutes
         say = f"《{head['title']}》的核对已安排，开始后大约 {minutes} 分钟出结果，我会告诉您。{NOTICE}。"
@@ -317,7 +365,15 @@ def notify_done(job: dict) -> None:
     t = cat.get(tid) or {"title_zh": tid}
     title = t["title_zh"]
     res = matching.public_result(job)
-    if job["status"] == "done":
+    if job["status"] == "done" and not _current(job):
+        finished = _finished_at(job)
+        when = f"{finished[:10]} 的" if finished else "日期待核对的"
+        history = [_run_summary(job, max_criteria=None, for_page=True, historical=True)]
+        trial = _card_for(patient, tid, history=history)
+        card = _make_card(patient, "push.trial", title, trial) if trial else None
+        _post(patient, f"《{_short(title, 64)}》有一次{when}历史核对。{NOTICE}。",
+              "资料已更新。用 trial_match_result 查看注明日期的历史结果，当前结论以初筛为准。", card)
+    elif job["status"] == "done":
         verdict = res.get("verdict", "uncertain")
         counts = res["counts"]
         step = {"eligible": f"可以联系研究团队了解入组流程。{NOTICE}。",
@@ -337,7 +393,9 @@ def notify_done(job: dict) -> None:
                        if item["effect"] == "pass"][:3]
             card = _make_card(patient, "push.trial", title,
                               {**trial, "why": why, "unknown": match["open_questions"][:4], "next_step": step})
-        summary = f"核对完了：{VERDICT_ZH[verdict]}。"
+        finished = _finished_at(job)
+        when = f"{finished[:10]} " if finished else ""
+        summary = f"{when}核对完了：{VERDICT_ZH[verdict]}。"
         if count_text:
             summary += f"{count_text}。"
         summary += f"{NOTICE}。"
@@ -369,7 +427,12 @@ def _latest_runs(patient: str) -> dict[str, dict]:
 def trials_view(patient: str = ids.ZHOU, *, with_match=True, prostate_only=True) -> dict:
     """Return uncapped trial v2 cards in patient screening order."""
     store = v2.catalogue()
-    runs = _latest_runs(patient) if with_match else {}
+    jobs = _store(adapter()) if with_match else None
+    runs = {}
+    if jobs is not None:
+        for job in jobs.for_patient(patient):
+            runs.setdefault(job["trial_id"], []).append(job)
+    version = matching.review_facts_version(patient) if runs else None
     facts_hash = screening.digest(screening.facts_for(patient))
     items = []
     rows = store.rows()
@@ -380,11 +443,19 @@ def trials_view(patient: str = ids.ZHOU, *, with_match=True, prostate_only=True)
     for row in rows:
         if prostate_only and patient == ids.ZHOU and not v2.view.concerns_prostate_cancer(row):
             continue
-        job = runs.get(row["trial_id"])
-        if row["relevance_tier"] == "C" and not job:
+        attempts = runs.get(row["trial_id"], [])
+        if row["relevance_tier"] == "C" and not attempts:
             continue
-        match = _run_summary(job, max_criteria=None, for_page=True) if job else None
+        history, match = [], None
+        for index, job in enumerate(attempts):
+            current = _current(job, row=row, facts_version=version)
+            if index == 0 and (current or job["status"] == "failed"):
+                match = _run_summary(job, max_criteria=None, for_page=True)
+            elif job["status"] == "done":
+                history.append(_run_summary(job, max_criteria=None, for_page=True, historical=True))
         card = v2.make_card(row, store=store, patient=patient, facts_hash=facts_hash, match=match)
+        if history:
+            card["match_history"] = history
         card["next_step"] = _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
         items.append(card)
     items.sort(key=v2.sort_key)
@@ -393,13 +464,31 @@ def trials_view(patient: str = ids.ZHOU, *, with_match=True, prostate_only=True)
             "notice": f"{NOTICE}。", "as_of": clock.real.iso()}
 
 
+def refresh_stored_review(patient, data):
+    match = data.get("match") or {}
+    job_id = match.get("job_id")
+    if not job_id or match.get("status") != "done":
+        return data
+    store = _store(adapter())
+    job = store.get(job_id) if store else None
+    if job is None or job["patient"] != patient:
+        return data
+    if _current(job):
+        return data
+    history = [_run_summary(job, max_criteria=None, for_page=True, historical=True)]
+    return _card_for(patient, job["trial_id"], history=history) or data
+
+
 def orbit_trials(patient: str = ids.ZHOU, limit: int = 8) -> list[dict]:
     """Orbit-view segment entries for the star map: `category` is always `trial`."""
     res = cat.prescreen_patient(patient)
     runs = _latest_runs(patient)
     out, extra = [], 0
+    version = matching.review_facts_version(patient) if runs else None
     for r in res["trials"]:
         j = runs.get(r["trial_id"])
+        if j and j["status"] == "done" and not _current(j, facts_version=version):
+            j = None
         if (r["status"] == "ineligible" and j is None) or (extra >= limit and j is None):
             continue
         extra += 0 if j else 1
@@ -415,9 +504,13 @@ def patient_card_trials(patient: str = ids.ZHOU) -> dict:
     """`trials` part of GET /api/v1/patients/{id} (operator person card)."""
     res = cat.prescreen_patient(patient)
     runs = _latest_runs(patient)
-    return {"counts": res["counts"],
-            "matches": [{"trial_id": t, "status": j["status"], "verdict": (j.get("result") or {}).get("verdict"), "job_id": j["job_id"]}
-                        for t, j in runs.items()]}
+    version = matching.review_facts_version(patient) if runs else None
+    matches = []
+    for tid, job in runs.items():
+        historical = job["status"] == "done" and not _current(job, facts_version=version)
+        matches.append({"trial_id": tid, "status": job["status"], "verdict": (job.get("result") or {}).get("verdict"),
+                        "job_id": job["job_id"], "historical": historical, "finished_at": job.get("finished_at")})
+    return {"counts": res["counts"], "matches": matches}
 
 
 # ---------------------------------------------------------------- registration and startup

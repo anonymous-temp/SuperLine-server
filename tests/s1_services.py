@@ -140,7 +140,7 @@ def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
     # Minimal PDF with an actual text content stream and collection date.
     content = b"BT\n(Collection date: 2026-11-17) Tj\n(Total PSA: 0.04 ng/mL) Tj\n(FPG: 6.30 mmol/L) Tj\nET\n"
     pdf = b"%%PDF-1.4\n1 0 obj\n<< /Length %d >>\nstream\n" % len(content) + content + b"endstream\nendobj\n%%EOF"
-    requests = install_upstreams(monkeypatch, text=content.decode(),
+    requests = install_upstreams(monkeypatch, text="Collection date: 2026-11-17\nTotal PSA: 0.04 ng/mL\nFPG: 6.30 mmol/L",
                                  items=[item("Total PSA", "0.04", "ng/mL"), item("FPG", "6.30", "mmol/L")])
     result = client.post("/app/v1/uploads", headers=DEVICE, files={"file": ("report.pdf", pdf, "application/pdf")})
     assert result.status_code == 201, result.text

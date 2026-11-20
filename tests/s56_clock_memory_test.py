@@ -1,6 +1,7 @@
 """Round 3 acceptance tests through the assembled application."""
 import asyncio
 import json
+import threading
 from datetime import timedelta
 from functools import cached_property
 from time import monotonic, sleep
@@ -337,3 +338,39 @@ def test_memory_page_reads_platform_then_falls_back_to_mirror(s1_home, wall, mon
         assert offline["groups"] == online["groups"]
         assert "先显示本机记录" in offline["error"]["message"]
         assert reads_on_owner == [True]
+
+
+def test_memory_stats_require_linked_record_readback(s1_home, wall, monkeypatch):
+    from superline.tools import turn_queue
+
+    platform = MemoryPlatform(monkeypatch)
+    original = platform.handle
+    confirming = threading.Event()
+    release = threading.Event()
+
+    async def handle(request):
+        path = request.url.path.removeprefix(platform.adapter.BASE_PATH)
+        if path.endswith("/confirm"):
+            confirming.set()
+            while not release.is_set():
+                await asyncio.sleep(.01)
+            platform.confirm_requests.append(path.split("/")[2])
+            return httpx.Response(200, json={"data": {"revision": 8, "admission": {
+                "state": "completed", "recordIds": ["r-turn"],
+            }}})
+        return await original(request)
+
+    monkeypatch.setattr(platform.adapter, "_transport", httpx.MockTransport(handle))
+    monkeypatch.setattr(turn_queue, "VERIFY_DELAYS", (.1, .15, .2, .3, .4))
+    with TestClient(create_app()) as client:
+        assert post_turn(client).status_code == 202
+        try:
+            assert confirming.wait(2)
+            await_stats(client, enqueued=1, platform_accepted=1, platform_confirmed=0, readable=0)
+        finally:
+            release.set()
+        await_stats(client, enqueued=1, platform_accepted=1, platform_confirmed=1, readable=0)
+        platform.records["other"] = {"id": "r-other", "value": "其他记忆", "status": "active"}
+        platform.records["linked"] = {"id": "r-turn", "value": "喜欢散步", "status": "active"}
+        await_stats(client, enqueued=1, platform_accepted=1, platform_confirmed=1, readable=1)
+        assert platform.confirm_requests == ["cand-1"]

@@ -141,8 +141,10 @@ def test_legacy_lab_import_migration_preserves_decision_receipt(client, monkeypa
     receipt = decide(client, first, "decline").json()["receipt"]
     with db.tx() as conn:
         conn.execute("ALTER TABLE lab_imports RENAME TO lab_imports_current")
-        conn.execute(uploads.SCHEMA.replace("result_json TEXT", "result_json TEXT, UNIQUE(patient, digest)"))
-        conn.execute("INSERT INTO lab_imports SELECT * FROM lab_imports_current")
+        legacy = uploads.SCHEMA.replace("validation_version INTEGER NOT NULL DEFAULT 0", "UNIQUE(patient, digest)")
+        conn.execute(legacy)
+        conn.execute("""INSERT INTO lab_imports SELECT doc_id,patient,digest,proposal_id,card_id,items_json,
+                        unmatched_json,entries_json,expires_wall,decision,result_json FROM lab_imports_current""")
         conn.execute("DROP TABLE lab_imports_current")
     uploads.init()
     assert decide(client, first, "decline").json()["receipt"] == receipt

@@ -7,6 +7,7 @@ from .. import clock, db, ids
 from ..ledger import RuleError
 
 REFS = {"proposal": re.compile(r"prop_[0-9a-f]{12}"), "trial": re.compile(r"[A-Za-z0-9_.:-]{1,80}")}
+TOKEN = re.compile(r"cfm_[A-Za-z0-9_-]{32}")
 PROMPT = "请先在 Super-Line 里点确认"
 
 
@@ -36,7 +37,7 @@ def consume(patient, kind, ref, token, *, conn=None):
             return consume(patient, kind, ref, token, conn=tx)
     if not token:
         raise RuleError("confirm_required", PROMPT)
-    if not isinstance(token, str) or not re.fullmatch(r"cfm_[A-Za-z0-9_-]{32}", token):
+    if not isinstance(token, str) or not TOKEN.fullmatch(token):
         raise RuleError("confirm_invalid", "确认凭证无效")
     token_hash = _hash(token)
     row = conn.execute("SELECT * FROM confirm_tokens WHERE token_hash=?", (token_hash,)).fetchone()

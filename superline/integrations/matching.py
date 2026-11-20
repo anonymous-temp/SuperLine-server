@@ -82,6 +82,36 @@ PROJECT_DDL = """CREATE TABLE IF NOT EXISTS trial_project_cleanup (
   runtime_stopped INTEGER NOT NULL DEFAULT 0, delete_project INTEGER NOT NULL)"""
 
 
+INPUT_DDL = """CREATE TABLE IF NOT EXISTS trial_run_inputs (
+  job_id TEXT PRIMARY KEY REFERENCES trial_runs(job_id) ON DELETE CASCADE,
+  facts_version TEXT NOT NULL, criteria_version TEXT NOT NULL, trial_json TEXT NOT NULL)"""
+
+
+def review_facts_version(patient):
+    from .. import ledger, points
+    from .trials_v2.screening import CLINICAL_GROUPS, CLINICAL_POINTS, digest
+
+    extra = {"x_pads", "point_2", "point_3", "point_22", "point_56", "point_632", "point_643"}
+    rows = ledger.facts(patient, until=clock.real.iso())
+    return digest([tuple(row.get(key) for key in ("id", "point", "value", "observed_at", "source_kind"))
+                   for row in rows if row["point"] in CLINICAL_POINTS | ledger.LAB_POINTS | extra
+                   or (row["point"] in points.ALL and points.ALL[row["point"]].group in CLINICAL_GROUPS)])
+
+
+def review_criteria_version(trial, row):
+    from .trials_v2.records import digest
+
+    registry = {key: row.get(key) for key in ("eligibility", "eligibility_meta", "eligibility_text_en")} if row else {}
+    structured = {key: (trial or {}).get(key) for key in ("criteria", "checks", "unresolved")}
+    return digest([registry, structured])
+
+
+def review_is_current(job, facts_version, criteria_version):
+    return job is not None and (
+        job.get("facts_version"), job.get("criteria_version")
+    ) == (facts_version, criteria_version)
+
+
 class JobStore:
     def __init__(self, conn=None):
         self._conn = conn
@@ -91,21 +121,32 @@ class JobStore:
         c = self._conn or db.connect()
         c.execute(STATE_DDL)
         c.execute(PROJECT_DDL)
+        c.execute(INPUT_DDL)
         return c
 
-    def create(self, patient: str, trial_id: str, summary: str) -> str:
+    def create(self, patient: str, trial_id: str, summary: str, *, review=None) -> str:
         job_id = "tm_" + secrets.token_hex(6)
         now = clock.real.iso()
         c = self.conn
-        c.execute("INSERT INTO trial_runs(job_id, patient, trial_id, status, result_json, started_at, finished_at) VALUES (?,?,?,?,?,?,NULL)",
-                  (job_id, patient, trial_id, "queued", None, now))
-        c.execute("INSERT INTO trial_run_state(job_id, summary, updated_at) VALUES (?,?,?)", (job_id, summary, now))
+        c.execute("SAVEPOINT trial_run_create")
+        try:
+            c.execute("INSERT INTO trial_runs(job_id, patient, trial_id, status, result_json, started_at, finished_at) VALUES (?,?,?,?,?,?,NULL)",
+                      (job_id, patient, trial_id, "queued", None, now))
+            c.execute("INSERT INTO trial_run_state(job_id, summary, updated_at) VALUES (?,?,?)", (job_id, summary, now))
+            if review:
+                c.execute("INSERT INTO trial_run_inputs VALUES (?,?,?,?)", (job_id, *review))
+        except BaseException:
+            c.execute("ROLLBACK TO trial_run_create")
+            raise
+        finally:
+            c.execute("RELEASE trial_run_create")
         return job_id
 
     def get(self, job_id: str) -> dict | None:
         r = self.conn.execute(
-            "SELECT r.*, s.summary, s.project_id, s.session_id, s.run_id, s.dispatch_id, s.round, s.phase, s.error_json, s.progress_json "
-            "FROM trial_runs r LEFT JOIN trial_run_state s USING(job_id) WHERE r.job_id=?", (job_id,)).fetchone()
+            "SELECT r.*, s.summary, s.project_id, s.session_id, s.run_id, s.dispatch_id, s.round, s.phase, s.error_json, s.progress_json, "
+            "i.facts_version, i.criteria_version, i.trial_json FROM trial_runs r "
+            "LEFT JOIN trial_run_state s USING(job_id) LEFT JOIN trial_run_inputs i USING(job_id) WHERE r.job_id=?", (job_id,)).fetchone()
         return self._row(r)
 
     @staticmethod
@@ -116,6 +157,7 @@ class JobStore:
         d["result"] = json.loads(d.pop("result_json")) if d.get("result_json") else None
         d["error"] = json.loads(d.pop("error_json")) if d.get("error_json") else None
         d["progress"] = json.loads(d.pop("progress_json")) if d.get("progress_json") else {}
+        d["trial_snapshot"] = json.loads(d.pop("trial_json", None) or "null")
         return d
 
     def update(self, job_id: str, status: str | None = None, result: dict | None = None, finished: bool = False, **state):
@@ -191,6 +233,7 @@ class JobStore:
             # Shared-project mode ordinarily keeps the runtime alive for the next job.
             self.track_project(PROJECT_NAME, row["job_id"], row["project_id"], delete_project=False)
         c.execute("DELETE FROM trial_run_state WHERE job_id IN (SELECT job_id FROM trial_runs WHERE patient=?)", (patient,))
+        c.execute("DELETE FROM trial_run_inputs WHERE job_id IN (SELECT job_id FROM trial_runs WHERE patient=?)", (patient,))
         c.execute("DELETE FROM trial_runs WHERE patient=?", (patient,))
         return job_ids
 
@@ -269,7 +312,15 @@ class MatchService:
         self._idle.clear()
 
     async def start(self, patient_summary: str, trial: dict, *, patient: str) -> dict:
-        job_id = self.store.create(patient, trial["trial_id"], patient_summary)
+        from . import trials_v2
+
+        tid = trial["trial_id"]
+        row = trials_v2.catalogue().get(tid)
+        frozen = {**trial, "registry_eligibility": {key: row.get(key) for key in
+                  ("eligibility", "eligibility_meta", "eligibility_text_en")} if row else {}}
+        review = (review_facts_version(patient), review_criteria_version(trial, row),
+                  json.dumps(frozen, ensure_ascii=False))
+        job_id = self.store.create(patient, tid, patient_summary, review=review)
         self._ensure_worker()
         return {"job_id": job_id, "status": "queued", "queue_position": self.queue_position(job_id)}
 
@@ -329,7 +380,7 @@ class MatchService:
     async def _run(self, job: dict) -> None:
         jid = job["job_id"]
         self.current = jid
-        trial = self._trial(job["trial_id"]) or {"trial_id": job["trial_id"]}
+        trial = job["trial_snapshot"] or self._trial(job["trial_id"]) or {"trial_id": job["trial_id"]}
         progress = job["progress"]
         start = progress.get("started_wall") or wall_time()
         progress["started_wall"] = start
@@ -606,8 +657,12 @@ def _is_project_limit(exc: MatchFailed) -> bool:
 
 def dispatch_text(summary: str, trial: dict) -> str:
     tid = trial["trial_id"]
-    return (f"请用患者匹配评估下面这位患者是否符合试验 {tid} 的入选和排除标准。{INSTRUCTION}\n"
+    text = (f"请用患者匹配评估下面这位患者是否符合试验 {tid} 的入选和排除标准。{INSTRUCTION}\n"
             f"试验：{tid}（{trial.get('title', '')}）\n患者摘要：{summary}")
+    eligibility = {key: value for key, value in trial.get("registry_eligibility", {}).items() if value}
+    if eligibility:
+        text += "\n本次核对依据的登记条件：" + json.dumps(eligibility, ensure_ascii=False)
+    return text
 
 
 def _status(run: dict) -> str:

@@ -18,14 +18,27 @@ def clean_legacy_copy():
     from .. import db
 
     with db.tx() as conn:
-        conn.execute(
-            """UPDATE cards SET data_json=json_remove(data_json, '$.simulated')
-               WHERE type='lab.diff' AND json_type(data_json, '$.simulated') IS NOT NULL"""
-        )
-        conn.execute(
-            """UPDATE inbox SET prompt_hint=replace(prompt_hint, '模拟随访检验结果已入账', '随访检验结果已入账')
-               WHERE kind='lab_result' AND instr(prompt_hint, '模拟随访检验结果已入账') > 0"""
-        )
+        conn.execute("""UPDATE facts SET source_kind='sim_hospital'
+                        WHERE source_kind IN ('lab','correction') AND EXISTS (
+                            SELECT 1 FROM hospital_reports WHERE id=facts.source_ref AND patient=facts.patient)""")
+        conn.execute("""UPDATE facts SET source_kind='sim_hospital',status='superseded'
+                        WHERE point='x_injection' AND source_kind='medication' AND supersedes IS NULL
+                        AND value_json IN ('"曲普瑞林，已注射"', '"已完成注射"') AND EXISTS (
+                            SELECT 1 FROM bookings WHERE id=facts.source_ref AND patient=facts.patient
+                            AND service='inject' AND status='attended'
+                            AND facts.observed_at=bookings.date || 'T' || bookings.time || ':00+08:00')""")
+        conn.execute("""UPDATE bookings SET status='pending_confirmation'
+                        WHERE service='inject' AND status='attended' AND EXISTS (
+                            SELECT 1 FROM facts WHERE source_ref=bookings.id AND patient=bookings.patient
+                            AND source_kind='sim_hospital' AND point='x_injection' AND status='superseded')""")
+        conn.execute("""UPDATE cards SET data_json=json_set(data_json, '$.source_kind', 'sim_hospital',
+                            '$.source_label', '模拟医院')
+                        WHERE type='lab.diff' AND json_type(data_json, '$.source_kind') IS NULL""")
+        conn.execute("""UPDATE inbox SET
+                            prompt_hint='模拟医院随访检验，可在临江医院查看。请注明来源和采样日期。',
+                            speak='模拟医院的随访检验报告可在临江医院查看。'
+                        WHERE kind='lab_result' AND card IN (SELECT id FROM cards WHERE type='lab.diff')
+                        AND instr(speak, '模拟医院')=0""")
 
 
 def _report(conn, effects, booking, due):
@@ -45,25 +58,30 @@ def _report(conn, effects, booking, due):
     items = []
     for point, name, reference in MARKERS:
         value = trend[point]
-        values = [fact["value"] for fact in histories[point]]
+        comparison = histories[point]
+        values = [fact["value"] for fact in comparison]
         items.append({"point": point, "name": name, "value": value, "unit": points.ALL[point].unit,
                       "reference": reference, "last": values[0] if values else None,
+                      "last_date": comparison[0]["observed_at"] if comparison else None,
+                      "last_source": comparison[0]["source_kind"] if comparison else None,
+                      "last_source_label": comparison[0].get("source_label") if comparison else None,
                       "baseline": statistics.median(values) if values else None,
                       "flag": "↑" if point == "x_glucose" and value > 6.1 else ""})
     report_id = booking["id"]
-    body = {"id": report_id, "panel": PANEL, "date": booking["date"], "ready_at": due, "items": items}
+    origin = {"source_kind": "sim_hospital", "source_label": "模拟医院"}
+    body = {"id": report_id, "panel": PANEL, "date": booking["date"], "ready_at": due, "items": items, **origin}
     conn.execute("INSERT INTO hospital_reports VALUES (?,?,?,?,?)",
                  (report_id, patient, booking["date"], due, json.dumps(body, ensure_ascii=False)))
     event_items = [{key: item[key] for key in ("point", "value", "unit", "flag")} for item in items]
     event_items.append({**event_items[-1], "point": "point_409"})
     result = ledger.store_batch(conn, effects, patient, {item["point"]: item["value"] for item in event_items},
-                                observed_at, "lab", source_ref=report_id, source_text="临江医院随访检验",
+                                observed_at, "sim_hospital", source_ref=report_id, source_text="模拟医院随访检验",
                                 panel=PANEL, event_data=event_items)
-    card = store.create_card(patient, "lab.diff", "随访检验报告", {"panel": PANEL, "items": items}, conn=conn, at=due)
-    hint = "随访检验结果已入账。使用 ledger_query 查询这一份和上次报告，说明观察到的变化，不下诊断。"
+    card = store.create_card(patient, "lab.diff", "随访检验报告", {"panel": PANEL, "items": items, "date": booking["date"], **origin}, conn=conn, at=due)
+    hint = "模拟医院的随访检验结果已入账。引用时注明模拟医院来源和采样日期。"
     if result.get("status") == "already_recorded":
         hint = "随访检验报告可在临江医院查看。账本当天已有检验记录，请提醒他核对报告和账本。"
-    store.enqueue(patient, "lab_result", "随访检验报告出来了，可以在临江医院查看。",
+    store.enqueue(patient, "lab_result", "模拟医院的随访检验报告可在临江医院查看。",
                   hint, card=card, due_at=due, conn=conn)
 
 
@@ -83,22 +101,26 @@ def settle(conn, effects, now):
         elif at > now:
             continue
         elif row["service"] == "inject":
-            drug = "曲普瑞林，已注射" if row["patient"] == ids.ZHOU else "已完成注射"
-            ledger.store_batch(conn, effects, row["patient"], {"x_injection": drug}, at,
-                               "medication", source_ref=row["id"])
+            conn.execute("UPDATE bookings SET status='pending_confirmation' WHERE id=?", (row["id"],))
+            continue
         conn.execute("UPDATE bookings SET status='attended' WHERE id=?", (row["id"],))
         details = {"type": "attended", "dept": row["dept"], "date": row["date"]}
         extra = {"target": {"type": "doctor", "id": row["dept"]}} if row["service"] == "clinic" else {}
         details["observed_at"] = row["date"]
+        details["source_kind"] = "sim_hospital"
         effects.append(ledger.patient_event(row["patient"], "visit", details, "临江医院已有一条就诊记录。", **extra))
 
 
+def _report_data(row):
+    return {"source_kind": "sim_hospital", "source_label": "模拟医院", **json.loads(row[0])}
+
+
 def list_reports(conn, patient):
-    return [json.loads(row[0]) for row in conn.execute(
+    return [_report_data(row) for row in conn.execute(
         "SELECT data_json FROM hospital_reports WHERE patient=? ORDER BY ready_at DESC,id", (patient,))]
 
 
 def get_report(conn, patient, report_id):
     row = conn.execute("SELECT data_json FROM hospital_reports WHERE patient=? AND id=?",
                        (patient, report_id)).fetchone()
-    return json.loads(row[0]) if row else None
+    return _report_data(row) if row else None

@@ -73,6 +73,7 @@ class Fact:
     observed: datetime
     recorded: datetime
     supersedes: int | None = None
+    source_kind: str | None = None
 
     @property
     def order(self) -> tuple[datetime, datetime, int]:
@@ -80,7 +81,10 @@ class Fact:
 
     @property
     def public(self) -> dict:
-        return {"point": self.point, "value": self.value, "observed_at": self.observed_at}
+        result = {"point": self.point, "value": self.value, "observed_at": self.observed_at}
+        if label := ledger.SOURCE_LABELS.get(self.source_kind):
+            result.update(source_kind=self.source_kind, source_label=label)
+        return result
 
 
 def read_facts(
@@ -99,7 +103,7 @@ def read_facts(
         Fact(
             row["id"], row["point"], row["value"], row["observed_at"],
             timestamp(row["observed_at"]), timestamp(row.get("recorded_at") or row["observed_at"]),
-            row.get("supersedes"),
+            row.get("supersedes"), row.get("source_kind"),
         )
         for row in unique_rows.values()
     ]
@@ -169,14 +173,18 @@ class Inputs:
     k: float
     adherence: float
     sets: float
+    leak_fact: Fact | None = None
 
     @property
     def start(self) -> dict:
-        return {
+        result = {
             "week": int(self.week) if self.week is not None else 0,
             "level": self.level,
             "pads": round(self.pads, 1) if self.pads is not None else None,
         }
+        if self.leak_fact and self.leak_fact.source_kind in ledger.SOURCE_LABELS:
+            result["lab_input"] = self.leak_fact.public
+        return result
 
 
 def personal_recovery(rows: list[Fact], as_of: datetime, week: float | None, age: float | None) -> tuple[float, float, float]:
@@ -241,7 +249,7 @@ def derive_inputs(patient: str, rows: list[Fact], as_of: datetime, data: dict, *
         expected = PADS_BY_LEVEL[level]
     if expected is not None:
         expected = max(0.0, expected)
-    return Inputs(week, level, expected, k, adherence, sets)
+    return Inputs(week, level, expected, k, adherence, sets, latest(rows, LEAK_POINTS))
 
 
 def current_inputs(patient: str, now: datetime) -> Inputs:

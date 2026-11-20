@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import struct
 import time
 import uuid
@@ -18,16 +19,21 @@ from starlette.concurrency import run_in_threadpool
 
 from .. import clock, db, ids, ledger
 from ..config import CONFIG
-from . import document_pdf, lab_items, store
+from . import confirmations, document_pdf, lab_items, store
 
 MAX_UPLOAD = 10 * 1024 * 1024
+MAX_DOCX_ENTRIES = 512
+MAX_DOCX_ENTRY = 20 * 1024 * 1024
+MAX_DOCX_TOTAL = 40 * 1024 * 1024
 MAX_OCR_BODY = 1024 * 1024
 MAX_TEXT = 150_000
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DEFAULT_BASE = "http://43.248.117.249:8454"
 EXTRACT_PATH = "/inputbase/voice-input/documents/extract"
 DECISION_TTL = 600
+VALIDATION_VERSION = 1
 docs_transport = None
+ACCEPT = ("image/jpeg", "image/png", "application/pdf", DOCX, "text/plain")
 MIME_BY_SUFFIX = {".pdf": "application/pdf", ".docx": DOCX, ".txt": "text/plain",
                   ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
                   ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heif"}
@@ -43,7 +49,8 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS lab_imports (
     entries_json TEXT NOT NULL,
     expires_wall REAL NOT NULL,
     decision TEXT,
-    result_json TEXT
+    result_json TEXT,
+    validation_version INTEGER NOT NULL DEFAULT 0
 )"""
 
 
@@ -54,36 +61,70 @@ def init():
         if "UNIQUE(patient, digest)" in schema:
             conn.execute("ALTER TABLE lab_imports RENAME TO lab_imports_v1")
             conn.execute(SCHEMA)
-            conn.execute("INSERT INTO lab_imports SELECT * FROM lab_imports_v1")
+            conn.execute("""INSERT INTO lab_imports(doc_id,patient,digest,proposal_id,card_id,items_json,unmatched_json,
+                                                   entries_json,expires_wall,decision,result_json)
+                         SELECT doc_id,patient,digest,proposal_id,card_id,items_json,unmatched_json,
+                                entries_json,expires_wall,decision,result_json FROM lab_imports_v1""")
             conn.execute("DROP TABLE lab_imports_v1")
+        elif "validation_version" not in {row["name"] for row in conn.execute("PRAGMA table_info(lab_imports)")}:
+            conn.execute("ALTER TABLE lab_imports ADD COLUMN validation_version INTEGER NOT NULL DEFAULT 0")
         conn.execute("CREATE INDEX IF NOT EXISTS lab_imports_digest ON lab_imports(patient,digest)")
 
 
-def _filename(name):
-    name = PurePosixPath((name or "").replace("\\", "/")).name
-    return "".join(char for char in name if char.isprintable())[:180] or "report"
+def _basename(name):
+    return PurePosixPath((name or "").replace("\\", "/")).name
 
 
-def _outbound(filename, mime, content):
+def _filename(name, device_token=None):
+    name = "".join(char for char in _basename(name) if char.isprintable())
+    if device_token:
+        name = name.replace(device_token, "[凭证]")
+    name = confirmations.TOKEN.sub("[凭证]", name)
+    name = re.sub(r"(?:Bearer[ _-]+[A-Za-z0-9_.~-]+|eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}|[A-Za-z0-9_-]{24,})",
+                  "[凭证]", name, flags=re.I)
+    return name[:100] or "报告"
+
+
+def _valid_docx(content):
+    with zipfile.ZipFile(BytesIO(content)) as archive:
+        entries = archive.infolist()
+        if not (0 < len(entries) <= MAX_DOCX_ENTRIES
+                and sum(entry.file_size for entry in entries) <= MAX_DOCX_TOTAL
+                and 0 < archive.getinfo("word/document.xml").file_size
+                and all(entry.file_size <= MAX_DOCX_ENTRY
+                        and entry.compress_type in (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED)
+                        and not entry.flag_bits & 1 for entry in entries)):
+            return False
+        # Stream each member to check the ZIP metadata and CRC with bounded working memory.
+        for entry in entries:
+            with archive.open(entry) as member:
+                while member.read(64 * 1024):
+                    pass
+        return True
+
+
+def _outbound(mime, content):
+    filename = "report-" + uuid.uuid4().hex
     invalid = ledger.RuleError("invalid_argument", "请上传 JPEG、PNG、PDF、Word 或文本报告")
     if mime == "application/pdf" and content.startswith(b"%PDF-"):
-        return filename, mime, content
+        return filename + ".pdf", mime, content
     if mime == "text/plain" and content and b"\0" not in content:
-        return filename, mime, content
+        return filename + ".txt", mime, content
     if mime == DOCX and content.startswith(b"PK\x03\x04"):
         try:
-            with zipfile.ZipFile(BytesIO(content)) as archive:
-                if archive.getinfo("word/document.xml").file_size <= 20 * MAX_UPLOAD:
-                    return filename, mime, content
-        except (ValueError, KeyError, zipfile.BadZipFile):
+            if _valid_docx(content):
+                return filename + ".docx", mime, content
+        except (ValueError, KeyError, zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error):
             pass
     if ((mime == "image/jpeg" and content.startswith(b"\xff\xd8\xff"))
             or (mime == "image/png" and content.startswith(document_pdf.PNG))):
         try:
             pdf = document_pdf.single_page(content, mime)
+        except document_pdf.ConversionBusy as exc:
+            raise ledger.RuleError("unavailable", "图片转换繁忙，请稍后再试", retry=True) from exc
         except (ValueError, zlib.error, struct.error) as exc:
             raise ledger.RuleError("invalid_argument", "图片无法转换，请另存为 JPEG 或 PDF 后上传") from exc
-        return str(PurePosixPath(filename).with_suffix(".pdf")), "application/pdf", pdf
+        return filename + ".pdf", "application/pdf", pdf
     if mime in ("image/webp", "image/heic", "image/heif"):
         raise ledger.RuleError("invalid_argument", "请将图片另存为 JPEG、PNG 或 PDF 后上传")
     raise invalid
@@ -105,18 +146,18 @@ def _recognized(payload):
     pages = payload.get("pages", payload.get("page_count", payload.get("pageCount", payload.get("num_pages"))))
     if isinstance(pages, list):
         snippets = [_recognized(page)[0] for page in pages]
-        page_text = "\n".join(filter(None, snippets))
+        page_text = "\f".join(snippets) if snippets and all(snippets) else ""
         pages = len(pages)
     else:
         page_text = ""
     pages = pages if type(pages) is int and pages > 0 else None
+    if page_text:
+        return page_text, pages
     keys = ("text", "recognized_text", "recognizedText", "extracted_text", "extractedText",
             "full_text", "fullText", "content", "markdown", "document_text", "ocr_text", "plain_text")
     for key in keys:
         if isinstance(value := payload.get(key), str) and value.strip():
             return value, pages
-    if page_text:
-        return page_text, pages
     for key in ("data", "result", "document", "extraction"):
         text, count = _recognized(payload.get(key))
         if text.strip():
@@ -190,18 +231,55 @@ def _find(conn, patient, field, value):
 
 
 def _status(row):
-    return row["decision"] or ("expired" if row["expires_wall"] <= time.time() else "pending")
+    if row["decision"]:
+        return row["decision"]
+    return ("expired" if row["expires_wall"] <= time.time()
+            or row["validation_version"] != VALIDATION_VERSION else "pending")
 
 
 def _reusable(row):
     return row is not None and _status(row) in ("pending", "confirm")
 
 
+def _count_entries(entries):
+    return sum(len(group) for group in entries.values())
+
+
+def _receipt(row):
+    if not row["result_json"]:
+        return None
+    receipt = json.loads(row["result_json"])["receipt"]
+    if "written_items" not in receipt:
+        count = min(_count_entries(json.loads(row["entries_json"])), receipt["written"])
+        receipt.update(written_items=count, derived_facts=receipt["written"] - count)
+    return receipt
+
+
 def _payload(row):
+    status = _status(row)
+    items = json.loads(row["items_json"])
+    writable = _count_entries(json.loads(row["entries_json"]))
+    for item in items:
+        if status == "expired":
+            item.update(writable=False, reason="expired")
+        else:
+            item.setdefault("reason", None)
     return {key: row[key] for key in ("doc_id", "proposal_id", "card_id")} | {
-        "items": json.loads(row["items_json"]), "unmatched": json.loads(row["unmatched_json"]),
-        "decision": row["decision"], "status": _status(row),
+        "items": items, "unmatched": json.loads(row["unmatched_json"]),
+        "writable_count": writable if status != "expired" else 0,
+        "decision": row["decision"], "status": status, "receipt": _receipt(row),
     }
+
+
+def enrich_card(patient, card, device_token):
+    data = card["data"]
+    source = data.get("source") or {}
+    source["file_name"] = _filename(source.get("file_name"), device_token)
+    row = _find(db.connect(), patient, "proposal_id", data["proposal_id"])
+    if row is None:
+        return
+    payload = _payload(row)
+    data.update({key: payload[key] for key in ("items", "writable_count", "status", "receipt")})
 
 
 def _persist(patient, digest, filename, mime, content, pages, parsed):
@@ -210,6 +288,7 @@ def _persist(patient, digest, filename, mime, content, pages, parsed):
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / doc_id
     items, unmatched, entries = parsed
+    writable_count = _count_entries(entries)
     try:
         with db.tx() as conn:
             row = _find(conn, patient, "digest", digest)
@@ -218,18 +297,18 @@ def _persist(patient, digest, filename, mime, content, pages, parsed):
             path.write_bytes(content)
             conn.execute("INSERT INTO uploads VALUES(?,?,?,?,?)", (doc_id, patient, str(path), mime, clock.real.iso()))
             card_id = store.create_card(patient, "confirm.labs", "核对化验单",
-                                        {"proposal_id": proposal_id, "items": items,
+                                        {"proposal_id": proposal_id, "items": items, "writable_count": writable_count,
                                          "source": {"file_name": filename, "pages": pages}}, conn=conn)
             conn.execute("""INSERT INTO lab_imports(doc_id,patient,digest,proposal_id,card_id,items_json,unmatched_json,
-                                                    entries_json,expires_wall) VALUES(?,?,?,?,?,?,?,?,?)""",
+                                                    entries_json,expires_wall,validation_version) VALUES(?,?,?,?,?,?,?,?,?,?)""",
                          (doc_id, patient, digest, proposal_id, card_id, json.dumps(items, ensure_ascii=False),
                           json.dumps(unmatched, ensure_ascii=False), json.dumps(entries, ensure_ascii=False),
-                          time.time() + DECISION_TTL))
+                          time.time() + DECISION_TTL, VALIDATION_VERSION))
     except BaseException:
         path.unlink(missing_ok=True)
         raise
     return {"doc_id": doc_id, "proposal_id": proposal_id, "card_id": card_id, "items": items, "unmatched": unmatched,
-            "decision": None, "status": "pending"}
+            "decision": None, "status": "pending", "writable_count": writable_count, "receipt": None}
 
 
 async def process(request, filename, mime, content):
@@ -238,20 +317,20 @@ async def process(request, filename, mime, content):
     if len(content) > MAX_UPLOAD:
         raise ledger.RuleError("invalid_argument", "单个文件最多 10 MB")
     patient = request.state.patient
-    filename = _filename(filename)
     mime = (mime or "").split(";", 1)[0].strip().lower()
     if mime in ("", "application/octet-stream"):
-        mime = MIME_BY_SUFFIX.get(PurePosixPath(filename).suffix.lower(), mime)
+        mime = MIME_BY_SUFFIX.get(PurePosixPath(_basename(filename)).suffix.lower(), mime)
     digest = hashlib.sha256(content).hexdigest()
     # The per-app lock avoids repeated upstream work. The transaction rechecks across processes.
     async with request_lock(request, patient, ("lab-upload", digest)):
         row = _find(db.connect(), patient, "digest", digest)
         if _reusable(row):
             return _payload(row)
-        file = await run_in_threadpool(_outbound, filename, mime, content)
+        file = await run_in_threadpool(_outbound, mime, content)
         text, pages = await _ocr(file)
         items = await _structure(request, text)
-        return _persist(patient, digest, filename, mime, content, 1 if mime.startswith("image/") else pages, items)
+        display_name = _filename(filename, request.state.device_token)
+        return _persist(patient, digest, display_name, mime, content, 1 if mime.startswith("image/") else pages, items)
 
 
 def preview(patient, doc_id):
@@ -263,7 +342,6 @@ def preview(patient, doc_id):
             raise ledger.RuleError("unavailable", "请重新上传原报告以生成确认卡")
         raise ledger.RuleError("not_found", "找不到这份上传的报告")
     data = _payload(row)
-    data["receipt"] = json.loads(row["result_json"])["receipt"] if row["result_json"] else None
     pending = data["status"] == "pending"
     return {"data": data, "cards": [row["card_id"]] if pending else []}
 
@@ -296,18 +374,29 @@ def decide(patient, ref, decision, request_id):
             raise ledger.RuleError("not_found", "找不到这份化验确认单")
         if row["decision"] is not None:
             if decision == row["decision"]:
-                return json.loads(row["result_json"])
+                return {**json.loads(row["result_json"]), "receipt": _receipt(row)}
             raise ledger.RuleError("confirm_invalid", "这份化验确认单已处理")
-        if row["expires_wall"] <= time.time():
+        if _status(row) == "expired":
             raise ledger.RuleError("confirm_expired", "确认已过期，请重新上传报告")
-        fact_ids, details = [], {}
+        fact_ids, details, written_items = [], {}, 0
         if decision == "confirm":
             entries = json.loads(row["entries_json"])
+            if not _count_entries(entries):
+                raise ledger.RuleError("invalid_argument", "这份报告没有可写入的化验项目")
             fact_ids, details = _write_entries(conn, effects, patient, row["doc_id"], entries, request_id)
-        result = {"decision": decision, "receipt": {"written": len(fact_ids), "fact_ids": fact_ids}, **details}
+            if fact_ids:
+                written_items = _count_entries(entries)
+        receipt = {"written": len(fact_ids), "written_items": written_items,
+                   "derived_facts": len(fact_ids) - written_items, "fact_ids": fact_ids}
+        result = {"decision": decision, "receipt": receipt, **details}
         conn.execute("UPDATE lab_imports SET decision=?,result_json=? WHERE doc_id=?",
                      (decision, json.dumps(result), row["doc_id"]))
         return result
 
-    return ledger.write(patient, request_id, "confirm_labs", operation,
-                        arguments={"ref": ref, "decision": decision})
+    result = ledger.write(patient, request_id, "confirm_labs", operation,
+                          arguments={"ref": ref, "decision": decision})
+    if "written_items" not in result["receipt"]:
+        row = _find(db.connect(), patient, "proposal_id", ref)
+        if row:
+            result["receipt"] = _receipt(row)
+    return result

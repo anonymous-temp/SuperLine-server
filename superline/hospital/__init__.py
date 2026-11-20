@@ -152,7 +152,7 @@ async def hold(request):
 
 
 def _booking_rows(rows):
-    status = {"attended": "已完成", "booked": "已预约"}
+    status = {"attended": "已完成", "booked": "已预约", "pending_confirmation": "待确认"}
     return "".join(
         f"<li><strong>{capacity.SERVICES[row['service']]['label']}</strong>　{status.get(row['status'], '已结束')}"
         f"<br>{row['date']} {row['time']}<br>预约号 {escape(row['id'])}</li>" for row in rows
@@ -216,7 +216,7 @@ async def report_detail(request):
         f"<br>参考范围　{item['reference']}</dd>" for item in report["items"]
     )
     return page(report["panel"], f"""<section class="panel">
-<p>采样日期　{report['date']}<br>报告日期　{report['ready_at'][:10]}</p>
+<p>来源　{report['source_label']}<br>采样日期　{report['date']}<br>报告日期　{report['ready_at'][:10]}</p>
 <dl>{rows}</dl></section><a href="/hospital/reports">返回检验报告</a>""")
 
 

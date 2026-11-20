@@ -49,6 +49,9 @@ def test_normalize_and_merge_uses_registration_and_documented_fields(tmp_db):
     updated = study(stamp="2026-11-19")
     del updated["protocolSection"]["eligibilityModule"]
     assert store.upsert([sources.ct_record(updated)]) == (0, 1)
+    assert store.get(NCT)["eligibility"] == first["eligibility"]
+    updated["protocolSection"]["eligibilityModule"] = {"eligibilityCriteria": ""}
+    assert store.upsert([sources.ct_record(updated)]) == (0, 1)
     assert store.get(NCT)["eligibility"] is None
     assert records.criteria_text("Inclusion Criteria: Adults\nExclusion Criteria: None") == {
         "inclusion": ["Adults"], "exclusion": []}

@@ -602,22 +602,35 @@ class PlatformAdapter:
         path = candidate.confirm_path.removeprefix(self.BASE_PATH)
         if not re.fullmatch(r"/notes/(?!\.{1,2}/)[A-Za-z0-9_.:~-]+/confirm", path):
             raise Unavailable("memory platform returned an invalid confirmation path")
-        state, revision = await self._confirm_turn(subject, path, candidate.expected_revision, retry=not queued)
+        state, revision, record_ids = await self._confirm_turn(subject, path, candidate.expected_revision, retry=not queued)
         return {"accepted": True, "job_id": candidate.candidate_id, "state": state, "kept": len(messages),
-                "confirmed": state in CONFIRMED_EPISODE_STATES, "revision": revision}
+                "confirmed": state in CONFIRMED_EPISODE_STATES, "revision": revision, "record_ids": record_ids}
 
     async def _confirm_turn(self, subject, path, revision, *, retry=True):
         data = await self._request("POST", path, subject, retry=retry, ok_confirmed=True,
                                    json_body={"expectedRevision": revision})
         if data is None:
-            return "already_confirmed", revision
-        state = _fields(data.get("admission"), {"state": str})["state"]
-        return state, _fields(data, {}, {"revision": int}).get("revision", revision)
+            return "already_confirmed", revision, []
+        admission = _fields(data.get("admission"), {"state": str}, {"recordIds": list})
+        record_ids = [rid for rid in admission.get("recordIds") or [] if isinstance(rid, str) and rid]
+        return admission["state"], _fields(data, {}, {"revision": int}).get("revision", revision), record_ids
 
     async def turn_state(self, subject: str, job_id: str, revision: int | None = None) -> str | None:
         """Re-confirming is idempotent and reports progress (admission.state)."""
-        state, _ = await self._confirm_turn(subject, f"/notes/{job_id}/confirm", revision)
+        state, _, _ = await self._confirm_turn(subject, f"/notes/{job_id}/confirm", revision)
         return state
+
+    async def turn_record_ids(self, subject, candidate):
+        path = candidate.confirm_path.removeprefix(self.BASE_PATH)
+        if not re.fullmatch(r"/notes/(?!\.{1,2}/)[A-Za-z0-9_.:~-]+/confirm", path):
+            raise Unavailable("memory platform returned an invalid confirmation path")
+        _, _, record_ids = await self._confirm_turn(subject, path, candidate.expected_revision, retry=False)
+        return record_ids
+
+    async def turn_readable(self, subject, record_ids):
+        wanted = set(record_ids)
+        return any(row["id"] in wanted and (row.get("value") or row.get("summary") or "").strip()
+                   for row in await self._records(subject))
 
     async def overview(self, subject: str) -> dict:
         records, dash = await asyncio.gather(self._records(subject), self._request("GET", "/dashboard", subject))
@@ -802,14 +815,21 @@ class FakeAdapter:
             return {"accepted": False, "reason": "no_patient_words"}
         job = request_id or f"fakejob{self._new_id()}"
         completed = True
+        record_ids = []
         for i, message in enumerate(messages):
             text = message["text"].strip()
             key = hashlib.sha256(f"turn:{job}:{i}:0".encode()).hexdigest()
             said_at = message.get("ts") if request_id is not None else None
             result = await self.remember(subject, text, None, text, request_id=key, said_at=said_at)
             completed = completed and result["state"] == "completed"
+            if result["_line"]:
+                record_ids.append(_strip_prefix(result["_line"]["line_id"]))
         return {"accepted": True, "job_id": job, "state": "completed" if completed else "pending",
-                "kept": len(messages)}
+                "kept": len(messages), "record_ids": record_ids}
+
+    async def turn_readable(self, subject, record_ids):
+        wanted = set(record_ids)
+        return any(row["rid"] in wanted for row in self._visible(subject))
 
     async def overview(self, subject: str) -> dict:
         self._need(subject)

@@ -429,11 +429,6 @@
             },
             {
               "contains": {
-                "const": "image/webp"
-              }
-            },
-            {
-              "contains": {
                 "const": "application/pdf"
               }
             },

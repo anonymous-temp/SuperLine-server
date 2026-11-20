@@ -84,8 +84,9 @@ def _scale_due(patient, args):
 
 
 def _state(patient, args):
-    estimate = wm.state({"patient": patient}, now=clock.real.now())
-    latest = {key: ledger.latest(patient, key) for key in ("x_pads", "x_nocturia", "x_pfmt_sets", "x_leak_g",
+    now = clock.real.now()
+    estimate = wm.state({"patient": patient}, now=now)
+    latest = {key: next(iter(ledger.patient_facts(patient, key, now=now, limit=1)), None) for key in ("x_pads", "x_nocturia", "x_pfmt_sets", "x_leak_g",
                                                           "x_tpsa", "x_testosterone", "x_glucose", "point_409")}
     upcoming = bookings.list_bookings(patient, status="booked")
     injection = bookings.next_injection(patient)
@@ -145,7 +146,10 @@ def _forecast(patient, args):
             "start": result["start"], "goal": result["goal"]}
     if current is not None:
         data["current_goal"] = current["goal"]
-    return {"data": data, "card": card, "say": "这是基于现有记录的恢复估计。每个人的恢复速度会有变化。"}
+    say = "这是基于现有记录的恢复估计。每个人的恢复速度会有变化。"
+    if source := result["start"].get("lab_input"):
+        say += f"漏尿量使用 {source['observed_at'][:10]} 的{source['source_label']}记录。"
+    return {"data": data, "card": card, "say": say}
 
 
 # The rules identify reported warning signs without assigning a diagnosis.

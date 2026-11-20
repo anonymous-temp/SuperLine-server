@@ -183,6 +183,8 @@ async def doctors(request):
 
 
 def latest_facts(current, patient, index):
+    from .. import ledger
+
     rows = current.conn.execute(
         """SELECT * FROM (
                SELECT *, row_number() OVER (PARTITION BY point ORDER BY observed_at DESC, id DESC) AS rank
@@ -196,6 +198,8 @@ def latest_facts(current, patient, index):
                                                 "source_kind", "source_text", "status", "supersedes")}
         found[key].update(name=points.ALL[key].name if key in points.ALL else key,
                           value=json.loads(row["value_json"]))
+        if label := ledger.SOURCE_LABELS.get(row["source_kind"]):
+            found[key]["source_label"] = label
     if not current.arrays["live"][index]:
         rows = current.conn.execute(
             """SELECT field, sim_time FROM (

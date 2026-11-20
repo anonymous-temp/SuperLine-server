@@ -10,7 +10,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Stream
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .. import auth, clock, ledger, wm
+from .. import auth, clock, ledger, points, wm
 from ..appapi.auth import PRIVATE
 from ..config import ROOT
 from ..integrations import frontier
@@ -89,14 +89,15 @@ async def trajectory_data(request):
     if error:
         return error
     problems = {}
+    now = clock.real.now()
     try:
-        history = ledger.facts(patient, point="x_pads")
+        history = ledger.patient_facts(patient, point="x_pads", now=now)
         history.sort(key=lambda row: (row["observed_at"], row["id"]))
     except Exception:
         log.exception("patient trajectory facts unavailable")
         history, problems["history"] = [], unavailable("现在取不到历史垫片记录。")
     try:
-        timeline = ledger.timeline(patient)
+        timeline = ledger.timeline(patient, as_of=now.isoformat())
         tasks = task_list(timeline)
     except Exception:
         log.exception("patient trajectory tasks unavailable")
@@ -154,9 +155,11 @@ def task_list(timeline):
             elif data.get("point") == "x_injection":
                 tasks.append({"id": f"injection:{data.get('id')}", "kind": "inject", "label": "打针", "date": when,
                               "time": None, "detail": "已完成", "done": True, "status": "done"})
-            elif data.get("source_kind") == "lab":
-                tasks.append({"id": f"lab:{data.get('id')}", "kind": "lab", "label": "抽血", "date": when,
-                              "time": None, "detail": "已完成", "done": True, "status": "done"})
+            elif data.get("source_kind") in ledger.SOURCE_LABELS:
+                unit = points.ALL[data["point"]].unit if data["point"] in points.ALL else ""
+                detail = f"{data['name']} {data['value']} {unit} · {data['source_label']}"
+                tasks.append({"id": f"lab:{data.get('id')}", "kind": "lab", "label": "化验记录", "date": when,
+                              "time": None, "detail": detail, "done": True, "status": "done"})
     tasks.sort(key=lambda item: (item["done"], item["date"] or ("9999-12-31" if not item["done"] else ""), item["time"] or ""),
                reverse=False)
     return tasks
@@ -168,7 +171,7 @@ async def ledger_data(request):
         return error
     query = request.query_params
     try:
-        rows = ledger.facts(patient, point=query.get("point"), since=query.get("since"), until=query.get("until"))
+        rows = ledger.patient_facts(patient, point=query.get("point"), since=query.get("since"), until=query.get("until"))
     except Exception:
         log.exception("patient ledger unavailable")
         return data_response(request, {"ok": False, "patient": patient, "facts": [], "error": unavailable("现在取不到账本记录。")})
