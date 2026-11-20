@@ -1,0 +1,455 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bootstrap.v2.schema.json",
+  "type": "object",
+  "required": [
+    "version",
+    "patient",
+    "assistant",
+    "model",
+    "mcp",
+    "pages",
+    "server_time",
+    "today",
+    "medical_layer",
+    "voice",
+    "documents"
+  ],
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "patient": {
+      "type": "object",
+      "required": [
+        "id",
+        "alias"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alias": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "assistant": {
+      "type": "object",
+      "required": [
+        "name",
+        "persona_prompt",
+        "greeting"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "persona_prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "greeting": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": [
+        "base_url",
+        "api_key",
+        "main",
+        "options"
+      ],
+      "properties": {
+        "base_url": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/"
+        },
+        "api_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "main": {
+          "const": "deepseek-flash"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "required": [
+        "url",
+        "bearer",
+        "allow_lan_http",
+        "trust_readonly"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/"
+        },
+        "bearer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allow_lan_http": {
+          "type": "boolean"
+        },
+        "trust_readonly": {
+          "type": "boolean"
+        }
+      }
+    },
+    "pages": {
+      "type": "object",
+      "required": [
+        "trajectory",
+        "memory",
+        "foryou"
+      ],
+      "properties": {
+        "trajectory": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/"
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/"
+        },
+        "foryou": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/"
+        }
+      }
+    },
+    "server_time": {
+      "type": "string",
+      "minLength": 1
+    },
+    "today": {
+      "type": "string",
+      "minLength": 1
+    },
+    "medical_layer": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "persona",
+        "skills",
+        "tool_groups",
+        "quick_actions",
+        "pages",
+        "push",
+        "snapshot_url"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "persona": {
+          "type": "string",
+          "minLength": 1
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "content"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]+$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "content": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "minItems": 5
+        },
+        "tool_groups": {
+          "type": "object",
+          "required": [
+            "records",
+            "booking",
+            "trials",
+            "memory",
+            "news",
+            "overview"
+          ],
+          "properties": {
+            "records": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "booking": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "trials": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "memory": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "news": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "overview": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "allOf": [
+                {
+                  "contains": {
+                    "const": "patient_snapshot"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "health_overview"
+                  }
+                }
+              ]
+            }
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "quick_actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "action"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "action": {
+                "enum": [
+                  "camera",
+                  "fill",
+                  "send"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "fill",
+                    "send"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "minItems": 5
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "enum": [
+                  "trajectory",
+                  "memory",
+                  "foryou"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "minItems": 3
+        },
+        "push": {
+          "type": "object",
+          "required": [
+            "news_daily_max",
+            "quiet_hours"
+          ],
+          "properties": {
+            "news_daily_max": {
+              "const": 1
+            },
+            "quiet_hours": {
+              "const": [
+                "22:00",
+                "07:30"
+              ]
+            }
+          }
+        },
+        "snapshot_url": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/"
+        }
+      }
+    },
+    "voice": {
+      "type": "object",
+      "required": [
+        "realtime_url",
+        "health_url",
+        "language",
+        "finish_timeout_s"
+      ],
+      "properties": {
+        "realtime_url": {
+          "type": "string",
+          "pattern": "^wss?://[^/]+/"
+        },
+        "health_url": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/"
+        },
+        "language": {
+          "const": "zh-CN"
+        },
+        "finish_timeout_s": {
+          "const": 30
+        }
+      }
+    },
+    "documents": {
+      "type": "object",
+      "required": [
+        "upload_url",
+        "accept"
+      ],
+      "properties": {
+        "upload_url": {
+          "type": "string",
+          "pattern": "^https?://[^/]+/"
+        },
+        "accept": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "allOf": [
+            {
+              "contains": {
+                "const": "image/jpeg"
+              }
+            },
+            {
+              "contains": {
+                "const": "image/png"
+              }
+            },
+            {
+              "contains": {
+                "const": "image/webp"
+              }
+            },
+            {
+              "contains": {
+                "const": "application/pdf"
+              }
+            },
+            {
+              "contains": {
+                "const": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              }
+            },
+            {
+              "contains": {
+                "const": "text/plain"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

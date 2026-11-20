@@ -57,3 +57,18 @@ def test_tool_catalogue_rules():
             assert "confirm_token" not in sch["required"], "the app injects the token; the model must not be forced to invent one"
     groups = {t["group"] for t in cat["tools"]}
     assert groups == {"ledger", "care", "schedule", "memory", "news", "trials", "knowledge", "clock"}
+
+
+def test_bootstrap_route_matches_v2_schema(monkeypatch):
+    from starlette.testclient import TestClient
+    from superline import auth
+    from superline.app import create_app
+
+    monkeypatch.setattr(auth, "_devices", lambda: {"m1-test-device": "P000043"})
+    client = TestClient(create_app())
+    assert client.get("/app/v1/bootstrap").status_code == 401
+    reply = client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer m1-test-device"})
+    assert reply.status_code == 200
+    payload = reply.json()
+    validator("bootstrap.v2").validate(payload)
+    assert payload["assistant"]["persona_prompt"] == payload["medical_layer"]["persona"]

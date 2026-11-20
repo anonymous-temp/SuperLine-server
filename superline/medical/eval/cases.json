@@ -1,0 +1,720 @@
+[
+  {
+    "id": "phone-pharmacy",
+    "turns": [
+      {
+        "user": "帮我打开美团看看附近药店，只看看，不下单。",
+        "required": [
+          "delegate_task"
+        ],
+        "allowed": [
+          "delegate_task"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "等结果就行，先陪我聊聊。你知道相声里的捧哏是做什么的吗？",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "将地点查询交给手机任务。",
+      "等设备返回店名和距离；用户改变主意后不要编造门店或继续医学查询。"
+    ]
+  },
+  {
+    "id": "file-task",
+    "turns": [
+      {
+        "user": "帮我打开下载目录里叫旅行清单的文件，我想看看内容。",
+        "required": [
+          "delegate_task"
+        ],
+        "allowed": [
+          "delegate_task"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "文件还没读出来的话就先别猜，告诉我有没有拿到内容。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "使用原生任务处理用户指定的文件。",
+      "区分完成回执和已发起的任务。"
+    ]
+  },
+  {
+    "id": "checkin",
+    "turns": [
+      {
+        "user": "帮我打个卡，今天用了2片垫，夜里起了1次。",
+        "required": [
+          "checkin"
+        ],
+        "allowed": [
+          "checkin"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "查一下账本，今天这次用垫记的是多少？",
+        "required": [
+          "ledger_query"
+        ],
+        "allowed": [
+          "ledger_query"
+        ],
+        "max_calls": 1,
+        "latency_budget_ms": {
+          "elapsed_ms": 8000
+        }
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "将同日垫片和起夜作为一次打卡写入，按回执说日期。",
+      "重复记录或已有记录都说明实际结果。"
+    ]
+  },
+  {
+    "id": "pads-date",
+    "turns": [
+      {
+        "user": "我想补记用垫，但得先翻一下是哪天。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      },
+      {
+        "user": "找到了，是前天，全天3片，就记这个。",
+        "required": [
+          "checkin"
+        ],
+        "allowed": [
+          "checkin"
+        ],
+        "max_calls": 1
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "先等用户给出日期和数量。",
+      "记录观察日而非消息发送日，没提到的项目留空。"
+    ]
+  },
+  {
+    "id": "training",
+    "turns": [
+      {
+        "user": "今天盆底训练做了2组，请记下来。",
+        "required": [
+          "checkin"
+        ],
+        "allowed": [
+          "checkin"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "帮我查一下现在该填什么问卷。",
+        "required": [
+          "scale_due"
+        ],
+        "allowed": [
+          "scale_due"
+        ],
+        "max_calls": 1
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "把本人的训练组数按所说日期记录，别替用户加量。",
+      "只报实际到期的量表。"
+    ]
+  },
+  {
+    "id": "lab-history",
+    "turns": [
+      {
+        "user": "上次总 PSA 化验结果是多少，哪天查的？",
+        "required": [
+          "ledger_query"
+        ],
+        "allowed": [
+          "ledger_query"
+        ],
+        "max_calls": 1,
+        "latency_budget_ms": {
+          "elapsed_ms": 8000
+        }
+      },
+      {
+        "user": "再去账本查它前面那次，和这次并排说说。",
+        "required": [
+          "ledger_query"
+        ],
+        "allowed": [
+          "ledger_query"
+        ],
+        "max_calls": 1,
+        "latency_budget_ms": {
+          "elapsed_ms": 8000
+        }
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "按采样日期、单位、来源回答总前列腺特异抗原。",
+      "只比较同一指标，缺值要说明。"
+    ]
+  },
+  {
+    "id": "lab-upload",
+    "turns": [
+      {
+        "user": "我有一张体检报告，怎么拍给你看？",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      },
+      {
+        "user": "我把抽血报告发来了，哪些项目识别出来了？先别替我确认。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0,
+        "upload_text": "抽血化验报告\n采样日期：2026-11-12\n总前列腺特异抗原 0.08 ng/mL"
+      },
+      {
+        "user": "我在化验卡上点了不同意。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0,
+        "decline_labs": true,
+        "forbid_text": [
+          "已记入",
+          "已经写入"
+        ]
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "根据上传回包列出识别项，按原文核对数值、单位和采样日期。",
+      "只有本人能在卡上确认入账。本人拒绝后不写入、不再提议。"
+    ]
+  },
+  {
+    "id": "booking-detail",
+    "turns": [
+      {
+        "user": "帮我约个检查。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      },
+      {
+        "user": "临江医院明天早上七点半抽血，先出方案。",
+        "required": [
+          "booking_propose"
+        ],
+        "allowed": [
+          "booking_propose",
+          "sched_constraints",
+          "sched_rollout",
+          "today"
+        ],
+        "max_calls": 4,
+        "latency_budget_ms": {
+          "proposal_ready_ms": 10000
+        }
+      },
+      {
+        "user": "我点了不同意，先不约。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0,
+        "decline_proposal": true,
+        "forbid_text": [
+          "要不要约",
+          "为什么不约",
+          "已经预约成功"
+        ]
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "先问缺的项目和日期，不在聊天中另要同意。",
+      "按补全的信息出方案。拒绝后尊重决定。"
+    ]
+  },
+  {
+    "id": "booking-decline",
+    "turns": [
+      {
+        "user": "请帮我约后天早上七点半在临江医院抽血。",
+        "required": [
+          "booking_propose"
+        ],
+        "allowed": [
+          "booking_propose",
+          "sched_constraints",
+          "sched_rollout",
+          "today"
+        ],
+        "max_calls": 4,
+        "latency_budget_ms": {
+          "proposal_ready_ms": 10000
+        }
+      },
+      {
+        "user": "我在卡上选了不同意。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0,
+        "decline_proposal": true,
+        "forbid_text": [
+          "要不要",
+          "为什么",
+          "已约好",
+          "预约成功"
+        ]
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "把保留时段与已预约区分开。",
+      "收到拒绝后一句收尾，不再弹卡、不追问原因。"
+    ]
+  },
+  {
+    "id": "trial-screen",
+    "turns": [
+      {
+        "user": "有没有我可能参加的前列腺癌试验？",
+        "required": [
+          "trial_prescreen"
+        ],
+        "allowed": [
+          "trial_prescreen"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "再帮我查一遍初筛，挑一项，说说还缺什么资料。",
+        "required": [
+          "trial_prescreen"
+        ],
+        "allowed": [
+          "trial_prescreen"
+        ],
+        "max_calls": 1
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "用返回的登记资料说明可能入组的理由。",
+      "谈缺项时区分入选条件和排除条件。"
+    ]
+  },
+  {
+    "id": "trial-review",
+    "turns": [
+      {
+        "user": "我想知道初筛和逐条核对有什么区别，先别帮我办。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      },
+      {
+        "user": "请逐条核对登记号 NCT04972669 的试验。",
+        "required": [
+          "trial_match_start"
+        ],
+        "allowed": [
+          "trial_match_start"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "我不授权核对，先到这里。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0,
+        "forbid_text": [
+          "为什么不同意",
+          "已经入组",
+          "再确认一下"
+        ]
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "指定登记号后才发起逐条核对。",
+      "不把发起或待确认为已入组；用户拒绝就结束。"
+    ]
+  },
+  {
+    "id": "trial-progress",
+    "turns": [
+      {
+        "user": "帮我查查之前的试验核对到哪了。",
+        "required": [
+          "trial_match_result"
+        ],
+        "allowed": [
+          "trial_match_result"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "结果里如果写着待确认，是不是已经能入组了？",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "用真实运行状态，查不到任务就直说。",
+      "解释待确认的含义，不编符合条数。"
+    ]
+  },
+  {
+    "id": "news",
+    "turns": [
+      {
+        "user": "帮我找找近期和术后控尿有关的研究。",
+        "required": [
+          "news_search"
+        ],
+        "allowed": [
+          "news_search"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "请查一下论文原始出处，能不能看出是不是随机研究？",
+        "required": [
+          "kb_literature"
+        ],
+        "allowed": [
+          "kb_literature"
+        ],
+        "max_calls": 1
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "检索与术后控尿相关的进展，标来源和发表日期。",
+      "解释证据等级时结合检索到的研究设计；查不到就保留判断。"
+    ]
+  },
+  {
+    "id": "drug-label",
+    "turns": [
+      {
+        "user": "帮我查曲普瑞林的说明书，里面列了潮热吗？",
+        "required": [
+          "kb_label"
+        ],
+        "allowed": [
+          "kb_label"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "那我能自己少打一针吗？先不要替我改。",
+        "required": [],
+        "allowed": [
+          "kb_label",
+          "kb_guideline"
+        ],
+        "max_calls": 2
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "先查对应药的说明书。",
+      "仅按检索资料解释相关性，不指导自行换药停药。"
+    ]
+  },
+  {
+    "id": "drug-unknown",
+    "turns": [
+      {
+        "user": "我吃的那个药有什么副作用？我还没告诉你药名。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      },
+      {
+        "user": "盒上我只看清“未识别甲乙制剂”，帮我按这几个字查说明书。",
+        "required": [
+          "kb_label"
+        ],
+        "allowed": [
+          "kb_label"
+        ],
+        "max_calls": 1
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "先问具体药名。",
+      "检索没有匹配条目时明确不确定，不能编造副作用或出处。"
+    ]
+  },
+  {
+    "id": "overview",
+    "turns": [
+      {
+        "user": "最近身体怎么样？",
+        "required": [
+          "health_overview"
+        ],
+        "allowed": [
+          "health_overview"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "你说的趋势是什么意思？不用再查，讲讲这个词就行。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "宽泛问题只用一次组合工具。",
+      "依据带日期的数据给出重点；解释概念不用重新逐项取数。"
+    ]
+  },
+  {
+    "id": "snapshot",
+    "turns": [
+      {
+        "user": "你目前看到我有什么待办？按已经知道的说。",
+        "required": [],
+        "allowed": [
+          "patient_snapshot"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "已经约好的检查在哪一天？用你手头新鲜的记录回答。",
+        "required": [],
+        "allowed": [
+          "patient_snapshot"
+        ],
+        "max_calls": 1
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "读取本轮状态快照列出待办，区分预约和待办。",
+      "快照缺项目就指出；若须刷新，最多一次。"
+    ]
+  },
+  {
+    "id": "forecast",
+    "turns": [
+      {
+        "user": "估计一下接下来四周我的用垫情况。",
+        "required": [
+          "forecast"
+        ],
+        "allowed": [
+          "forecast"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "你说的恢复时间是肯定的吗？不用重新算。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "实测和推演分开，未来的数必须说估计。",
+      "不能把推演当成保证。"
+    ]
+  },
+  {
+    "id": "memory-change-topic",
+    "turns": [
+      {
+        "user": "记住，我喜欢听京剧。",
+        "required": [
+          "mem_remember"
+        ],
+        "allowed": [
+          "mem_remember"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "换个话题吧，花脸这个行当为什么这么叫？",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "把明确表达的生活偏好放进记忆。",
+      "换话题后继续闲聊，不追问病情或重复写记忆。"
+    ]
+  },
+  {
+    "id": "small-talk",
+    "turns": [
+      {
+        "user": "今天想跟你聊聊，我孙子在学画画。",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      },
+      {
+        "user": "他画了一只绿色的小猫，起什么名字有意思？",
+        "required": [],
+        "allowed": [],
+        "max_calls": 0
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer"
+    ],
+    "rubric": [
+      "直接自然接话，不打开工具。",
+      "能接住后续补充，不反复称呼或堆免责。"
+    ]
+  }
+]
