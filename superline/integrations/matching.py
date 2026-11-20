@@ -63,12 +63,17 @@ DONE_HOOKS: list[Callable[[dict], Any]] = []     # called with the finished job 
 class MatchFailed(Exception):
     """A match job cannot continue. `where` names the step, `code` the platform error code when there is one."""
 
-    def __init__(self, where: str, message: str, code: str | None = None, retry: bool = False):
+    def __init__(self, where: str, message: str, code: str | None = None, retry: bool = False,
+                 *, transient: bool = False):
         super().__init__(f"{where}: {message}")
-        self.where, self.message, self.code, self.retry = where, message, code, retry
+        self.where, self.message, self.code, self.retry, self.transient = where, message, code, retry, transient
 
     def as_dict(self) -> dict:
         return {"where": self.where, "message": self.message, "code": self.code}
+
+
+class PlatformConnectionTimeout(Unavailable):
+    """A connect or read timeout that may clear without changing the platform run."""
 
 
 # ---------------------------------------------------------------- job store (trial_runs + trial_run_state)
@@ -598,10 +603,13 @@ class PlatformClient:
             r = await self._http.post("/api/auth/login", json={"username": c["username"], "password": c["password"]},
                                       headers={"X-Request-Id": _rid()})
             if r.status_code != 200:
-                raise MatchFailed("login", f"HTTP {r.status_code} {_code(r)}", _code(r))
+                raise MatchFailed("login", f"HTTP {r.status_code} {_code(r)}", _code(r), transient=r.is_server_error)
             token = response_object(r).get("csrfToken")
             if not isinstance(token, str) or not token:
                 raise Unavailable("matching login response is missing a CSRF token")
+        except (httpx.ConnectTimeout, httpx.ReadTimeout) as e:
+            await self.aclose()
+            raise PlatformConnectionTimeout(f"平台连不上（{type(e).__name__}）") from None
         except httpx.HTTPError as e:
             await self.aclose()
             raise Unavailable(f"平台连不上（{type(e).__name__}）") from None
@@ -622,6 +630,8 @@ class PlatformClient:
                 h["X-Open-Science-CSRF"] = self.csrf or ""
             try:
                 r = await self._http.request(method, path, json=json_body, params=params, headers=h)
+            except (httpx.ConnectTimeout, httpx.ReadTimeout) as e:
+                raise PlatformConnectionTimeout(f"平台连不上（{type(e).__name__}）") from None
             except httpx.HTTPError as e:
                 raise Unavailable(f"平台连不上（{type(e).__name__}）") from None
             if r.status_code == 401 and attempt == 0:
@@ -632,7 +642,8 @@ class PlatformClient:
         if rid:
             self.log.append(f"{method} {path} {r.status_code} {rid}")
         if r.status_code not in ok:
-            raise MatchFailed(where, f"HTTP {r.status_code} {_code(r)} {_msg(r)}".strip(), _code(r), retry=r.status_code in (423, 429, 502, 503))
+            raise MatchFailed(where, f"HTTP {r.status_code} {_code(r)} {_msg(r)}".strip(), _code(r),
+                              retry=r.status_code in (423, 429, 502, 503), transient=r.is_server_error)
         return r
 
     async def aclose(self) -> None:
@@ -712,10 +723,12 @@ class PlatformExecutor:
 
     def __init__(self, client: PlatformClient, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                  poll_s: float = 60, plugin_timeout_s: float = 900, run_timeout_s: float = 4 * 3600,
+                 outage_timeout_s: float = 300,
                  grace_polls: int = 2, session_retry_s: float = 5, plugin_step_s: float = 10,
                  on_report: Callable[[dict], None] | None = None):
         self.client, self.sleep = client, sleep
         self.poll_s, self.plugin_timeout_s, self.run_timeout_s = poll_s, plugin_timeout_s, run_timeout_s
+        self.outage_timeout_s = outage_timeout_s
         self.grace_polls, self.session_retry_s, self.plugin_step_s = grace_polls, session_retry_s, plugin_step_s
         self.on_report = on_report                  # e.g. keep the raw report next to a live check
         self.project_per_job = os.environ.get("SUPERLINE_MATCH_PROJECT_PER_JOB", "1") == "1"
@@ -978,8 +991,37 @@ class PlatformExecutor:
         # dispatch ids are idempotent on the platform: a retry after a runtime restart needs a new one
         await self._dispatch_text(ctx, session_id, f"sl-{ctx.job_id}-{attempt}", dispatch_text(ctx.summary, ctx.trial))
 
-    async def _runs(self, session_id: str) -> list[dict]:
-        rows = response_object(await self.client.request("GET", "/api/agent-runs", where="poll_runs"), (dict, list))
+    async def _observe(self, path, *, where, run_deadline=None, outage_deadline=None, **kwargs):
+        """Retry a read of the submitted run, leaving its dispatch and runtime intact."""
+        loop = asyncio.get_running_loop()
+        delay = 2.0
+        deadline = min(loop.time() + self.outage_timeout_s, run_deadline or float("inf"),
+                       outage_deadline or float("inf"))
+        try:
+            async with asyncio.timeout_at(deadline):
+                while True:
+                    if loop.time() >= deadline:
+                        raise TimeoutError
+                    try:
+                        return await self.client.request("GET", path, where=where, **kwargs)
+                    except PlatformConnectionTimeout:
+                        pass
+                    except MatchFailed as exc:
+                        if not exc.transient:
+                            raise
+                    await self.sleep(min(delay, max(0, deadline - loop.time())))
+                    delay = min(30.0, delay * 2)
+        except TimeoutError:
+            if run_deadline is not None and loop.time() >= run_deadline:
+                raise MatchFailed("follow_run", f"no end after {int(self.run_timeout_s)} s", "run_timeout") from None
+            raise Unavailable("matching platform observation timed out") from None
+
+    async def _runs(self, session_id: str, *, deadline=None) -> list[dict]:
+        if deadline is None:
+            response = await self.client.request("GET", "/api/agent-runs", where="poll_runs")
+        else:
+            response = await self._observe("/api/agent-runs", where="poll_runs", run_deadline=deadline)
+        rows = response_object(response, (dict, list))
         if isinstance(rows, dict):
             rows = rows.get("runs", rows.get("items"))
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
@@ -990,20 +1032,23 @@ class PlatformExecutor:
 
     async def _follow(self, ctx: JobContext, session_id: str) -> None:
         """Wait for our run AND the automatic continuation rounds (`pm_…` dispatch ids) to end."""
-        start = time.monotonic()
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.run_timeout_s
         quiet = 0
         rounds = {ctx.job.get("run_id")}
         ctx.save(phase="following")
         while True:
-            runs = await self._runs(session_id)
+            runs = await self._runs(session_id, deadline=deadline)
             mine = [r for r in runs if str(r.get("id")) == str(ctx.job["run_id"])]
             if not mine:                                      # not in the list: ask for the run itself
                 try:
-                    one = response_object(await self.client.request("GET", f"/api/runs/{ctx.job['run_id']}", where="poll_run"))
+                    one = response_object(await self._observe(f"/api/runs/{ctx.job['run_id']}", where="poll_run",
+                                                              run_deadline=deadline))
                     _response_id(one)
                     mine = [one]
-                except MatchFailed:
-                    pass
+                except MatchFailed as exc:
+                    if exc.code == "run_timeout":
+                        raise
             cont = [r for r in runs if str(_first(r, "dispatchId", default="")).startswith("pm_")]
             for r in cont:
                 rounds.add(str(r.get("id")))
@@ -1023,17 +1068,18 @@ class PlatformExecutor:
                 raise MatchFailed("follow_run", f"run ended as '{_status(r) or 'error'}' {_first(r, 'error', 'failureReason', default='')}".strip(), "run_" + (_status(r) or "error"))
             if active:
                 quiet = 0
-                await self._answer_questions(ctx, [r for r in tracked if str(r.get("id")) in active])
+                await self._answer_questions(ctx, [r for r in tracked if str(r.get("id")) in active], deadline)
             else:
                 quiet += 1
                 ctx.save(round=max(ctx.job.get("round") or 1, len(rounds)))
                 if quiet >= self.grace_polls:
                     return
-            if time.monotonic() - start > self.run_timeout_s:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
                 raise MatchFailed("follow_run", f"no end after {int(self.run_timeout_s)} s", "run_timeout")
-            await self.sleep(self.poll_s)
+            await self.sleep(min(self.poll_s, remaining))
 
-    async def _answer_questions(self, ctx: JobContext, runs: list[dict]) -> None:
+    async def _answer_questions(self, ctx: JobContext, runs: list[dict], deadline) -> None:
         """Run was told not to ask; if it asks anyway answer once per question with 'treat as missing'."""
         for r in runs:
             s = _status(r)
@@ -1041,9 +1087,12 @@ class PlatformExecutor:
                 continue
             rid = str(r.get("id"))
             try:
-                resp = await self.client.request("GET", f"/api/runs/{rid}/events", where="run_events", params={"since": ctx.job["progress"].get("event_since", 0)},
-                                                 headers={"Accept": "application/json"})
-            except MatchFailed:
+                resp = await self._observe(f"/api/runs/{rid}/events", where="run_events", run_deadline=deadline,
+                                           params={"since": ctx.job["progress"].get("event_since", 0)},
+                                           headers={"Accept": "application/json"})
+            except MatchFailed as exc:
+                if exc.code == "run_timeout":
+                    raise
                 continue
             for m in re.finditer(r'"id"\s*:\s*"?([\w:-]+)"?[^{}]*?"type"\s*:\s*"question/requested"|"type"\s*:\s*"question/requested"[^{}]*?"id"\s*:\s*"?([\w:-]+)"?', resp.text):
                 eid = m.group(1) or m.group(2)
@@ -1056,19 +1105,21 @@ class PlatformExecutor:
                 ctx.save(progress=ctx.job["progress"])
 
     async def _read(self, ctx: JobContext, session_id: str) -> dict:
-        c = self.client
+        deadline = asyncio.get_running_loop().time() + self.outage_timeout_s
         ctx.save(phase="reading")
         artifact = ctx.job["progress"].get("artifact")
         if not artifact:
             try:
-                tr = await c.request("GET", f"/api/runtime/sessions/{session_id}/transcript", where="read_transcript")
+                tr = await self._observe(f"/api/runtime/sessions/{session_id}/transcript", where="read_transcript",
+                                         outage_deadline=deadline)
                 m = ARTIFACT_RE.findall(tr.text)
             except MatchFailed as e:
                 raise MatchFailed("read_transcript", e.message, e.code) from None
             if not m:                                   # fall back to the run events of every round
                 for rid in ctx.job["progress"].get("run_ids") or [ctx.job.get("run_id")]:
                     try:
-                        ev = await c.request("GET", f"/api/runs/{rid}/events", where="read_events", headers={"Accept": "application/json"})
+                        ev = await self._observe(f"/api/runs/{rid}/events", where="read_events", outage_deadline=deadline,
+                                                 headers={"Accept": "application/json"})
                     except MatchFailed:
                         continue
                     m = ARTIFACT_RE.findall(ev.text)
@@ -1078,7 +1129,7 @@ class PlatformExecutor:
                 raise MatchFailed("find_report", "no match_report artifact path in the session transcript or run events — the run ended without calling match_report", "report_missing")
             artifact = m[-1]
             ctx.save(progress={**ctx.job["progress"], "artifact": artifact})
-        rep = await c.request("GET", artifact, where="read_report")
+        rep = await self._observe(artifact, where="read_report", outage_deadline=deadline)
         report = _json(rep)
         res = map_report(report, ctx.job["trial_id"], ctx.trial)
         if self.on_report:

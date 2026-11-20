@@ -21,7 +21,7 @@ from .. import bus, clock, config, db, ids
 from ..integrations import base
 from ..integrations.base import Unavailable
 from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, PlatformAdapter, clear_sources,
-                                   infer_category, looks_like_ledger_fact, opening_from_groups, patient_messages,
+                                   RememberUnconfirmed, infer_category, looks_like_ledger_fact, opening_from_groups, patient_messages,
                                    recall_from_lines, remember_message_id)
 
 from . import memory_mirror as mirror
@@ -33,6 +33,8 @@ XIAOYIN = {"type": "xiaoyin", "id": "xiaoyin"}
 log = logging.getLogger("superline.tools.memory")
 PLATFORM_TIMEOUT = 4.0
 WRITE_TIMEOUT = 20.0          # Platform writes can take longer than reads.
+REMEMBER_ACK_TIMEOUT = 2.5
+REMEMBER_WRITE_TIMEOUT = 35.0
 SAVE_RETRY_EVERY = 15.0
 SAVE_RETRY_ATTEMPTS = 8
 MIRROR_TIMEOUT = 8.0
@@ -71,6 +73,8 @@ async def _platform(operation, timeout: float | None = None):
 
 
 _saving: dict[tuple[str, str, int], asyncio.Task] = {}
+_remembering: dict[tuple[asyncio.AbstractEventLoop, str, str, str | None], asyncio.Task] = {}
+_confirming: dict[tuple[asyncio.AbstractEventLoop, str, str], asyncio.Task] = {}
 _pulling: dict[tuple[asyncio.AbstractEventLoop, str, str], asyncio.Task] = {}
 _deleting: dict[str, asyncio.Task] = {}
 _write_locks = WeakValueDictionary()
@@ -96,7 +100,7 @@ async def _mutation(patient):
         yield epoch
 
 
-def _task(tasks, key, run):
+def _task(tasks, key, run, *, returned_to_caller=False):
     previous = tasks.get(key)
     if previous and not previous.done():
         return previous
@@ -105,7 +109,7 @@ def _task(tasks, key, run):
     def completed(done):
         if tasks.get(key) is done:
             tasks.pop(key)
-        if not done.cancelled() and (error := done.exception()) is not None:
+        if not done.cancelled() and (error := done.exception()) is not None and not returned_to_caller:
             log.error("memory background task failed", exc_info=error)
 
     task.add_done_callback(completed)
@@ -142,9 +146,10 @@ def _finish_save_later(patient, text, category, source_text, request_id, said_at
                     if current != epoch:
                         return
                     r = await _platform(_adapter().remember(patient, text, category, source_text,
-                                                            request_id=request_id, said_at=said_at), WRITE_TIMEOUT)
+                                                            request_id=request_id, said_at=said_at), REMEMBER_WRITE_TIMEOUT)
                     if not mirror.blocked(mirror.state(patient)):
                         _record_remember(patient, r, text, source_text, said_at, old_id=provisional)
+                        _confirm_later(patient)
                     return
             except Unavailable:
                 row = mirror.state(patient)
@@ -190,6 +195,22 @@ def _pull_task(patient, row, *, force=False, poll=None):
 
 def refresh_memory(patient, *, force=False):
     return _pull_task(patient, mirror.state(patient), force=force) is not None
+
+
+def _confirm_later(patient):
+    """Reconcile an acknowledged write with its platform record even if the page stays closed."""
+    async def confirm():
+        for attempt in range(SAVE_RETRY_ATTEMPTS):
+            if attempt:
+                await asyncio.sleep(PENDING_TTL)
+            row = mirror.state(patient)
+            pending = any(line.get("pending") and not line.get("saving") for line in mirror.active(row["snapshot"]))
+            if mirror.blocked(row) or not pending:
+                return
+            if task := _pull_task(patient, row, force=True):
+                await asyncio.shield(task)
+
+    _task(_confirming, (asyncio.get_running_loop(), str(config.CONFIG.db_path), patient), confirm)
 
 
 async def patient_snapshot(patient, *, poll=None):
@@ -340,16 +361,47 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
         raise ToolError("invalid_argument", "要记的内容不能为空。")
     if category is not None and category not in CATEGORIES:
         raise ToolError("invalid_argument", "category 只能是 about、habit、doing。")
+
+    def saving():
+        return {"data": {"status": "saving", "category": category or infer_category(source_text or text), "pending": True},
+                "say": "正在记下，写好后可以在“我的记忆”里查看。", "as_of": clock.real.iso()}
+
+    acknowledged = False
+    show_pending = None
+
+    def on_start(publish_pending):
+        nonlocal show_pending
+        show_pending = publish_pending
+        if acknowledged:
+            publish_pending()
+
+    key = (asyncio.get_running_loop(), str(config.CONFIG.db_path), ctx.patient, ctx.request_id)
+    task = _task(_remembering, key, lambda: remember_line(
+        ctx.patient, text, category, source_text, request_id=ctx.request_id, on_start=on_start),
+        returned_to_caller=True)
     try:
-        r = await remember_line(ctx.patient, text, category, source_text, request_id=ctx.request_id)
+        r = await asyncio.wait_for(asyncio.shield(task), REMEMBER_ACK_TIMEOUT)
+    except TimeoutError:
+        acknowledged = True
+        if show_pending and not task.done():
+            show_pending()
+
+        def confirm(done):
+            if not done.cancelled():
+                if done.exception() is None:
+                    _confirm_later(ctx.patient)
+                else:
+                    log.warning("memory write rejected after the saving receipt")
+
+        task.add_done_callback(confirm)
+        return saving()
     except ToolError as exc:
         if exc.error.get("reason") != "ledger_fact":
             raise
         return {"data": {"status": "not_remembered", "reason": "ledger_fact", "use_tool": "ledger_add"},
                 "say": LEDGER_REFUSAL, "as_of": clock.real.iso()}
     if r.get("saving"):
-        return {"data": {"status": "saving", "category": r["category"], "pending": True},
-                "say": "正在记，已经放在“我的记忆”里，等云端写好会更新。", "as_of": clock.real.iso()}
+        return saving()
     return {"data": {"status": "remembered", "line_id": r["line_id"], "category": r["category"],
                      "pending": bool(r.get("pending", True))},
             "say": "这句话已记过。" if r.get("already") else "已经记下，可以在“我的记忆”里看到。",
@@ -472,8 +524,8 @@ async def open_context(patient):
 
 async def close_context_cache():
     loop = asyncio.get_running_loop()
-    tasks = [task for task in (*_context_tasks, *_pulling.values(), *_saving.values(), *_deleting.values())
-             if task.get_loop() is loop]
+    tasks = [task for task in (*_context_tasks, *_pulling.values(), *_remembering.values(),
+                              *_confirming.values(), *_saving.values(), *_deleting.values()) if task.get_loop() is loop]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
@@ -581,16 +633,16 @@ def _remember_key(text):
 
 
 async def remember_line(patient: str, text: str, category: str | None, source_text: str | None,
-                        *, request_id: str | None = None) -> dict:
+                        *, request_id: str | None = None, on_start=None) -> dict:
     check_remember_text(text, source_text)
     try:
         async with _mutation(patient) as epoch:
-            return await _remember_line(patient, text, category, source_text, request_id, epoch)
+            return await _remember_line(patient, text, category, source_text, request_id, epoch, on_start=on_start)
     except Unavailable:
         raise _unavailable() from None
 
 
-async def _remember_line(patient, text, category, source_text, request_id, epoch):
+async def _remember_line(patient, text, category, source_text, request_id, epoch, *, on_start=None):
     key = _remember_key(text)
     for line in mirror.active(mirror.state(patient)["snapshot"]):
         if key and key in (line.get("remember_key"), _remember_key(line["text"])):
@@ -598,23 +650,31 @@ async def _remember_line(patient, text, category, source_text, request_id, epoch
                     "pending": bool(line.get("pending")), "saving": bool(line.get("saving")),
                     "already": True}
     said_at = clock.real.iso()
+    provisional = f"mem:pending-{request_id}" if request_id else None
+
+    def pending_receipt():
+        return {"line_id": provisional, "category": category or infer_category(source_text or text),
+                "message_id": remember_message_id(request_id), "pending": True, "saving": True}
+
+    if on_start and provisional:
+        on_start(lambda: _record_remember(patient, pending_receipt(), text, source_text, said_at))
     try:
         result = await _platform(_adapter().remember(patient, text, category, source_text,
-                                                     request_id=request_id, said_at=said_at), WRITE_TIMEOUT)
-    except PlatformTimeout:
+                                                     request_id=request_id, said_at=said_at), REMEMBER_WRITE_TIMEOUT)
+    except (PlatformTimeout, RememberUnconfirmed):
         if not request_id or mirror.blocked(mirror.state(patient)):
             raise _unavailable() from None
-        provisional = f"mem:pending-{request_id}"
-        result = {"line_id": provisional, "category": category or infer_category(source_text or text),
-                  "message_id": remember_message_id(request_id), "pending": True, "saving": True}
+        result = pending_receipt()
         _finish_save_later(patient, text, category, source_text, request_id, said_at, provisional, epoch)
-    except Unavailable:
+    except (Unavailable, MemoryRejected) as exc:
+        if provisional:
+            mirror.change(patient, old_id=provisional)
+        if isinstance(exc, MemoryRejected):
+            raise _rejected(exc) from None
         raise _unavailable() from None
-    except MemoryRejected as exc:
-        raise _rejected(exc) from None
     if mirror.blocked(mirror.state(patient)):
         raise _unavailable()
-    _record_remember(patient, result, text, source_text, said_at)
+    _record_remember(patient, result, text, source_text, said_at, old_id=provisional)
     return {key: value for key, value in result.items() if key != "_line"}
 
 

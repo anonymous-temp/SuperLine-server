@@ -139,11 +139,13 @@ class Store:
                           (patient, tid, cache_key, dump(result)))
 
     def start_run(self, stamp, operation, slot=None):
-        with self._transaction():
-            self.conn.execute("UPDATE trial_v2_runs SET finished_at=?, result=? WHERE finished_at IS NULL",
-                              (stamp, dump({"failed": 1, "errors": {"interrupted": 1}})))
-            return self.conn.execute("INSERT INTO trial_v2_runs(started_at, operation, daily_slot) VALUES (?, ?, ?)",
-                                     (stamp, operation, slot)).lastrowid
+        # Several live operations can alternate batches.
+        return self.conn.execute("INSERT INTO trial_v2_runs(started_at, operation, daily_slot) VALUES (?, ?, ?)",
+                                 (stamp, operation, slot)).lastrowid
+
+    def finish_abandoned_runs(self, stamp):
+        self.conn.execute("UPDATE trial_v2_runs SET finished_at=?, result=? WHERE finished_at IS NULL",
+                          (stamp, dump({"failed": 1, "errors": {"interrupted": 1}})))
 
     def finish_run(self, run_id, stamp, result):
         self.conn.execute("UPDATE trial_v2_runs SET finished_at=?, result=? WHERE id=?", (stamp, dump(result), run_id))

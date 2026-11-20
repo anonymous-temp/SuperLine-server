@@ -1,6 +1,6 @@
 """Patient-scoped snapshots and recent trends assembled from local records."""
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from .. import clock, db, ledger, points
 from ..hospital import bookings
@@ -121,7 +121,9 @@ def _memory(patient, maximum):
 
 
 def _summary(data):
-    phrases = []
+    now = datetime.fromisoformat(data["as_of"]).astimezone(clock.WALL_TZ)
+    weekday = "一二三四五六日"[now.weekday()]
+    phrases = [f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）"]
     for key, label in (("pads", "垫片"), ("psa", "总PSA"), ("testosterone", "睾酮"), ("glucose", "空腹血糖")):
         if item := data[key]:
             source = f"（{item['source_label']}）" if item.get("source_label") else ""
@@ -149,11 +151,13 @@ def _summary(data):
             line = memory["doing"][0]
             when = f"（{line['date']}）" if line["date"] else ""
             phrases.append(f"在办 {line['text']}{when}")
-    return _compact("。".join(phrases) + "。" if phrases else "暂时没有可用的近况记录。", 600)
+    if len(phrases) == 1:
+        phrases.append("暂时没有可用的近况记录")
+    return _compact("。".join(phrases) + "。", 600)
 
 
 def patient_snapshot(patient, *, now=None):
-    now = now or phone_now()
+    now = (now or phone_now()).astimezone(clock.WALL_TZ)
     data = {"as_of": clock.iso(now)}
     for name, keys in INDICATORS.items():
         facts = _rows(patient, keys, now)

@@ -1,5 +1,5 @@
 """Scheduling and time tools backed by the hospital and durable reminders."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from .. import clock, db, ledger
 from ..hospital import bookings, capacity
@@ -50,10 +50,22 @@ def rollout(patient, args):
 
 def reminder(patient, args):
     def operation(conn, effects):
-        parsed = ledger.observed(args["at"], allow_future=True)
-        if len(parsed) == 10 or not args["text"].strip():
+        if ("at" in args) == ("in_minutes" in args):
+            raise ledger.RuleError("invalid_argument", "请提供具体提醒时间或几分钟后，两者任选一个")
+        now = clock.real.now()
+        if "in_minutes" in args:
+            minutes = args["in_minutes"]
+            if type(minutes) is not int or not 1 <= minutes <= 1440:
+                raise ledger.RuleError("invalid_argument", "提醒间隔应为 1 到 1440 分钟")
+            target = now + timedelta(minutes=minutes)
+        else:
+            parsed = ledger.observed(args["at"], allow_future=True)
+            if len(parsed) == 10:
+                raise ledger.RuleError("invalid_argument", "请填写带时区的提醒时间")
+            target = datetime.fromisoformat(parsed)
+        if not args["text"].strip():
             raise ledger.RuleError("invalid_argument", "请填写提醒内容和带时区的时间")
-        when = clock.real.iso(datetime.fromisoformat(parsed))
+        when = clock.real.iso(target)
         # Natural-key guard: the same reminder (same time, same text once whitespace is ignored) is set only once,
         # even when the model retries with a new request id.
         norm = "".join(args["text"].split())
@@ -63,7 +75,7 @@ def reminder(patient, args):
                         "say": "这个提醒已经设过了，不用再设。"}
         reminder_id = conn.execute(
             "INSERT INTO reminders(patient,at,text,created_at) VALUES (?,?,?,?)",
-            (patient, when, args["text"], clock.real.iso()),
+            (patient, when, args["text"], clock.real.iso(now)),
         ).lastrowid
         return {"data": {"id": reminder_id, "at": when, "text": args["text"]}, "say": "提醒已设置。"}
 

@@ -110,6 +110,7 @@ export function newsCard(item) {
   source.append(`${display(sourceName)}${item.date ? ` · ${day(item.date)}` : ""}`);
   const original = sourceLink(item.url, "查看原文");
   if (original) source.append(original);
+  if (item.also_count > 0) source.append(element("span", `另见 ${item.also_count} 条`));
   card.append(source);
   if (!item.pushed) return card;
   const actions = element("div", "", "card-actions");

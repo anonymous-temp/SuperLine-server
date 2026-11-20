@@ -11,6 +11,7 @@ import uuid
 import zipfile
 import zlib
 from collections.abc import Mapping
+from datetime import datetime
 from io import BytesIO
 from pathlib import PurePosixPath
 
@@ -37,6 +38,12 @@ ACCEPT = ("image/jpeg", "image/png", "application/pdf", DOCX, "text/plain")
 MIME_BY_SUFFIX = {".pdf": "application/pdf", ".docx": DOCX, ".txt": "text/plain",
                   ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
                   ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heif"}
+GENERIC_NAME = re.compile(
+    r"(?:(?:img|image|photo|picture|screenshot|scan|report|upload|document|file|camera|pxl|snap|dsc|mvimg)"
+    r"[-_ .]*(?:[\d_-]+)?|[\d_ .-]+)", re.I,
+)
+DOCUMENT_LABELS = {"application/pdf": "PDF 文件", DOCX: "Word 文档", "text/plain": "文本文件"}
+REPORT_WORD = re.compile(r"\b(?:lab|labs|blood|bloodwork|clinic|hospital|results?|psa|testosterone|glucose)\b", re.I)
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS lab_imports (
     doc_id TEXT PRIMARY KEY REFERENCES uploads(id) ON DELETE CASCADE,
@@ -75,14 +82,22 @@ def _basename(name):
     return PurePosixPath((name or "").replace("\\", "/")).name
 
 
-def _filename(name, device_token=None):
+def _display_name(name, mime, uploaded_at, device_token):
     name = "".join(char for char in _basename(name) if char.isprintable())
     if device_token:
         name = name.replace(device_token, "[凭证]")
     name = confirmations.TOKEN.sub("[凭证]", name)
     name = re.sub(r"(?:Bearer[ _-]+[A-Za-z0-9_.~-]+|eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}|[A-Za-z0-9_-]{24,})",
                   "[凭证]", name, flags=re.I)
-    return name[:100] or "报告"
+    stem = PurePosixPath(name).stem.replace("[凭证]", "").strip(" -_.")
+    words = re.sub(r"[_.-]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stem))
+    separated_words = re.findall(r"\b[A-Z]?[a-z]{3,}\b", re.sub(r"[_.-]", " ", stem))
+    human_readable = (re.search(r"[\u3400-\u9fff]", stem) or REPORT_WORD.search(words)
+                      or len(separated_words) >= 2)
+    if human_readable and not GENERIC_NAME.fullmatch(stem):
+        return name[:100]
+    label = "化验单照片" if mime.startswith("image/") else DOCUMENT_LABELS.get(mime, "化验单文件")
+    return f"{label}（{uploaded_at:%m-%d %H:%M}）"
 
 
 def _valid_docx(content):
@@ -279,16 +294,21 @@ def _payload(row):
 
 def enrich_card(patient, card, device_token):
     data = card["data"]
-    source = data.get("source") or {}
-    source["file_name"] = _filename(source.get("file_name"), device_token)
-    row = _find(db.connect(), patient, "proposal_id", data["proposal_id"])
+    source = data["source"] = data.get("source") or {}
+    conn = db.connect()
+    row = _find(conn, patient, "proposal_id", data["proposal_id"])
+    upload = conn.execute("SELECT mime,created_at FROM uploads WHERE id=?", (row["doc_id"],)).fetchone() if row else None
+    name = source.get("file_name")
+    mime = upload["mime"] if upload else MIME_BY_SUFFIX.get(PurePosixPath(_basename(name)).suffix.lower(), "")
+    stamp = datetime.fromisoformat(upload["created_at"] if upload else card["created_at"]).astimezone(clock.WALL_TZ)
+    source["file_name"] = _display_name(name, mime, stamp, device_token)
     if row is None:
         return
     payload = _payload(row)
     data.update({key: payload[key] for key in ("items", "writable_count", "status", "receipt")})
 
 
-def _persist(patient, digest, filename, mime, content, pages, parsed):
+def _persist(patient, digest, filename, mime, content, pages, parsed, uploaded_at):
     doc_id, proposal_id = "doc_" + uuid.uuid4().hex, ids.new_proposal()
     folder = CONFIG.home / "uploads"
     folder.mkdir(exist_ok=True, parents=True)
@@ -301,7 +321,8 @@ def _persist(patient, digest, filename, mime, content, pages, parsed):
             if _reusable(row):
                 return _payload(row)
             path.write_bytes(content)
-            conn.execute("INSERT INTO uploads VALUES(?,?,?,?,?)", (doc_id, patient, str(path), mime, clock.real.iso()))
+            conn.execute("INSERT INTO uploads VALUES(?,?,?,?,?)",
+                         (doc_id, patient, str(path), mime, clock.real.iso(uploaded_at)))
             card_id = store.create_card(patient, "confirm.labs", "核对化验单",
                                         {"proposal_id": proposal_id, "items": items, "writable_count": writable_count,
                                          "source": {"file_name": filename, "pages": pages}}, conn=conn)
@@ -322,6 +343,7 @@ async def process(request, filename, mime, content):
 
     if len(content) > MAX_UPLOAD:
         raise ledger.RuleError("invalid_argument", "单个文件最多 10 MB")
+    uploaded_at = clock.real.now().astimezone(clock.WALL_TZ)
     patient = request.state.patient
     mime = (mime or "").split(";", 1)[0].strip().lower()
     if mime in ("", "application/octet-stream"):
@@ -335,8 +357,9 @@ async def process(request, filename, mime, content):
         file = await run_in_threadpool(_outbound, mime, content)
         text, pages = await _ocr(file)
         items = await _structure(request, text)
-        display_name = _filename(filename, request.state.device_token)
-        return _persist(patient, digest, display_name, mime, content, 1 if mime.startswith("image/") else pages, items)
+        display_name = _display_name(filename, mime, uploaded_at, request.state.device_token)
+        return _persist(patient, digest, display_name, mime, content, 1 if mime.startswith("image/") else pages,
+                        items, uploaded_at)
 
 
 def preview(patient, doc_id):

@@ -229,15 +229,13 @@ async def test_memory_tools_bound_platform_awaits(name, args, monkeypatch, s1_ho
     monkeypatch.setattr(base, "get_memory", lambda: adapter)
     monkeypatch.setattr(memory, "PLATFORM_TIMEOUT", .02)
     monkeypatch.setattr(memory, "WRITE_TIMEOUT", .02)
-    monkeypatch.setattr(memory, "SAVE_RETRY_ATTEMPTS", 0)
     if name == "mem_remember":
-        # A timed-out write may still complete on the platform (idempotent by request id): report "saving", not failure.
+        monkeypatch.setattr(memory, "REMEMBER_ACK_TIMEOUT", .02)
         try:
             result = await asyncio.wait_for(memory.HANDLERS[name](CTX, args), .5)
-        except ToolError as exc:
-            assert exc.code == "unavailable"
-        else:
             assert result["data"]["status"] == "saving"
+        finally:
+            await memory.close_context_cache()
         return
     if name in ("mem_open", "mem_recall"):
         result = await asyncio.wait_for(memory.HANDLERS[name](CTX, args), .5)

@@ -1,4 +1,5 @@
 """Round 3 trial ingestion, refresh, screening, and public interfaces."""
+import asyncio
 from collections import Counter
 from datetime import date
 import json
@@ -245,8 +246,11 @@ async def test_scheduled_refresh_once_per_slot_and_manual_trigger(tmp_db, s1_hom
     assert len(calls) == 1
     assert await refresh.execute("refresh", hour=3) == {"skipped": "daily_slot_complete"}
     with refresh.maintenance_lock() as locked:
-        assert locked and await refresh.execute("refresh") == {"skipped": "maintenance_in_progress"}
-    await refresh.execute("refresh")
+        assert locked
+        manual = asyncio.create_task(refresh.execute("refresh"))
+        await asyncio.sleep(0)
+        assert not manual.done()
+    assert (await asyncio.wait_for(manual, 2))["sources"]["ctgov"]["status"] == "succeeded"
     wall_clock.set("2026-11-21T03:00:00+08:00")
     await refresh.execute("refresh", hour=3)
     assert len(calls) == 3
@@ -312,3 +316,48 @@ async def test_evimed_nct_discovery_uses_full_china_registry_record(tmp_db):
         assert row["title_zh"] == "前列腺术后训练" and row["enrollment"] == 48
         assert row["eligibility"]["exclusion"] == ["Active infection"]
         assert row["sources"] == ["ctgov_api_v2", "evimed_ctgov"]
+
+
+async def test_translation_gets_lock_between_screening_batches(tmp_db, s1_home, monkeypatch):
+    store = v2.Store(tmp_db)
+    source_rows = [sources.ct_record(study(f"NCT0900000{i}", title=f"Radical prostatectomy study {i}"))
+                   for i in range(1, 6)]
+    store.upsert(source_rows)
+    monkeypatch.setattr(refresh, "catalogue", lambda: store)
+    monkeypatch.setattr(refresh, "_read_key", lambda _: "test-key")
+    monkeypatch.setattr(refresh, "LOCK_RETRY_S", 0.001, raising=False)
+    screen_started, finish_screen = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def respond(request):
+        payload = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        if "criteria" in payload:
+            calls.append("screen")
+            if calls == ["screen"]:
+                screen_started.set()
+                await finish_screen.wait()
+            result = {"what": "术后训练", "criteria": [
+                {"id": criterion["id"], "verdict": "uncertain", "reason": "信息不足",
+                 "needs": "近期评估", "fact_ids": []}
+                for criterion in payload["criteria"]
+            ]}
+        else:
+            calls.append("title")
+            assert "facts" not in payload
+            result = {"title_zh": "前列腺癌研究"}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(result)}}]})
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(refresh.httpx, "AsyncClient",
+                        lambda **kwargs: async_client(transport=httpx.MockTransport(respond)))
+    assess = asyncio.create_task(refresh.execute("assess"))
+    await asyncio.wait_for(screen_started.wait(), 2)
+    translate = asyncio.create_task(refresh.execute("translate"))
+    await asyncio.sleep(0)
+    assert not translate.done()
+    finish_screen.set()
+    assessed, translated = await asyncio.wait_for(asyncio.gather(assess, translate), 3)
+    assert assessed["assessed"] == translated["translated"] == 5
+    assert calls == ["screen"] * 2 + ["title"] * 5 + ["screen"] * 3
+    assert store.conn.execute("SELECT count(*) FROM trial_v2_translations").fetchone()[0] == 5
+    assert {entry["result"]["failed"] for entry in store.status()} == {0}

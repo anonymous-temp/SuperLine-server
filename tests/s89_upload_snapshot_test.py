@@ -31,7 +31,7 @@ def test_upload_png_uses_ocr_model_and_returns_confirm_card(client, monkeypatch)
     card = client.get(path, headers=DEVICE).json()
     assert card["type"] == "confirm.labs" and card["card_id"] == result["card_id"]
     assert card["data"]["items"] == result["items"]
-    assert card["data"]["source"] == {"file_name": "report.png", "pages": 1}
+    assert card["data"]["source"] == {"file_name": "化验单照片（11-18 08:00）", "pages": 1}
     assert client.get(path, headers=OTHER).status_code == 404
     assert not [f for f in ledger.facts(PATIENT) if f["source_ref"] == result["doc_id"]]
 

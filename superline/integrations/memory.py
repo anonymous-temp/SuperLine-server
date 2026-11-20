@@ -82,6 +82,10 @@ class MemoryRejected(Exception):
         self.status = status
 
 
+class RememberUnconfirmed(Unavailable):
+    """The platform may have accepted a remember without returning a usable receipt."""
+
+
 # --------------------------------------------------------------------------- helpers
 
 def to_cn_iso(value: str | None) -> str | None:
@@ -373,6 +377,7 @@ class PlatformAdapter:
         headers = {"Authorization": f"Bearer {self._key}", "X-Subject": subject,
                    "X-Request-Id": "sl-" + uuid.uuid4().hex[:20]}
         attempts = len(self._backoff) + 1 if retry else 1
+        uncertain_error = RememberUnconfirmed if method == "POST" and path == "/remember" else Unavailable
         last: str = "unknown"
         for i in range(attempts):
             try:
@@ -382,12 +387,15 @@ class PlatformAdapter:
                 if i + 1 < attempts:
                     await asyncio.sleep(self._backoff[i])
                     continue
-                raise Unavailable(last) from None
+                raise uncertain_error(last) from None
             status = resp.status_code
             log.debug("memory %s %s -> %s platform_request=%s", method, path, status,
                       resp.headers.get("X-Open-Science-Request-Id"))
             if resp.is_success:
-                return response_object(resp, expected)
+                try:
+                    return response_object(resp, expected)
+                except Unavailable as exc:
+                    raise uncertain_error(str(exc)) from None
             code, message = self._error_of(resp)
             if status == 503 and code == "agent_memory_disabled":
                 raise Unavailable("memory API disabled for this key")
@@ -400,7 +408,7 @@ class PlatformAdapter:
                         delay = max(delay, min(float(ra), 10.0))
                     await asyncio.sleep(delay)
                     continue
-                raise Unavailable(f"platform answered {last}")
+                raise uncertain_error(f"platform answered {last}")
             if status == 404 and ok404 and code == "memory_not_found":
                 return None
             if status == 409 and ok_confirmed:
@@ -488,9 +496,12 @@ class PlatformAdapter:
         data = await self._request("POST", "/remember", subject, json_body={
             "statement": statement,
             "source": {"client": CLIENT, "sessionId": session_id, "messageId": message_id, "saidAt": said_at}})
-        state = _fields(data.get("pending"), {"state": str})["state"]
+        try:
+            state = _fields(data.get("pending"), {"state": str})["state"]
+        except Unavailable as exc:
+            raise RememberUnconfirmed(str(exc)) from None
         if state not in {"queued", "submitting", "pending", "completed", "uncertain"}:
-            raise Unavailable("memory platform did not accept the statement")
+            raise RememberUnconfirmed("memory platform returned an unknown remember state")
         return {"line_id": LINE_PREFIX + PENDING_PREFIX + message_id, "category": category, "text": text or statement,
                 "state": state, "message_id": message_id, "pending": state != "completed"}
 

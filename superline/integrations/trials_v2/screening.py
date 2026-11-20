@@ -1,5 +1,8 @@
 """Cache translations and preliminary screening against de-identified ledger facts."""
+import asyncio
 from collections import Counter
+from contextlib import nullcontext
+from itertools import batched
 import json
 import re
 
@@ -38,6 +41,8 @@ SCREEN_PROMPT = (
     "(concise Chinese naming the missing evidence for uncertain, null otherwise). Do not advise care or promise enrollment."
 )
 SCREEN_VERSION = 2
+ENRICH_BATCH_SIZE = 2
+MODEL_DEADLINE_S = 75
 CJK = re.compile(r"[\u3400-\u9fff]")
 
 
@@ -186,11 +191,12 @@ class Model:
 
     async def ask(self, task, prompt, data, max_tokens):
         self.calls[task] += 1
-        response = await self.http.post(self.url, headers={"Authorization": f"Bearer {self.key}"}, json={
-            "model": MODEL, "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": dump(data)}],
-            "temperature": 0, "thinking": {"type": "disabled"}, "response_format": {"type": "json_object"},
-            "max_tokens": max_tokens, "stream": False,
-        })
+        async with asyncio.timeout(MODEL_DEADLINE_S):
+            response = await self.http.post(self.url, headers={"Authorization": f"Bearer {self.key}"}, json={
+                "model": MODEL, "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": dump(data)}],
+                "temperature": 0, "thinking": {"type": "disabled"}, "response_format": {"type": "json_object"},
+                "max_tokens": max_tokens, "stream": False,
+            })
         response.raise_for_status()
         payload = response.json()
         usage = payload.get("usage")
@@ -207,44 +213,64 @@ class Model:
         return result
 
 
-MODEL_ERRORS = (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError)
+MODEL_ERRORS = (httpx.HTTPError, TimeoutError, ValueError, KeyError, IndexError, TypeError, AttributeError)
 
 
-async def enrich(store, model, *, scope="all", tasks=("title", "screen"), facts=None):
+async def _screen(store, model, row, numbered_facts, facts_hash):
+    if not (criteria := criteria_for(row)):
+        return False
+    tid = row["trial_id"]
+    key = assessment_key(row, criteria, facts_hash)
+    if store.assessment(ids.ZHOU, tid, key) is not None:
+        return False
+    data = {"as_of": clock.real.today().isoformat(), "title": row["title_zh"] or row["title_en"],
+            "criteria": criteria, "facts": numbered_facts}
+    for attempt in range(2):
+        try:
+            result = validate_screen(await model.ask("screen", SCREEN_PROMPT, data, 16384), criteria, numbered_facts)
+        except MODEL_ERRORS:
+            if attempt:
+                raise
+        else:
+            store.save_assessment(ids.ZHOU, tid, key, result)
+            return True
+
+
+async def enrich(store, model, *, scope="all", tasks=("title", "screen"), facts=None,
+                 lock_for=lambda _: nullcontext(), still_current=lambda: True, translation_priority=None):
     from .view import concerns_prostate_cancer
 
     report = {"translated": 0, "assessed": 0, "failed": 0, "errors": {}, "model_calls": {}, "model_tokens": {}}
     if not model.key:
         return {**report, "failed": 1, "errors": {"model:missing_key": 1}}
     errors = Counter()
-    facts = facts_for(ids.ZHOU) if facts is None else facts
+    facts = facts_for(ids.ZHOU) if facts is None and "screen" in tasks else facts or []
     facts_hash = digest(facts)
     numbered_facts = [{**fact, "id": index} for index, fact in enumerate(facts, start=1)]
-    for row in store.rows():
-        if scope == "visible" and row["relevance_tier"] == "C":
-            continue
-        tid = row["trial_id"]
-        if "title" in tasks and row["relevance_tier"] in ("A", "B") and concerns_prostate_cancer(row):
-            try:
-                report["translated"] += await _translate(store, model, row)
-            except MODEL_ERRORS:
-                errors["model:title"] += 1
-        if "screen" not in tasks or not (criteria := criteria_for(row)):
-            continue
-        key = assessment_key(row, criteria, facts_hash)
-        if store.assessment(ids.ZHOU, tid, key) is not None:
-            continue
-        data = {"as_of": clock.real.today().isoformat(), "title": row["title_zh"] or row["title_en"],
-                "criteria": criteria, "facts": numbered_facts}
-        for _ in range(2):
-            try:
-                result = validate_screen(await model.ask("screen", SCREEN_PROMPT, data, 16384), criteria, numbered_facts)
-            except MODEL_ERRORS:
-                continue
-            store.save_assessment(ids.ZHOU, tid, key, result)
-            report["assessed"] += 1
-            break
-        else:
-            errors["model:screen"] += 1
+    trial_ids = [row["trial_id"] for row in store.rows()]
+    if "title" in tasks:
+        async with translation_priority or nullcontext():
+            for batch in batched(trial_ids, ENRICH_BATCH_SIZE):
+                async with lock_for("title"):
+                    for tid in batch:
+                        row = store.get(tid)
+                        if row["relevance_tier"] in ("A", "B") and concerns_prostate_cancer(row):
+                            try:
+                                report["translated"] += await _translate(store, model, row)
+                            except MODEL_ERRORS:
+                                errors["model:title"] += 1
+    if "screen" in tasks:
+        for batch in batched(trial_ids, ENRICH_BATCH_SIZE):
+            async with lock_for("screen"):
+                if not still_current():
+                    break
+                for tid in batch:
+                    row = store.get(tid)
+                    if scope == "visible" and row["relevance_tier"] == "C":
+                        continue
+                    try:
+                        report["assessed"] += await _screen(store, model, row, numbered_facts, facts_hash)
+                    except MODEL_ERRORS:
+                        errors["model:screen"] += 1
     return {**report, "failed": sum(errors.values()), "errors": dict(errors),
             "model_calls": dict(model.calls), "model_tokens": dict(model.tokens)}

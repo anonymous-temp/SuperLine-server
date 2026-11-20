@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 import uuid
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
@@ -67,7 +68,7 @@ def normalize_item(raw: dict) -> dict:
     """Platform card -> contract item {item_id, title, summary, url, source, published_at, topics, language}."""
     if not isinstance(raw, dict) or type(raw.get("id")) not in (str, int) or raw["id"] == "":
         raise Unavailable("frontier item is missing its id")
-    for key in ("titleZh", "title", "titleRaw", "summary", "url", "sourceType", "lang",
+    for key in ("titleZh", "title", "titleRaw", "summary", "abstractZh", "abstract", "url", "sourceType", "lang",
                 "publishedAt", "timelineAt", "evidenceType"):
         if raw.get(key) is not None and not isinstance(raw[key], str):
             raise Unavailable("frontier item has invalid text fields")
@@ -89,6 +90,7 @@ def normalize_item(raw: dict) -> dict:
         "item_id": "fr:" + str(raw["id"]),
         "title": raw.get("titleZh") or raw.get("title") or raw.get("titleRaw") or "",
         "summary": raw.get("summary") or "",
+        "abstract": raw.get("abstractZh") or raw.get("abstract"),
         "url": raw.get("url") or "",
         "source": src_name or raw.get("sourceType") or "",
         "published_at": clock.real.iso(pub) if pub else None,
@@ -225,14 +227,20 @@ def _dedupe(items: list[dict]) -> list[dict]:
     return out
 
 
-PRECLINICAL = re.compile(
-    r"临床前|动物(?:实验|模型|研究)|小鼠|大鼠|裸鼠|斑马鱼|细胞(?:系|株|培养|实验)|体外(?:实验|研究)|"
-    r"\b(?:preclinical|pre-clinical|in vitro|mice|mouse|murine|rats?|rodents?|"
-    r"animal (?:stud(?:y|ies)|model|experiment)|cell (?:lines?|culture))\b", re.I,
-)
+RESEARCH_FILTERS = {
+    "preclinical": r"临床前|\b(?:preclinical|pre-clinical)\b",
+    "animal": (r"动物(?:实验|模型|研究)|小鼠|大鼠|裸鼠|斑马鱼|"
+               r"\b(?:mice|mouse|murine|rats?|rodents?|animal (?:stud(?:y|ies)|models?|experiments?))\b"),
+    "cell": (r"细胞(?:系|株|培养|实验)|体外(?:实验|研究)|类器官|"
+             r"\b(?:in vitro|cell (?:lines?|culture)|organoids?)\b"),
+    "mechanism": (r"机制|通路|可塑性|tRNA|"
+                  r"\b(?:mechanistic|molecular mechanisms?|signaling pathways?|(?:cellular|cell) plasticity)\b"),
+}
+PRECLINICAL = re.compile("|".join(RESEARCH_FILTERS.values()), re.I)
 HUMAN_RESEARCH = re.compile(
-    r"人体(?:研究|试验)|\d+\s*(?:例|名)患者|临床(?:试验|研究|随访)(?:纳入|报告|发现|显示)|"
-    r"患者(?:接受了|已入组)|\b(?:in human participants|clinical trial (?:enrolled|found|reported)|"
+    r"人体(?:研究|试验)|\d+\s*(?:例|名)患者|(?:临床|随机|[一二三四ⅠⅡⅢⅣ1-4]期)(?:试验|研究|随访)"
+    r"(?:纳入|报告|发现|显示|结果)|患者(?:接受了|已入组)|"
+    r"\b(?:in human participants|clinical trial (?:enrolled|found|reported)|"
     r"patients? (?:were|underwent))\b", re.I,
 )
 EMPTY_NEWS = re.compile(
@@ -251,9 +259,11 @@ def _clinical_news(item):
     evidence = item.get("evidence_type") or ""
     title = " ".join(item.get(key) or "" for key in ("title", "title_raw"))
     summary = item.get("summary") or ""
+    abstract = item.get("abstract") or ""
+    evidence_text = " ".join((summary, abstract))
     return (_has_news_content(item.get("title")) and not PRECLINICAL.search(evidence)
             and (not PRECLINICAL.search(title) or HUMAN_RESEARCH.search(title))
-            and (not PRECLINICAL.search(summary) or HUMAN_RESEARCH.search(summary))
+            and (not PRECLINICAL.search(evidence_text) or HUMAN_RESEARCH.search(evidence_text))
             and (not summary.strip() or _has_news_content(summary)))
 
 
@@ -263,14 +273,56 @@ def _authority(item):
         host = urlsplit(item.get("url") or "").hostname or ""
     except ValueError:
         host = ""
-    if (re.search(r"\b(?:journal|peer.reviewed|pubmed|regulatory|guideline)\b|期刊|学报|监管机构|指南", source)
+    if (re.search(r"\b(?:journal|peer.reviewed|pubmed|regulatory|guideline)\b|期刊|杂志|学报(?!道)|监管机构|指南", source)
+            or any(kind == "journal" for kind, _, _ in _venues(source))
             or host in {"pubmed.ncbi.nlm.nih.gov", "doi.org", "fda.gov", "www.fda.gov"}):
         return 4
-    if re.search(r"\b(?:conference|congress|esmo|asco|registry|university)\b|大会|学会|注册库|大学", source):
+    if (re.search(r"\b(?:conference|congress|registry|university)\b|大会|学会|注册库|大学", source)
+            or any(kind == "conference" for kind, _, _ in _venues(source))):
         return 3
     if re.search(r"\b(?:preprint|press release|hospital)\b|预印本|医院", source):
         return 2
     return 1
+
+
+STUDY_NAMES = {
+    "dasl-hicap": r"\bdasl[-–—\s]*hicap\b",
+    "arasens": r"\barasens\b",
+    "aranote": r"\baranote\b",
+    "aramis": r"\baramis\b",
+    "arastep": r"\barastep\b",
+    "titan": r"\btitan\b",
+    "spartan": r"\bspartan\b",
+    "atlas": r"\batlas\b",
+    "embark": r"\bembark\b",
+}
+VENUE_NAMES = {
+    ("conference", "asco-gu"): r"\basco[ -]*gu\b|asco 泌尿|美国临床肿瘤学会泌尿",
+    ("conference", "asco"): r"\basco(?![ -]*gu\b)\b|美国临床肿瘤学会(?!泌尿)",
+    ("conference", "esmo"): r"\besmo\b|欧洲肿瘤内科学会",
+    ("conference", "astro"): r"\bastro\b|美国放射肿瘤学会",
+    ("conference", "eau"): r"\beau\b|欧洲泌尿外科学会",
+    ("journal", "nejm"): r"\bnejm\b|new england journal of medicine|新英格兰医学杂志",
+    ("journal", "lancet"): r"\blancet\b|柳叶刀",
+    ("journal", "jco"): r"\bjco\b|journal of clinical oncology|临床肿瘤学杂志",
+    ("journal", "jama"): r"\bjama\b|美国医学会杂志",
+    ("journal", "nature"): r"\bnature\b|《自然》",
+    ("journal", "european-urology"): r"european urology|欧洲泌尿科学",
+}
+VENUE_PATTERNS = [(kind, name, re.compile(pattern, re.ASCII)) for (kind, name), pattern in VENUE_NAMES.items()]
+STUDY_PATTERNS = [(name, re.compile(pattern, re.ASCII)) for name, pattern in STUDY_NAMES.items()]
+PERCENT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*%")
+HAZARD_RATIO = re.compile(r"(?:\bhr\b|hazard ratio|风险比)\s*(?:[=:：为]\s*)?(\d+(?:\.\d+)?)")
+
+
+def _venues(text):
+    venues = set()
+    for kind, name, pattern in VENUE_PATTERNS:
+        for match in pattern.finditer(text):
+            nearby = text[max(0, match.start() - 10):match.end() + 10]
+            year = re.search(r"\b20\d{2}\b", nearby, re.ASCII) if kind == "conference" else None
+            venues.add((kind, name, year[0] if year else None))
+    return venues
 
 
 def _news_keys(item):
@@ -279,14 +331,46 @@ def _news_keys(item):
         value = item.get(key)
         if isinstance(value, (int, str)) and (value := str(value).strip().casefold()):
             keys.add((key, value.split("#")[0] if key == "url" else value))
+    title = " ".join(item.get(key) or "" for key in ("title", "title_raw"))
+    title_text = unicodedata.normalize("NFKC", title).casefold()
+    text = " ".join((title_text, *(unicodedata.normalize("NFKC", item.get(key) or "").casefold()
+                                  for key in ("summary", "abstract"))))
+    drugs = {drug["key"] for drug in TERMS["drugs"] if _hits(title_text, drug["terms"])}
+    if not drugs:
+        drugs = {drug["key"] for drug in TERMS["drugs"] if _hits(text, drug["terms"])}
+    studies = {name for name, pattern in STUDY_PATTERNS if pattern.search(text)}
+    metrics = {(kind, float(value)) for kind, pattern in (("percent", PERCENT), ("hr", HAZARD_RATIO))
+               for value in (pattern.findall(title_text) or pattern.findall(text))}
+    venues = _venues(" ".join((text, str(item.get("source") or "").casefold())))
     titles = [re.sub(r"[\W_]+", "", (item.get(key) or "").casefold()) for key in ("title", "title_raw")]
-    return keys, [title for title in titles if title]
+    return keys, [title for title in titles if title], drugs, studies, metrics, venues
 
 
 def _same_news(first, second):
-    keys, titles = first
-    other_keys, other_titles = second
-    return bool(keys & other_keys) or any(
+    keys, titles, drugs, studies, metrics, venues = first
+    other_keys, other_titles, other_drugs, other_studies, other_metrics, other_venues = second
+    common_keys = keys & other_keys
+    if any(kind != "study_id" for kind, _ in common_keys):
+        return True
+    same_metric = bool(metrics & other_metrics)
+    for unit in ("percent", "hr"):
+        values = {value for kind, value in metrics if kind == unit}
+        other_values = {value for kind, value in other_metrics if kind == unit}
+        if values and other_values and not values & other_values:
+            return False
+    if studies and other_studies and not studies & other_studies:
+        return False
+    if common_keys or studies & other_studies:
+        return True
+    if drugs and drugs == other_drugs and same_metric:
+        for kind in ("conference", "journal"):
+            left = {(name, year) for category, name, year in venues if category == kind}
+            right = {(name, year) for category, name, year in other_venues if category == kind}
+            if left and right and not any(a == b and (y == z or not y or not z)
+                                          for a, y in left for b, z in right):
+                return False
+        return True
+    return any(
         a == b or (min(len(a), len(b)) >= 15 and min(len(a), len(b)) / max(len(a), len(b)) >= .85
                    and SequenceMatcher(None, a, b, autojunk=False).ratio() >= .88)
         for a in titles for b in other_titles
@@ -299,13 +383,20 @@ def _patient_news(patient, items):
     ordered = sorted((item for item in items if _clinical_news(item)),
                      key=lambda item: (_authority(item), _has_news_content(item.get("summary")),
                                        item.get("published_at") or "", item["item_id"]), reverse=True)
-    kept, seen = [], []
+    groups, seen = [], set()
     for item in ordered:
+        item_id = item["item_id"]
+        if item_id in seen:
+            continue
+        seen.add(item_id)
         keys = _news_keys(item)
-        if not any(_same_news(keys, previous) for previous in seen):
-            kept.append(item)
-        seen.append(keys)
-    return kept
+        for _, previous, related in groups:
+            if _same_news(keys, previous):
+                related.update({item_id, *item.get("related_ids", ())})
+                break
+        else:
+            groups.append((item, keys, set(item.get("related_ids", ()))))
+    return [{**item, "related_ids": sorted(related - {item["item_id"]})} for item, _, related in groups]
 
 
 # Fixture items: clearly fictional sources under example.org. (id, hours_ago, title, summary, topics, source)
@@ -810,7 +901,7 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
     pushed_ids = {r[0] for r in db.connect().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
     cands = []
     for it in _patient_news(patient, stored_items(now=n)):
-        if it["item_id"] in pushed_ids:
+        if pushed_ids.intersection([it["item_id"], *it.get("related_ids", [])]):
             continue
         sc = score_item(it, prof, interests)
         if sc["relevant"] and sc["topic"] not in blocked:
@@ -975,6 +1066,8 @@ def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
            "source": {"name": it.get("source") or "", "url": it.get("url") or "", "date": pub.date().isoformat() if pub else None}}
     if sc:
         out["why"] = "；".join(sc["reasons"])
+    if related := it.get("related_ids"):
+        out["also_count"] = len(related)
     return out
 
 
@@ -1099,7 +1192,7 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
                 continue
             similar = _with_similarity(verdict, item, prof)["similar"]
             if rw := _rewrite_variant(_json_col(item_id, "rewrite_json"), similar):
-                matches[item_id] = (rank, _card_item(item, rw, score))
+                matches[item_id] = (rank, item, rw, score)
                 seen.add(item_id)
                 if len(matches) >= limit:
                     break
@@ -1112,7 +1205,7 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
         seen.add(item["item_id"])
         try:
             if rw := await _search_rewrite(item, prof, interests, key):
-                matches[item["item_id"]] = (rank, _card_item(item, rw, score))
+                matches[item["item_id"]] = (rank, item, rw, score)
         except Unavailable:
             unavailable = True
 
@@ -1142,8 +1235,9 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
         unavailable = True
     if unavailable and not (matches or timed_out):
         raise Unavailable("frontier search or rewrite unavailable")
-    ordered = sorted(matches.values(), key=lambda match: match[0], reverse=True)
-    return [item for _, item in ordered[:limit]], timed_out
+    grouped = _patient_news(patient, (item for _, item, _, _ in matches.values()))
+    grouped.sort(key=lambda item: matches[item["item_id"]][0], reverse=True)
+    return [_card_item(item, *matches[item["item_id"]][2:]) for item in grouped[:limit]], timed_out
 
 
 def todays_pushes(patient: str) -> list[dict]:
@@ -1170,11 +1264,12 @@ def foryou_view(patient: str) -> list[dict]:
         (patient,),
     )
     pushes = {row["item_id"]: row for row in rows}
-    out = []
-    items = stored_items(FEED_DAYS)
-    scores = {item["item_id"]: score_item(item, profile, interests) for item in items}
-    for it in _patient_news(patient, [item for item in items if scores[item["item_id"]]["relevant"]]):
+    eligible = []
+    for it in stored_items(FEED_DAYS):
         item_id = it["item_id"]
+        score = score_item(it, profile, interests)
+        if not score["relevant"]:
+            continue
         verdict = _json_col(item_id, "relevance_json").get(relevance_key)
         if verdict and not verdict["yes"]:
             continue
@@ -1185,14 +1280,21 @@ def foryou_view(patient: str) -> list[dict]:
         elif rewrite_data:
             one_line = rewrite_data["sentences"][0]
         else:
-            summary = " ".join((it.get("summary") or "").split())
+            summary = " ".join((it.get("summary") or it.get("abstract") or "").split())
             sentences = re.split(r"(?<=[。！？!?])|(?<=\.)\s+", summary)
             one_line = next((sentence.strip() for sentence in sentences if _has_news_content(sentence)), "")
         if patient == ids.ZHOU and not _has_news_content(one_line):
             continue
+        eligible.append({**it, "one_line": one_line, "relevance": score["score"]})
+    out = []
+    for it in _patient_news(patient, eligible):
+        item_id = it["item_id"]
+        push = pushes.get(item_id)
         date = _parse_dt(it["published_at"]).date().isoformat()
-        item = {"item_id": item_id, "title": it["title"], "one_line": one_line, "source": it.get("source") or "",
-                "date": date, "url": it.get("url") or "", "relevance": scores[item_id]["score"], "pushed": push is not None}
+        item = {"item_id": item_id, "title": it["title"], "one_line": it["one_line"], "source": it.get("source") or "",
+                "date": date, "url": it.get("url") or "", "relevance": it["relevance"], "pushed": push is not None}
+        if related := it.get("related_ids"):
+            item["also_count"] = len(related)
         if push and push["feedback"]:
             item["feedback"] = push["feedback"]
         out.append(item)

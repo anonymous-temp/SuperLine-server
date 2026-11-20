@@ -22,7 +22,7 @@ async def no_sleep(_s):
 def _env(monkeypatch):
     clock.init("2026-11-18T08:00:00+08:00")
     patch_ledger(monkeypatch)
-    m.DONE_HOOKS.clear()
+    monkeypatch.setattr(m, "DONE_HOOKS", [])
 
 
 def make(platform: FakePlatform, tmp_db, **kw):

@@ -194,7 +194,7 @@ async def test_mirror_timeout_stops_polling_state_and_keeps_snapshot(setup, monk
 async def test_tool_pending_save_retry_and_page_edit_forget_restore_write_through(setup, monkeypatch):
     client, platform = setup
     platform.remember_gate = asyncio.Event()
-    monkeypatch.setattr(memory, "WRITE_TIMEOUT", .025)
+    monkeypatch.setattr(memory, "REMEMBER_WRITE_TIMEOUT", .025)
     monkeypatch.setattr(memory, "SAVE_RETRY_EVERY", .01)
     result = await memory.mem_remember(ToolContext(PATIENT, "slb-save-retry"), {"text": "喜欢早上散步"})
     assert result["data"]["status"] == "saving"

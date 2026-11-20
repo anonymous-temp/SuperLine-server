@@ -1,9 +1,10 @@
 """Daily registry refresh and background cache maintenance."""
 import asyncio
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager, nullcontext
 from datetime import date, timedelta
 import fcntl
+from itertools import batched
 import logging
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ from . import Store, catalogue, screening
 from .sources import CT_URL, EVIMED_URL, RegistryClient
 
 log = logging.getLogger(__name__)
+TRANSLATE, MANUAL, BACKGROUND = range(3)
+LOCK_RETRY_S = 0.1
 
 
 def daily_slot(now, hour):
@@ -33,17 +36,69 @@ def enabled():
     return os.environ.get("SUPERLINE_TRIALS_REFRESH", "1" if CONFIG.matching == "platform" else "0") == "1"
 
 
+def _try_lock(file, mode=fcntl.LOCK_EX):
+    try:
+        fcntl.flock(file, mode | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _lock_file(suffix=""):
+    return (CONFIG.home / f"trial-v2{suffix}.lock").open("a", encoding="utf-8")
+
+
 @contextmanager
 def maintenance_lock():
-    """Serialize the scheduler and operator commands across processes on the same home."""
-    path = CONFIG.home / "trial-v2.lock"
-    with path.open("a", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-        else:
-            yield True
+    """Probe the same cross-process lease used for catalogue writes and model batches."""
+    with _lock_file() as lock:
+        yield _try_lock(lock)
+
+
+@asynccontextmanager
+async def _priority_ticket(priority):
+    with _lock_file(f"-wait-{priority}") as ticket:
+        while not _try_lock(ticket, fcntl.LOCK_SH):
+            await asyncio.sleep(LOCK_RETRY_S)
+        yield
+
+
+@asynccontextmanager
+async def _batch_lock(priority):
+    """Yield the data lock to a waiting translation or operator at a batch boundary."""
+    with _lock_file() as lock:
+        async with _priority_ticket(priority):
+            while True:
+                with ExitStack() as probes:
+                    # Hold the probes until admission so a higher-priority waiter cannot slip in.
+                    higher = (probes.enter_context(_lock_file(f"-wait-{rank}")) for rank in range(priority))
+                    if all(_try_lock(file) for file in higher) and _try_lock(lock):
+                        break
+                await asyncio.sleep(LOCK_RETRY_S)
+        yield
+    await asyncio.sleep(0)
+
+
+@asynccontextmanager
+async def _refresh_lock():
+    """Share one registry refresh across processes without blocking translation or assessment."""
+    with _lock_file("-refresh") as lock:
+        while not _try_lock(lock):
+            await asyncio.sleep(LOCK_RETRY_S)
+        yield
+
+
+@asynccontextmanager
+async def _run_lifetime(store):
+    with _lock_file("-runs") as active:
+        with _lock_file("-runs-admission") as admission:
+            while not _try_lock(admission):
+                await asyncio.sleep(LOCK_RETRY_S)
+            # Only the first concurrent operation can account for runs left by a previous process.
+            if _try_lock(active):
+                store.finish_abandoned_runs(clock.real.iso())
+            fcntl.flock(active, fcntl.LOCK_SH)
+        yield
 
 
 def _read_key(path):
@@ -53,13 +108,25 @@ def _read_key(path):
         return None
 
 
-async def run(store, *, registry=None, model=None, operation="refresh", slot=None, scope="all", facts=None):
-    """Run one maintenance operation under the caller's exclusive maintenance lock."""
-    facts = screening.facts_for(ids.ZHOU) if facts is None else facts
+async def run(store, *, registry=None, model=None, operation="refresh", slot=None, scope="all", facts=None,
+              priority=None):
+    """Fetch registry data and enrich its cache in independently admitted batches."""
+    live_facts = facts is None and operation != "translate"
+    facts = screening.facts_for(ids.ZHOU) if live_facts else facts or []
+    facts_hash = screening.digest(facts)
+
+    def lock_for(task):
+        if priority is None:
+            return nullcontext()
+        return _batch_lock(TRANSLATE if task == "title" else priority)
+
+    def still_current():
+        return not live_facts or screening.digest(screening.facts_for(ids.ZHOU)) == facts_hash
+
     stamp = clock.real.now()
     run_id = store.start_run(clock.real.iso(stamp), operation, slot)
     report = {"added": 0, "updated": 0, "translated": 0, "assessed": 0, "failed": 0, "errors": {},
-              "model_calls": {}, "model_tokens": {}, "sources": {}, "facts_hash": screening.digest(facts)}
+              "model_calls": {}, "model_tokens": {}, "sources": {}, "facts_hash": facts_hash}
     errors = Counter()
     try:
         if registry is not None:
@@ -79,11 +146,24 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
                 status[source] = {"status": state, "records": len(records), "errors": dict(failures)}
                 errors.update(failures)
             supported = [row for tid, row in evimed.items() if tid.startswith("ChiCTR") or tid in ct or tid in known]
-            report["added"], report["updated"] = store.upsert(
-                [*ct.values(), *supported], watermark=stamp.date().isoformat() if not ct_errors else None)
+            # Keep the ClinicalTrials.gov/EviMed rows together for each trial as they are merged.
+            by_trial = {}
+            for row in [*ct.values(), *supported]:
+                by_trial.setdefault(row["trial_id"], []).append(row)
+            for batch in batched(by_trial.values(), 100):
+                async with lock_for("registry"):
+                    added, updated = store.upsert([row for rows in batch for row in rows])
+                    report["added"] += added
+                    report["updated"] += updated
+            if not ct_errors:
+                async with lock_for("registry"):
+                    store.upsert([], watermark=stamp.date().isoformat())
         if model is not None:
             tasks = {"translate": ("title",), "assess": ("screen",), "facts": ("screen",)}.get(operation, ("title", "screen"))
-            result = await screening.enrich(store, model, scope=scope, tasks=tasks, facts=facts)
+            translation_priority = nullcontext() if priority is None else _priority_ticket(TRANSLATE)
+            result = await screening.enrich(store, model, scope=scope, tasks=tasks, facts=facts,
+                                            lock_for=lock_for, still_current=still_current,
+                                            translation_priority=translation_priority)
             errors.update(result.pop("errors"))
             report.update(result)
     except asyncio.CancelledError:
@@ -103,10 +183,8 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
 async def execute(operation, *, hour=None, scope="all", facts=None, path=None):
     """Entry point shared by the server loop and maintenance CLI."""
     CONFIG.home.mkdir(parents=True, exist_ok=True)
-    with maintenance_lock() as locked:
-        if not locked:
-            return {"skipped": "maintenance_in_progress"}
-        if operation == "import":
+    if operation == "import":
+        async with _batch_lock(MANUAL):
             store = Store()
             added, updated = store.import_seed(once=True)
             if path:
@@ -114,21 +192,27 @@ async def execute(operation, *, hour=None, scope="all", facts=None, path=None):
                 added += extra_added
                 updated += extra_updated
             return {"added": added, "updated": updated, "total": len(store.rows())}
+    async with AsyncExitStack() as lifetime:
+        if operation == "refresh":
+            await lifetime.enter_async_context(_refresh_lock())
         store = catalogue()
         slot = None
         if hour is not None:
             slot = daily_slot(clock.real.now(), hour).isoformat()
             if slot <= (store.last_daily_slot() or ""):
                 return {"skipped": "daily_slot_complete"}
-        async with httpx.AsyncClient(timeout=httpx.Timeout(75, connect=10), trust_env=False) as http:
-            model = screening.Model(http, _read_key(CONFIG.secrets_dir / "deepseek.key"))
-            registry = None
-            if operation == "refresh":
-                key_path = Path(os.environ.get("SUPERLINE_TRIALS_EVIMED_KEY_FILE", CONFIG.secrets_dir / "evimed.key"))
-                registry = RegistryClient(http, _read_key(key_path),
-                                          ct_url=os.environ.get("SUPERLINE_TRIALS_CT_URL", CT_URL),
-                                          evimed_url=os.environ.get("SUPERLINE_TRIALS_EVIMED_URL", EVIMED_URL))
-            return await run(store, registry=registry, model=model, operation=operation, slot=slot, scope=scope, facts=facts)
+        await lifetime.enter_async_context(_run_lifetime(store))
+        http = await lifetime.enter_async_context(httpx.AsyncClient(timeout=httpx.Timeout(75, connect=10), trust_env=False))
+        model = screening.Model(http, _read_key(CONFIG.secrets_dir / "deepseek.key"))
+        registry = None
+        if operation == "refresh":
+            key_path = Path(os.environ.get("SUPERLINE_TRIALS_EVIMED_KEY_FILE", CONFIG.secrets_dir / "evimed.key"))
+            registry = RegistryClient(http, _read_key(key_path),
+                                      ct_url=os.environ.get("SUPERLINE_TRIALS_CT_URL", CT_URL),
+                                      evimed_url=os.environ.get("SUPERLINE_TRIALS_EVIMED_URL", EVIMED_URL))
+        priority = BACKGROUND if hour is not None or operation == "facts" else MANUAL
+        return await run(store, registry=registry, model=model, operation=operation, slot=slot,
+                         scope=scope, facts=facts, priority=priority)
 
 
 async def loop():
@@ -150,7 +234,7 @@ async def loop():
                                      if entry["result"] and entry["operation"] in ("facts", "refresh")
                                      and "facts_hash" in entry["result"]), None)
                 if current != previous:
-                    changed = await execute("facts", facts=facts)
+                    changed = await execute("facts")
                     if "facts_hash" in changed:
                         previous = changed["facts_hash"]
         except Exception as exc:

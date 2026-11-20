@@ -621,13 +621,19 @@
    "name": "reminder_set",
    "title": "设提醒",
    "group": "schedule",
-   "description": "设一个提醒，到点由 Super-Line 提醒他（比如前一晚 10 点后禁食）。",
+   "description": "设一个提醒，到点由 Super-Line 提醒他。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。",
    "inputSchema": {
     "type": "object",
     "properties": {
      "at": {
       "type": "string",
-      "description": "ISO 时间，+08:00"
+      "description": "具体提醒时间，ISO 8601，带 +08:00 时区；与 in_minutes 二选一"
+     },
+     "in_minutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1440,
+      "description": "从服务端当前时间起的分钟数；与 at 二选一"
      },
      "text": {
       "type": "string",
@@ -640,9 +646,12 @@
      }
     },
     "required": [
-     "at",
      "text",
      "request_id"
+    ],
+    "oneOf": [
+     {"required": ["at"]},
+     {"required": ["in_minutes"]}
     ],
     "additionalProperties": true
    },

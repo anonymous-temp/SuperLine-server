@@ -125,15 +125,15 @@ test("doctor action copies the same text and opens system sharing", async t => {
 
 test("frontier list renders conclusion, source, date, original link and pushed badge", async t => {
   const news = [
-    {item_id: "fr:1", title: "新进展一", one_line: "一句结论一", source: "期刊甲", date: "2026-11-20", url: "https://example.org/1", pushed: true},
+    {item_id: "fr:1", title: "新进展一", one_line: "一句结论一", source: "期刊甲", date: "2026-11-20", url: "https://example.org/1", pushed: true, also_count: 3},
     {item_id: "fr:2", title: "新进展二", one_line: "一句结论二", source: "期刊乙", date: "2026-11-19", url: "https://example.org/2", pushed: false},
   ];
   const {nodes} = await loadPage(t, {news, trials: []});
   const [first, second] = nodes["#news"].children;
-  for (const text of ["新进展一", "一句结论一", "期刊甲", "11月20日", "已推送", "查看原文"]) {
+  for (const text of ["新进展一", "一句结论一", "期刊甲", "11月20日", "已推送", "查看原文", "另见 3 条"]) {
     assert.ok(first.text.includes(text), `missing frontier content: ${text}`);
   }
-  assert.doesNotMatch(second.text, /已推送/);
+  assert.doesNotMatch(second.text, /已推送|另见/);
   assert.equal(descendants(first, node => node.tag === "a")[0].href, "https://example.org/1");
   assert.doesNotMatch(first.text, /这不是治疗建议/);
 });

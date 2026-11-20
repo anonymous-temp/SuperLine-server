@@ -87,7 +87,13 @@ function editForm(line) {
 
 function memoryLine(line, forgotten = false) {
   const article = element("article", "", `memory-line${forgotten ? " forgotten" : ""}`);
-  article.append(element("p", line.text, "memory-text"));
+  const paragraphs = line.category === "habit"
+    ? line.text.trim().split(/\r?\n/).flatMap(text => {
+      const trimmed = text.trim();
+      return trimmed.startsWith("- ") ? trimmed.split(/\s+(?=-\s)/) : [trimmed];
+    }).map(text => text.replace(/^-\s+/, "")).filter(Boolean)
+    : [line.text];
+  for (const text of paragraphs) article.append(element("p", text, "memory-text"));
   const sourceDate = line.source?.date || line.created_at;
   article.append(element("p", `${day(sourceDate)} · 来自这句话`, "provenance"));
   article.append(element("p", line.source?.text ? `“${line.source.text}”` : "原话现在取不到。", "provenance"));
