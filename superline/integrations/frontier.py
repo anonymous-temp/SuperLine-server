@@ -6,6 +6,7 @@ network is injectable (httpx transports) so tests run offline.
 from __future__ import annotations
 
 import asyncio
+import os
 import hashlib
 import json
 import logging
@@ -43,7 +44,7 @@ QUIET_END = (7, 30)
 LESS_DAYS = 14
 POLL_INTERVAL = 30 * 60
 FEED_DAYS = 30
-SEARCH_TIMEOUT = 2.65
+SEARCH_TIMEOUT = float(os.environ.get("SUPERLINE_NEWS_SEARCH_TIMEOUT_S", "6.0"))  # 2.65 s timed out on the lab (eval-3)
 MODEL_TIMEOUT = 8.0
 SEARCH_CONCURRENCY = 5
 INTEREST_TIMEOUT = 2.0
