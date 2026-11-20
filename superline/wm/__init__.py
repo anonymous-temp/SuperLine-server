@@ -37,7 +37,8 @@ async def warm_zhou_peers():
     try:
         while True:
             changed.clear()
-            work = asyncio.create_task(asyncio.to_thread(peers, {"patient": ids.ZHOU}, refresh_after=interval))
+            work = asyncio.create_task(asyncio.to_thread(
+                peers, {"patient": ids.ZHOU}, refresh_after=interval, now=clock.real.now()))
             try:
                 await asyncio.shield(work)
             except asyncio.CancelledError:

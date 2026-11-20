@@ -24,8 +24,9 @@ CATEGORIES = {"about", "habit", "doing"}
 SERVICE_LABELS = {"inject": "打针", "clinic": "复诊", "lab": "抽血"}
 
 
-def times():
-    return {"server_time": clock.iso(), "today": clock.today().isoformat()}
+def times(now=None):
+    now = now or clock.real.now()
+    return {"server_time": clock.real.iso(now), "today": now.date().isoformat()}
 
 
 def patient_or_error(request, *, page=False):
@@ -108,7 +109,7 @@ async def trajectory_data(request):
 
 async def peer_comparison(patient, problems):
     try:
-        peers = await run_in_threadpool(wm.peers, {"patient": patient})
+        peers = await run_in_threadpool(wm.peers, {"patient": patient}, now=clock.real.now())
         position = peers.get("position") or {}
         percentile = position.get("percentile")
         text = ("估计：和情况相近的人比，您每天的垫片数低于约 "
@@ -199,9 +200,10 @@ async def forecast_data(request):
         return error_response(request, "invalid_argument", str(exc))
 
     async def lines():
-        stamp = times()
+        now = clock.real.now()
+        stamp = times(now)
         try:
-            async for line in wm.predict_stream(req):
+            async for line in wm.predict_stream(req, now=now):
                 payload = {**line, **stamp}
                 yield json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n"
         except Exception:
@@ -216,7 +218,8 @@ async def memory_data(request):
     patient, error = patient_or_error(request)
     if error:
         return error
-    return data_response(request, {"ok": True, "patient": patient, **memory.patient_snapshot(patient, poll=request.query_params.get("poll"))})
+    data = await memory.patient_snapshot(patient, poll=request.query_params.get("poll"))
+    return data_response(request, {"ok": True, "patient": patient, **data})
 
 
 async def body_json(request):
@@ -321,7 +324,7 @@ async def foryou_data(request):
     try:
         news = frontier.foryou_view(patient)
     except Exception:
-        log.exception("patient frontier pushes unavailable")
+        log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("现在取不到前沿进展。")
     try:
         trial_result = trials.trials_view(patient)

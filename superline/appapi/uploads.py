@@ -38,7 +38,7 @@ def save(patient, mime, content):
     path = folder / doc_id
     path.write_bytes(content)
     try:
-        db.connect().execute("INSERT INTO uploads VALUES(?,?,?,?,?)", (doc_id, patient, str(path), mime, clock.iso()))
+        db.connect().execute("INSERT INTO uploads VALUES(?,?,?,?,?)", (doc_id, patient, str(path), mime, clock.real.iso()))
     except Exception:
         path.unlink(missing_ok=True)
         raise

@@ -24,7 +24,7 @@ def mint(conn, patient, kind, ref):
     token = ids.new_confirm_token()
     conn.execute(
         "INSERT INTO confirm_tokens(token_hash,patient,kind,ref,created_at,expires_wall) VALUES (?,?,?,?,?,?)",
-        (_hash(token), patient, kind, ref, clock.iso(), wall_now() + 600),
+        (_hash(token), patient, kind, ref, clock.real.iso(), wall_now() + 600),
     )
     return token
 
@@ -44,4 +44,4 @@ def consume(patient, kind, ref, token, *, conn=None):
         raise RuleError("confirm_invalid", "确认凭证无效或已使用")
     if row["expires_wall"] <= wall_now():
         raise RuleError("confirm_expired", "确认凭证已过期")
-    conn.execute("UPDATE confirm_tokens SET used_at=? WHERE token_hash=?", (clock.iso(), token_hash))
+    conn.execute("UPDATE confirm_tokens SET used_at=? WHERE token_hash=?", (clock.real.iso(), token_hash))

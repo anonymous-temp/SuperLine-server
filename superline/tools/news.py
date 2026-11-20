@@ -26,12 +26,12 @@ async def news_search(ctx, args: dict) -> dict:
         log.info("news_search unavailable: %s", e)
         raise _unavailable()
     say = NOT_ADVICE if items else "没有找到和他的病情、用药直接相关的新进展。"
-    return {"data": {"items": items, "disclaimer": frontier.DISCLAIMER}, "say": say, "as_of": clock.iso()}
+    return {"data": {"items": items, "disclaimer": frontier.DISCLAIMER}, "say": say, "as_of": clock.real.iso()}
 
 
 async def news_for_me(ctx, args: dict) -> dict:
     items = frontier.todays_pushes(ctx.patient)
-    res = {"data": {"items": items, "disclaimer": frontier.DISCLAIMER}, "as_of": clock.iso()}
+    res = {"data": {"items": items, "disclaimer": frontier.DISCLAIMER}, "as_of": clock.real.iso()}
     if items:
         res["say"] = NOT_ADVICE
         if items[-1].get("card"):

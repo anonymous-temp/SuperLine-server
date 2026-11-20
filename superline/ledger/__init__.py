@@ -39,17 +39,17 @@ class RuleError(Exception):
 
 def observed(value=None, *, allow_future=False):
     if value is None:
-        return clock.today().isoformat()
+        return clock.real.today().isoformat()
     try:
         if len(value) == 10:
             normalized = date.fromisoformat(value).isoformat()
-            future = date.fromisoformat(normalized) > clock.today()
+            future = date.fromisoformat(normalized) > clock.real.today()
         else:
             parsed = datetime.fromisoformat(value)
             if parsed.tzinfo is None:
                 raise ValueError
             normalized = parsed.astimezone(clock.TZ).isoformat()
-            future = parsed > clock.now()
+            future = parsed > clock.real.now()
     except (TypeError, ValueError) as exc:
         raise RuleError("invalid_argument", "日期或时间格式有误") from exc
     if not allow_future and future:
@@ -60,7 +60,7 @@ def observed(value=None, *, allow_future=False):
 def observation_date(value, source_text=None):
     if value is None and (match := SPOKEN_DAY.match(source_text or "")):
         day = match[1]
-        value = (clock.today() + timedelta(days=RELATIVE_DAYS[day])).isoformat() if day in RELATIVE_DAYS else day
+        value = (clock.real.today() + timedelta(days=RELATIVE_DAYS[day])).isoformat() if day in RELATIVE_DAYS else day
     return observed(value)
 
 
@@ -191,7 +191,7 @@ def replay(conn, patient, request_id, tool, args_hash):
 
 def remember(conn, patient, request_id, tool, args_hash, result):
     if request_id is not None:
-        stamp = clock.iso()
+        stamp = clock.real.iso()
         if tool != "add_fact":
             result.setdefault("as_of", stamp)
         conn.execute(
@@ -367,7 +367,7 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
         row_id = conn.execute(
             """INSERT INTO facts(patient,point,value_json,observed_at,recorded_at,source_kind,source_ref,source_text,
                                  request_id,supersedes) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (patient, point, json.dumps(value, ensure_ascii=False, allow_nan=False), when, clock.iso(),
+            (patient, point, json.dumps(value, ensure_ascii=False, allow_nan=False), when, clock.real.iso(),
              source_kind, source_ref, source_text, request_id if not records else None, old["id"] if old else None),
         ).lastrowid
         records.append(fact_from_row(conn.execute("SELECT * FROM facts WHERE id=?", (row_id,)).fetchone()))

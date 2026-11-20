@@ -41,8 +41,8 @@ PEERS_CACHE_LIMIT = 128
 _peer_caches = WeakKeyDictionary()
 
 
-def state(req):
-    now = clock.now()
+def state(req, *, now=None):
+    now = now or clock.now()
     patient = patient_id(req)
     as_of = cutoff(req["as_of"], now) if "as_of" in req else now
     current = as_of == now
@@ -60,8 +60,8 @@ def state(req):
     }
 
 
-def predict(req):
-    now = clock.now()
+def predict(req, *, now=None):
+    now = now or clock.now()
     forecast = prepare(req, now)
     paths = forecast.paths(forecast.n, forecast.generator())
     return {
@@ -69,15 +69,15 @@ def predict(req):
     }
 
 
-async def predict_stream(req):
-    now = clock.now()
+async def predict_stream(req, *, now=None):
+    now = now or clock.now()
     forecast = prepare(req, now)
     async for line in stream(forecast, now, delay_seconds()):
         yield line
 
 
-def baseline(req):
-    now = clock.now()
+def baseline(req, *, now=None):
+    now = now or clock.now()
     patient = patient_id(req)
     point = req.get("point")
     if not isinstance(point, str) or point not in points.ALL:
@@ -171,8 +171,8 @@ def _peer_scores(target, profiles):
     return 1 - (total + correction) / len(MATCH_ON)
 
 
-def peers(req, *, refresh_after=PEERS_TTL):
-    now = clock.now()
+def peers(req, *, refresh_after=PEERS_TTL, now=None):
+    now = now or clock.now()
     patient = patient_id(req)
     k = integer(req.get("k", 200), 1, 400_000, "同伴数量必须是 1 到 400000 之间的整数。")
     pop = population.get_state()

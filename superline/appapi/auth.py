@@ -11,8 +11,8 @@ PAGE_TTL = auth.PAGE_TTL_S
 PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 
-def respond(data=None, status=200, *, headers=None):
-    stamp = clock.now()
+def respond(data=None, status=200, *, headers=None, stamp=None):
+    stamp = stamp if stamp is not None else clock.real.now()
     return JSONResponse({**(data or {}), "server_time": clock.iso(stamp), "today": stamp.date().isoformat()},
                         status_code=status, headers={**PRIVATE, **(headers or {})})
 

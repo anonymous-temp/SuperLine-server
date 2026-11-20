@@ -119,11 +119,11 @@ def test_r1_d05_backdated_checkin_duplicates_seeded_day(client):
     assert body["data"].get("status") == "already_recorded" and len(rows) == 1, (body, rows)
 
 
-def test_r1_d06_replayed_result_gets_fresh_as_of(client):
+def test_r1_d06_replayed_result_gets_fresh_as_of(client, wall_clock):
     """R1-D06: a duplicate replay is re-enveloped with as_of = now although its numbers (due_scales, counts)
     were computed when the first write ran. 04-tools: numbers must be fresh / as_of must say when."""
     first = call(client, "checkin", {"request_id": "r1-asof-0001", "pads": 2})
-    assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 3}).is_success
+    wall_clock.set("2026-11-21T08:00:00+08:00")
     replay = call(client, "checkin", {"request_id": "r1-asof-0001", "pads": 2})
     assert replay.get("duplicate")
     assert replay["as_of"] == first["as_of"] and replay["today"] > first["today"]

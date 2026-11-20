@@ -25,14 +25,15 @@ function list(parent, items) {
 function newsCard(item) {
   const card = element("article", "", "card news-card");
   card.append(element("h3", item.title || "一条前沿进展"));
-  card.append(element("p", `小茵推来 · ${day(item.pushed_at || item.source?.date)}`, "quiet"));
-  list(card, Array.isArray(item.sentences) ? item.sentences : []);
+  if (item.pushed) card.append(element("p", "已推送到对话", "quiet"));
+  if (item.one_line) card.append(element("p", item.one_line));
   const source = element("p", "", "source");
-  source.append(`出处：${item.source?.name || "来源名称现在取不到"}${item.source?.date ? ` · ${day(item.source.date)}` : ""} `);
-  const link = sourceLink(item.source?.url, "打开原文");
+  source.append(`出处：${item.source || "来源名称现在取不到"}${item.date ? ` · ${day(item.date)}` : ""} `);
+  const link = sourceLink(item.url, "打开原文");
   if (link) source.append(link);
   card.append(source);
   card.append(element("p", "这不是治疗建议", "disclaimer"));
+  if (!item.pushed) return card;
   const actions = element("div", "", "card-actions");
   const feedback = element("button", item.feedback === "not_this_kind" ? "已记下：以后少推这类" : "以后少推这类", "secondary");
   feedback.type = "button";
@@ -100,7 +101,7 @@ function trialCard(item, notice) {
 function render(data) {
   const news = document.querySelector("#news");
   news.replaceChildren();
-  if (!data.news?.length) news.append(element("p", data.errors?.news?.message || "现在没有小茵推来的新进展。", "empty"));
+  if (!data.news?.length) news.append(element("p", data.errors?.news?.message || "近 30 天暂无相关进展。", "empty"));
   for (const item of data.news || []) news.append(newsCard(item));
   const trials = document.querySelector("#trials");
   trials.replaceChildren();

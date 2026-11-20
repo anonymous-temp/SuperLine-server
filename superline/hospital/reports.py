@@ -56,12 +56,9 @@ def _report(conn, effects, booking, due):
                  (report_id, patient, booking["date"], due, json.dumps(body, ensure_ascii=False)))
     event_items = [{key: item[key] for key in ("point", "value", "unit", "flag")} for item in items]
     event_items.append({**event_items[-1], "point": "point_409"})
-    first_effect = len(effects)
     result = ledger.store_batch(conn, effects, patient, {item["point"]: item["value"] for item in event_items},
                                 observed_at, "lab", source_ref=report_id, source_text="临江医院随访检验",
                                 panel=PANEL, event_data=event_items)
-    for effect in effects[first_effect:]:
-        effect["sim_time"] = due
     card = store.create_card(patient, "lab.diff", "随访检验报告", {"panel": PANEL, "items": items}, conn=conn, at=due)
     hint = "随访检验结果已入账。使用 ledger_query 查询这一份和上次报告，说明观察到的变化，不下诊断。"
     if result.get("status") == "already_recorded":
@@ -78,7 +75,7 @@ def settle(conn, effects, now):
         at = f"{row['date']}T{row['time']}:00+08:00"
         if row["service"] == "lab":
             following = date.fromisoformat(row["date"]) + timedelta(days=1)
-            due = clock.iso(datetime.combine(following, time(8), clock.TZ))
+            due = clock.real.iso(datetime.combine(following, time(8), clock.TZ))
             if due <= now:
                 _report(conn, effects, row, due)
             else:

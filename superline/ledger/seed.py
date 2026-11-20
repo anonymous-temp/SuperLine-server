@@ -28,7 +28,7 @@ def _rows(patient, cutoff):
 def _insert(conn, patient, cutoff):
     conn.executemany(
         "INSERT INTO facts(patient,point,value_json,observed_at,recorded_at,source_kind,source_text) VALUES (?,?,?,?,?,'seed',?)",
-        ((pid, point, json.dumps(value, ensure_ascii=False), when, clock.iso(), source)
+        ((pid, point, json.dumps(value, ensure_ascii=False), when, clock.real.iso(), source)
          for pid, point, value, when, source in _rows(patient, cutoff)),
     )
 

@@ -10,7 +10,7 @@ def create_card(patient, type, title, data, *, conn=None, at=None):
     conn = conn or db.connect()
     card_id = ids.new_card()
     conn.execute("INSERT INTO cards VALUES(?,?,?,?,?,?)",
-                 (card_id, patient, type, title, json.dumps(data, ensure_ascii=False), at or clock.iso()))
+                 (card_id, patient, type, title, json.dumps(data, ensure_ascii=False), at or clock.real.iso()))
     return card_id
 
 
@@ -36,7 +36,7 @@ def enqueue(patient, kind, speak, prompt_hint, *, card=None, priority="normal", 
         with db.tx() as tx:
             return enqueue(patient, kind, speak, prompt_hint, card=card, priority=priority, due_at=due_at, conn=tx)
     message_id = _inbox_id(conn)
-    now = clock.iso()
+    now = clock.real.iso()
     due_at = due_at or now
     conn.execute(
         """INSERT INTO inbox(id,patient,kind,speak,prompt_hint,card,priority,due_at,created_at)
@@ -75,5 +75,5 @@ def inbox(patient, since):
         ).fetchall()
         if rows:
             conn.executemany("UPDATE inbox SET delivered_at=coalesce(delivered_at, ?) WHERE id=?",
-                             ((clock.iso(), row["id"]) for row in rows))
+                             ((clock.real.iso(), row["id"]) for row in rows))
     return [dict(row) for row in rows]

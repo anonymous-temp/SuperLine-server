@@ -13,9 +13,9 @@ from superline.integrations.base import Unavailable
 from superline import pages
 
 PATIENT = "P000043"
-NEWS = [{"item_id": "fr:a1", "title": "术后恢复研究", "sentences": ["研究观察了术后患者。", "记录显示恢复速度不同。", "这项研究还不能回答所有问题。"],
-         "source": {"name": "示例医学期刊", "url": "https://example.org/a1", "date": "2026-11-17"},
-         "pushed_at": "2026-11-18T07:30:00+08:00", "feedback": None, "topic": "recovery", "disclaimer": "这不是治疗建议"}]
+NEWS = [{"item_id": "fr:a1", "title": "术后恢复研究", "one_line": "研究观察了术后患者。",
+         "source": "示例医学期刊", "url": "https://example.org/a1", "date": "2026-11-17",
+         "relevance": 6, "pushed": True}]
 TRIALS = [{"trial_id": "NCT04972669", "title": "一项术后研究", "why": ["已经接受前列腺手术"],
            "unknown": ["还缺最近的检查结果"], "next_step": "可以在 Super-Line 里确认后逐条核对。", "match": None}]
 
@@ -118,7 +118,7 @@ def test_feedback_uses_frontier_logic_and_updates_push_row(app):
     db.connect().execute("INSERT INTO frontier_pushes(patient,item_id,pushed_at,feedback) VALUES (?,?,?,NULL)",
                             (PATIENT, "fr:a1", clock.iso()))
     db.connect().execute("INSERT INTO frontier_push_meta(patient,item_id,topic,sentences_json) VALUES (?,?,?,?)",
-                            (PATIENT, "fr:a1", "recovery", json.dumps(NEWS[0]["sentences"], ensure_ascii=False)))
+                            (PATIENT, "fr:a1", "recovery", json.dumps([NEWS[0]["one_line"]], ensure_ascii=False)))
     with TestClient(app) as client:
         response = client.post("/m/api/foryou/feedback", params={"t": token()}, json={"item_id": "fr:a1"})
         assert response.status_code == 200, response.text

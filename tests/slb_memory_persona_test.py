@@ -128,31 +128,29 @@ def lines(response):
     return [line for group in response.json()["groups"].values() for line in group]
 
 
-async def test_slow_first_page_reads_mirror_and_concurrent_opens_share_pull(setup):
+async def test_concurrent_memory_pages_wait_for_one_platform_pull(setup):
     client, platform = setup
     saved = await client.post(PATH + "/remember", json={"text": "爱喝热茶", "category": "habit"})
     assert saved.is_success
-    message_id = saved.json()["result"]["message_id"]
-    platform.materialize("tea", message_id)
+    platform.materialize("tea", saved.json()["result"]["message_id"])
     platform.seed("walk", "喜欢散步")
     platform.read_gate = asyncio.Event()
 
-    started = monotonic()
-    responses = await asyncio.wait_for(asyncio.gather(*(client.get(PATH) for _ in range(8))), timeout=1)
-    elapsed = monotonic() - started
-    print(f"Eight concurrent memory requests completed in {elapsed * 1000:.1f} ms")
-    assert elapsed < .3
-    assert all(response.json()["syncing"] and response.json()["synced_at"] is None for response in responses)
-    assert all([row["text"] for row in lines(response)] == ["爱喝热茶"] for response in responses)
+    reads = [asyncio.create_task(client.get(PATH)) for _ in range(8)]
+
+    async def read_started():
+        return platform.calls.count(("GET", "/records"))
+
+    await until(read_started, bool)
+    assert all(not read.done() for read in reads)
+    platform.read_gate.set()
+    responses = await asyncio.wait_for(asyncio.gather(*reads), timeout=1)
+    for fresh in responses:
+        assert {row["line_id"] for row in lines(fresh)} == {"mem:tea", "mem:walk"}
+        assert all(not row.get("pending") for row in lines(fresh))
+        assert fresh.json()["synced_at"].endswith("+08:00")
     assert platform.calls.count(("GET", "/records")) == 1
     assert platform.calls.count(("GET", "/forgotten")) == 1
-
-    platform.read_gate.set()
-    fresh = await until(lambda: client.get(PATH), lambda response: not response.json()["syncing"])
-    assert {row["line_id"] for row in lines(fresh)} == {"mem:tea", "mem:walk"}
-    assert all(not row.get("pending") for row in lines(fresh))
-    assert fresh.json()["synced_at"].endswith("+08:00")
-    assert platform.calls.count(("GET", "/records")) == 1
 
 
 async def test_background_warmup_preserves_mirror_on_platform_error(setup):
@@ -170,7 +168,7 @@ async def test_background_warmup_preserves_mirror_on_platform_error(setup):
     assert failed.json()["error"]["message"] == "云端暂时没连上，先显示本机记录"
     records_calls = platform.calls.count(("GET", "/records"))
     assert (await client.get(PATH)).json()["error"] == failed.json()["error"]
-    assert platform.calls.count(("GET", "/records")) == records_calls
+    assert platform.calls.count(("GET", "/records")) == records_calls + 1
 
 
 async def test_mirror_timeout_stops_polling_state_and_keeps_snapshot(setup, monkeypatch):
@@ -180,8 +178,8 @@ async def test_mirror_timeout_stops_polling_state_and_keeps_snapshot(setup, monk
     monkeypatch.setattr(memory, "MIRROR_TIMEOUT", .04)
     platform.read_gate = asyncio.Event()
     memory.refresh_memory(PATIENT, force=True)
-    assert (await client.get(PATH)).json()["syncing"]
-    result = await until(lambda: client.get(PATH), lambda response: not response.json()["syncing"])
+    result = await client.get(PATH)
+    assert not result.json()["syncing"]
     assert [row["line_id"] for row in lines(result)] == ["mem:walk"]
     assert result.json()["error"]["code"] == "unavailable"
     assert platform.calls.count(("GET", "/records")) == 2
@@ -225,7 +223,10 @@ async def test_snapshot_started_before_forget_cannot_put_line_back(setup):
     await until(lambda: client.get(PATH), lambda response: bool(lines(response)))
     platform.read_gate = asyncio.Event()
     memory.refresh_memory(PATIENT, force=True)
-    await until(lambda: client.get(PATH), lambda response: response.json()["syncing"])
+    async def read_started():
+        return platform.calls.count(("GET", "/records"))
+
+    await until(read_started, lambda count: count == 2)
     # Keep the first list response suspended while allowing the write's version lookup through.
     gate, platform.read_gate = platform.read_gate, None
     forgot = await client.post(PATH + "/forget", json={"line_id": "mem:walk"})
@@ -342,24 +343,14 @@ async def test_mem_tools_use_mirror_during_platform_timeout(setup, monkeypatch):
     assert retry["data"]["habits"] == ["喜欢喝热茶"] and not retry["data"]["syncing"]
 
 
-async def test_memory_poll_only_follows_sync_and_reopening_honors_ttl(setup, monkeypatch):
+async def test_memory_page_reopening_checks_the_platform_again(setup):
     client, platform = setup
     platform.seed("walk", "喜欢散步")
-    wall = 1000.0
-    monkeypatch.setattr(memory, "time", lambda: wall)
-    monkeypatch.setattr(memory.mirror, "time", lambda: wall)
-
     assert not (await client.get(PATH + "?poll=1")).json()["syncing"]
     assert not platform.calls
-    assert (await client.get(PATH)).json()["syncing"]
-    await until(lambda: client.get(PATH + "?poll=1"), lambda response: not response.json()["syncing"])
-    wall += 59
-    assert not (await client.get(PATH)).json()["syncing"]
-    assert platform.calls.count(("GET", "/records")) == 1
-    wall += 2
-    assert not (await client.get(PATH + "?poll=1")).json()["syncing"]
-    assert (await client.get(PATH)).json()["syncing"]
-    await until(lambda: client.get(PATH + "?poll=1"), lambda response: not response.json()["syncing"])
+    assert [line["line_id"] for line in lines(await client.get(PATH))] == ["mem:walk"]
+    platform.seed("tea", "喜欢喝茶")
+    assert {line["line_id"] for line in lines(await client.get(PATH))} == {"mem:walk", "mem:tea"}
     assert platform.calls.count(("GET", "/records")) == 2
 
 

@@ -38,7 +38,7 @@ def app(tmp_path, monkeypatch):
     clock.init("2026-11-18T08:00:00+08:00")
     monkeypatch.setattr(ledger, "facts", lambda patient, point=None, **kwargs: PAD_FACTS if point == "x_pads" else PAD_FACTS)
     monkeypatch.setattr(ledger, "timeline", lambda patient, **kwargs: TIMELINE)
-    monkeypatch.setattr(wm, "peers", lambda req: PEERS)
+    monkeypatch.setattr(wm, "peers", lambda req, *, now: PEERS)
     return Starlette(routes=pages.routes())
 
 
@@ -98,7 +98,7 @@ def test_ledger_returns_the_same_fact_fields(app):
 def test_forecast_is_forwarded_one_batch_at_a_time(app, monkeypatch):
     requests = []
 
-    async def fake_stream(req):
+    async def fake_stream(req, *, now):
         requests.append(req)
         yield {"type": "meta", "patient": PATIENT, "weeks": 4, "n": 2, "scenario": req["scenario"],
                "start": {"week": 12, "level": 2, "pads": 2}, "model": {"estimate": True}}
@@ -126,7 +126,7 @@ def test_forecast_is_forwarded_one_batch_at_a_time(app, monkeypatch):
 def test_streaming_response_yields_each_delayed_batch_separately(app, monkeypatch):
     from starlette.requests import Request
 
-    async def fake_stream(req):
+    async def fake_stream(req, *, now):
         for kind in ("meta", "paths", "paths", "summary", "end"):
             await asyncio.sleep(0.01)
             yield {"type": kind, "paths": []} if kind == "paths" else {"type": kind}
@@ -154,5 +154,5 @@ def test_page_structures_and_required_medical_wording(app):
         foryou = client.get("/m/foryou", params={"t": token()}).text
     for text in ("恢复曲线", "照现在这样", "每天练满三组", "估计", "和相近的人比", "要办的和办好的"):
         assert text in trajectory
-    for text in ("小茵推来的前沿进展", "这不是治疗建议", "可能适合的试验", "最终能否参加由研究医生判断", "以后少推这类"):
+    for text in ("近 30 天的相关进展", "这不是治疗建议", "可能适合的试验", "最终能否参加由研究医生判断", "以后少推这类"):
         assert text in foryou

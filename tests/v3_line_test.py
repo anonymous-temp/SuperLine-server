@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -21,6 +22,7 @@ def client(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(CONFIG, "home", tmp_path_factory.mktemp("line-home"))
         patch.setattr(CONFIG, "start", "2026-11-18T10:00:00+08:00")
+        patch.setattr(clock.real, "now", lambda: datetime(2026, 11, 18, 8, tzinfo=clock.TZ))
         secrets = {"operator.token": "operator-test-token", "devices.json": '{"patient-one":"P000043"}'}
         patch.setattr(CONFIG, "secret", secrets.get)
         frontier.set_llm_transport(deepseek_transport())
@@ -37,7 +39,9 @@ def test_frontier_recent_reads_existing_items_and_real_push_counts(client):
     items = client.portal.call(frontier.FakeAdapter().recent, None, 100)
     client.portal.call(frontier.upsert_items, items)
     pushed = client.portal.call(frontier.push_cycle, PATIENT)
-    item_id = next(iter(pushed or client.portal.call(frontier.foryou_view, PATIENT)))["item_id"]
+    item_id = (pushed[0] if pushed else next(
+        row for row in client.portal.call(frontier.foryou_view, PATIENT) if row["pushed"]
+    ))["item_id"]
     reply = client.get(url, headers=OPERATOR)
     assert reply.status_code == 200
     body = reply.json()

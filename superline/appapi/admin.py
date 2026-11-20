@@ -78,7 +78,7 @@ def _adjust(data):
     if days is None:
         _clock_completed(before, clock.now(), "服务端时钟已调整。")
         return clock.state(), 200
-    # Move the clock and settle due app data inline. The population listener yields before replay.
+    # Move the simulation clock inline. The population listener yields before replay.
     task = asyncio.Task(_replay(days), loop=asyncio.get_running_loop(), name="clock-replay", eager_start=True)
     if task.done():
         task.result()
@@ -92,7 +92,7 @@ def _adjust(data):
 async def adjust(request):
     try:
         state, status = _adjust(await read_json(request))
-        return respond(state, status)
+        return respond(state, status, stamp=clock.now())
     except ledger.RuleError as exc:
         return problem(exc, 409 if exc.error["code"] == "clock_busy" else None)
 
@@ -179,7 +179,7 @@ def _reset():
             docs = [row[0] for row in conn.execute("SELECT id FROM uploads WHERE patient=?", (patient,))]
             for table in ("facts", "bookings", "proposals", "confirm_tokens", "inbox", "cards", "reminders",
                           "uploads", "hospital_reports", "hospital_sessions", "write_results", "tool_calls",
-                          "transitions", "ledger_events", "frontier_pushes", "frontier_push_meta"):
+                          "transitions", "ledger_events", "frontier_pushes", "frontier_push_meta", "frontier_prefs"):
                 conn.execute(f"DELETE FROM {table} WHERE patient=?", (patient,))
             removed_jobs = JobStore(conn).delete_patient(patient)
             restore_zhou(conn)
@@ -233,9 +233,17 @@ async def reset_retry(request):
     return _reset_result()
 
 
+@operator_required
+async def memory_stats(request):
+    from ..tools.turn_queue import stats
+
+    return respond(stats())
+
+
 def routes():
     return [
         Route("/api/v1/clock", adjust, methods=["POST"]),
+        Route("/api/v1/memory/stats", memory_stats),
         Route("/admin/", console), Route("/admin/clock", adjust_form, methods=["POST"]),
         Route("/admin/confirm", mint, methods=["POST"]), Route("/admin/reset", reset, methods=["POST"]),
         Route("/admin/reset/status", reset_progress), Route("/admin/reset/retry", reset_retry, methods=["POST"]),

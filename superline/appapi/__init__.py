@@ -8,8 +8,7 @@ from starlette.datastructures import UploadFile
 from .. import clock, db, ids, ledger
 from ..config import CONFIG
 from ..hospital import bookings, reports
-from ..integrations.base import Unavailable
-from . import activity, audit, confirmations, store, uploads
+from . import activity, confirmations, store, uploads
 from .audit import AuditRoute as Route
 from .auth import PAGES, device_required, respond
 from ..auth import mint_page_token
@@ -34,15 +33,13 @@ def problem(exc, status=None):
     return respond({"error": exc.error}, status)
 
 
-def dispatch_due(old=None, new=None):
-    now = clock.iso(new)
+def dispatch_due():
+    now = clock.real.iso()
     effects = []
     with db.tx() as conn:
         reports.settle(conn, effects, now)
         store.activate_due(conn, now)
         ledger.reserve_events(conn, effects)
-        if new is not None:
-            clock.save(conn)
     ledger.publish_pending()
     activity.refresh(ids.ZHOU)
 
@@ -56,15 +53,41 @@ async def scheduler():
             log.exception("inbox scheduler failed")
 
 
+def _log_future_zhou_records():
+    now = clock.real.iso()
+    conn = db.connect()
+    # Scheduled due dates are intentional. Check dates of observations and past writes.
+    for table, column, condition in (
+        ("facts", "observed_at", "AND source_kind != 'sim'"),
+        ("facts", "recorded_at", "AND source_kind != 'sim'"),
+        ("bookings", "created_at", ""),
+        ("proposals", "created_at", ""),
+        ("cards", "created_at", ""),
+        ("inbox", "created_at", ""),
+        ("reminders", "created_at", ""),
+        ("reminders", "fired_at", ""),
+        ("uploads", "created_at", ""),
+        ("frontier_pushes", "pushed_at", ""),
+    ):
+        count, latest = conn.execute(
+            f"SELECT count(*), max({column}) FROM {table} WHERE patient=? AND {column}>? {condition}",
+            (ids.ZHOU, now),
+        ).fetchone()
+        if count:
+            log.warning("patient records ahead of wall time patient=%s field=%s.%s count=%d latest=%s",
+                        ids.ZHOU, table, column, count, latest)
+
+
 def init():
     from ..app import register_shutdown, register_startup
-    from ..tools.memory import warm_memory
+    from ..tools import memory, turn_queue
 
     register_shutdown(shutdown)
     register_startup(scheduler)
-    register_startup(warm_memory)
+    register_startup(memory.warm_memory)
+    register_startup(turn_queue.run)
     reports.clean_legacy_copy()
-    clock.on_advance(dispatch_due, key="appapi.due")
+    _log_future_zhou_records()
     dispatch_due()
 
 
@@ -72,7 +95,6 @@ async def shutdown():
     from .admin import drain_clock_replay
 
     await drain_clock_replay()
-    clock.off_advance("appapi.due")
 
 
 PERSONA = (
@@ -91,9 +113,18 @@ PERSONA = (
 )
 
 
+def bootstrap_clock(stamp):
+    return {"mode": "real", "server_time": clock.real.iso(stamp), "today": stamp.date().isoformat(),
+            "tz": clock.WALL_TZ.key}
+
+
 @device_required
 async def bootstrap(request):
+    from ..tools.memory import refresh_memory
+
     patient, token = request.state.patient, request.state.device_token
+    refresh_memory(patient)
+    stamp = clock.real.now()
     base = CONFIG.public_base_for(request)
     alias = "周叔" if patient == ids.ZHOU else patient
     hello = "周叔，您好" if patient == ids.ZHOU else "您好"
@@ -107,7 +138,8 @@ async def bootstrap(request):
         # Bare page addresses: the app asks /app/v1/page-link for a tokenised link each time it opens a page
         # (a token in bootstrap would expire and the app's URL guard refuses query strings here).
         "pages": {page: f"{base}/m/{page}" for page in PAGES},
-    })
+        "clock": bootstrap_clock(stamp),
+    }, stamp=stamp)
 
 
 @device_required
@@ -145,7 +177,7 @@ async def get_inbox(request):
 async def ack(request):
     row = db.connect().execute(
         "UPDATE inbox SET acked_at=coalesce(acked_at,?) WHERE patient=? AND id=? AND created_at IS NOT NULL",
-        (clock.iso(), request.state.patient, request.path_params["id"]),
+        (clock.real.iso(), request.state.patient, request.path_params["id"]),
     )
     return respond({"ok": True}) if row.rowcount else respond({"error": "找不到这条消息"}, 404)
 
@@ -200,7 +232,7 @@ async def confirm(request):
             if decision == "confirm":
                 return respond({"confirm_token": confirmations.mint(conn, patient, kind, ref)})
             conn.execute("UPDATE confirm_tokens SET used_at=? WHERE patient=? AND kind=? AND ref=? AND used_at IS NULL",
-                         (clock.iso(), patient, kind, ref))
+                         (clock.real.iso(), patient, kind, ref))
             if kind == "proposal":
                 conn.execute("UPDATE proposals SET status='declined' WHERE id=?", (ref,))
     except ledger.RuleError as exc:
@@ -224,32 +256,19 @@ def _validate_turn(data):
 
 @device_required
 async def turns(request):
+    from ..tools import request_lock, turn_queue
+
     try:
         req, turn = _validate_turn(await read_json(request))
         args_hash = ledger.request_hash({"turn": turn})
     except ledger.RuleError as exc:
         return problem(exc)
     patient = request.state.patient
-    from ..tools import request_lock
-
     async with request_lock(request, patient, req):
-        conn = db.connect()
         try:
-            result = ledger.replay(conn, patient, req, "turns", args_hash)
+            result = turn_queue.enqueue(patient, req, turn, args_hash)
         except ledger.RuleError as exc:
             return problem(exc)
-        if result is not None:
-            return respond(result, 202)
-        from ..tools.memory import submit_turn_for
-        try:
-            result = await submit_turn_for(patient, turn)
-        except Unavailable:
-            audit.record("memory_turn_unavailable", patient=patient, request_id=req)
-            return respond({"accepted": True, "memory_unavailable": True}, 202)
-        except ledger.RuleError as exc:
-            return problem(exc)
-        with db.tx() as tx:
-            ledger.remember(tx, patient, req, "turns", args_hash, result)
     return respond(result, 202)
 
 

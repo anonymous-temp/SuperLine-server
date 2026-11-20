@@ -82,7 +82,7 @@ def day_of(value: str | None) -> str | None:
 
 def now_iso() -> str:
     from .. import clock
-    return clock.iso()
+    return clock.real.iso()
 
 
 _HABIT_WORDS = re.compile(r"习惯|喜欢|爱喝|爱吃|不喜欢|不要|别给我|每天|每早|每晚|早上|晚上|一般|通常|平时|称呼|叫我|喊我|偏好|少推|多推")
@@ -553,7 +553,9 @@ class PlatformAdapter:
         lines = [_line_from_record(subject, r) for r in records]
         return {"groups": _group(lines), "forgotten": [_forgotten_line(f) for f in forgotten]}
 
-    async def submit_turn(self, subject: str, turn: list[dict]) -> dict:
+    async def submit_turn(self, subject: str, turn: list[dict], *, request_id: str | None = None) -> dict:
+        if request_id is not None:
+            return await _submit_idempotent(self, subject, turn, request_id)
         kept = patient_words(turn)
         if not kept:
             return {"accepted": False, "reason": "no_patient_words"}
@@ -601,6 +603,23 @@ def patient_messages(turn: list[dict]) -> list[dict]:
 
 def patient_words(turn: list[dict]) -> list[str]:
     return [message["text"].strip() for message in patient_messages(turn)]
+
+
+async def _submit_idempotent(adapter, subject, turn, request_id):
+    """Use the platform's documented replay key for each retained patient statement."""
+    messages = patient_messages(turn)
+    completed = True
+    for index, message in enumerate(messages):
+        text = message["text"].strip()
+        for offset in range(0, len(text), 2000):
+            statement = text[offset:offset + 2000].strip()
+            if not statement:
+                continue
+            key = hashlib.sha256(f"turn:{request_id}:{index}:{offset}".encode()).hexdigest()
+            result = await adapter.remember(subject, statement, None, statement,
+                                            request_id=key, said_at=message["ts"])
+            completed = completed and result["state"] == "completed"
+    return {"accepted": bool(messages), "state": "completed" if completed else "pending"}
 
 
 # --------------------------------------------------------------------------- fake adapter
@@ -755,8 +774,10 @@ class FakeAdapter:
                 for x in self._visible(subject, "forgotten")]
         return {"groups": groups, "forgotten": gone}
 
-    async def submit_turn(self, subject: str, turn: list[dict]) -> dict:
+    async def submit_turn(self, subject: str, turn: list[dict], *, request_id: str | None = None) -> dict:
         self._need(subject)
+        if request_id is not None:
+            return await _submit_idempotent(self, subject, turn, request_id)
         kept = patient_words(turn)
         if not kept:
             return {"accepted": False, "reason": "no_patient_words"}

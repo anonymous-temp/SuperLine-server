@@ -164,12 +164,12 @@ def _truncate(body):
 
 
 def _envelope(result, warnings):
-    stamp = clock.now()
+    stamp = clock.real.now()
     if isinstance(result, dict) and RESULT_FIELDS.intersection(result):
         fields = {key: value for key, value in result.items() if key in RESULT_FIELDS}
     else:
         fields = {"data": result}
-    body = {**fields, "ok": fields.get("ok", "error" not in fields), "server_time": clock.iso(stamp),
+    body = {**fields, "ok": fields.get("ok", "error" not in fields), "server_time": clock.real.iso(stamp),
             "today": stamp.date().isoformat()}
     if body["ok"]:
         body.setdefault("data", {})

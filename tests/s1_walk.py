@@ -5,10 +5,10 @@ from superline.config import ROOT
 from tests.s1_support import DEVICE, OPERATOR, call, client, s1_home
 
 
-def test_tools_walk(client, monkeypatch):
+def test_tools_walk(client, monkeypatch, wall_clock):
     scenarios = []
 
-    def predict(req):
+    def predict(req, *, now):
         scenarios.append(req["scenario"])
         return {
             "patient": req["patient"], "scenario": req["scenario"], "n": req["n"], "weeks": req["weeks"],
@@ -51,6 +51,9 @@ def test_tools_walk(client, monkeypatch):
             response = client.post(step["post"], json=args, headers=OPERATOR if step.get("operator") else DEVICE)
             assert response.is_success, response.text
             result = response.json()
+            if step["post"] == "/api/v1/clock":
+                wall_clock.set("2026-11-20T08:00:00+08:00")
+                assert client.get("/app/v1/inbox?wait=2", headers=DEVICE).json()["messages"]
         else:
             url = step["get"]
             for key, value in values.items():

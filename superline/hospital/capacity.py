@@ -55,7 +55,7 @@ def available(item, reserved=0, *, now=None):
     spec = SERVICES[service]
     if time not in spec["times"]:
         return 0
-    now = now or clock.now()
+    now = now or clock.real.now()
     day = date.fromisoformat(when)
     if day < now.date() or (day == now.date() and time <= now.strftime("%H:%M")):
         return 0

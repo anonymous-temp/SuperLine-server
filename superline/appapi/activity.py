@@ -11,7 +11,7 @@ _active = Counter()
 def refresh(patient):
     held = db.connect().execute(
         "SELECT 1 FROM proposals WHERE patient=? AND status='held' AND expires_at>? LIMIT 1",
-        (patient, clock.iso())).fetchone()
+        (patient, clock.real.iso())).fetchone()
     trial = db.connect().execute(
         "SELECT 1 FROM trial_runs WHERE patient=? AND status IN ('queued','running') LIMIT 1", (patient,)).fetchone()
     frontier.set_busy(patient, bool(_active[patient] or held or trial))

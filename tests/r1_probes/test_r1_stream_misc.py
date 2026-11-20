@@ -76,14 +76,14 @@ def test_r1_d10_persisted_clock_lags_committed_writes(client):
     assert int(conn.execute("SELECT value FROM meta WHERE key='event_hwm'").fetchone()[0]) > written["id"]
 
 
-def test_r1_d11_no_simulation_wording_in_model_visible_inbox(client):
+def test_r1_d11_no_simulation_wording_in_model_visible_inbox(client, wall_clock):
     """R1-D11 (same class as the known hospital-footer 模拟 issue): the lab_result inbox prompt_hint says
     '模拟随访检验结果已入账' and the lab.diff card carries simulated:true; the model reads prompt_hint verbatim."""
     ref = propose(client, "r1-word-p01", service="lab", date="2026-11-19", time="07:30")
     token = confirm(client, ref).json()["confirm_token"]
     assert call(client, "booking_submit", {"request_id": "r1-word-s01", "proposal_id": ref, "confirm_token": token})["ok"]
-    assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2.1}).is_success
-    messages = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]
+    wall_clock.set("2026-11-20T09:00:00+08:00")
+    messages = client.get("/app/v1/inbox?wait=2", headers=DEVICE).json()["messages"]
     labs = [m for m in messages if m["kind"] == "lab_result"]
     assert labs
     card = client.get(f"/app/v1/cards/{labs[0]['card']}", headers=DEVICE).json()
@@ -99,13 +99,12 @@ def test_r1_d12_trial_confirmation_minted_for_unknown_trial(client):
     assert r.status_code == 404 and "confirm_token" not in r.json(), r.json()
 
 
-def test_r1_d13_stale_reminder_after_jump_is_delivered_as_new(client):
-    """R1-D13: after a multi-day time-machine jump, reminders whose time passed long ago are delivered as fresh
-    normal-priority inbox messages (speak = the reminder text) with no 'missed' marker."""
+def test_r1_d13_reminder_marks_missed_after_wall_clock_moves(client, wall_clock):
+    """A reminder processed on a later wall-clock day is marked as missed."""
     assert call(client, "reminder_set", {"request_id": "r1-rem-0001", "at": "2026-11-19T06:00:00+08:00",
                                          "text": "明早抽血前别吃早饭"})["ok"]
-    assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 5}).is_success
-    messages = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]
+    wall_clock.set("2026-11-23T08:00:00+08:00")
+    messages = client.get("/app/v1/inbox?wait=2", headers=DEVICE).json()["messages"]
     stale = [m for m in messages if m["kind"] == "reminder"]
     assert stale
     assert stale[0]["priority"] == "low" and "错过" in stale[0]["speak"] and "错过" in stale[0]["prompt_hint"]

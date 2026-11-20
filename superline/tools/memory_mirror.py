@@ -77,7 +77,7 @@ def finish_pull(patient, revision, result=None):
         known_ids = {line["line_id"] for line in lines + forgotten}
         lines += [line for line in active(previous) if line.get("pending")
                   and line["line_id"] not in known_ids and line.get("message_id") not in materialized]
-        _write(conn, patient, snapshot=_snapshot(lines, forgotten), synced_at=clock.iso(),
+        _write(conn, patient, snapshot=_snapshot(lines, forgotten), synced_at=clock.real.iso(),
                checked_at=time(), sync_error=0)
 
 

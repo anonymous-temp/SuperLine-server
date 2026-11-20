@@ -24,7 +24,7 @@ def _errors(schema, value):
 
 
 @pytest.fixture
-def busy(client):
+def busy(client, wall_clock):
     """Drive every producer once: check-in, scale, lab report, booking, reminder, forecast, memory, news, clock."""
     seen = []
     unsubscribe = bus.subscribe(seen.append)
@@ -43,6 +43,8 @@ def busy(client):
     results.append(call(client, "trial_prescreen", {}))
     results.append(call(client, "news_for_me", {}))
     assert client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2.2}).is_success
+    wall_clock.set("2026-11-20T12:00:00+08:00")
+    assert client.get("/app/v1/inbox?wait=2", headers=DEVICE).json()["messages"]
     unsubscribe()
     return seen, results
 

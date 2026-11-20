@@ -1,17 +1,33 @@
-"""The simulated clock: the only source of "now" for the whole server.
+"""Wall time for patient care and a separately adjustable population clock.
 
 Simulated time advances at `rate` simulated seconds per wall second from an anchor. The time machine
 (`advance`) jumps forward; listeners registered with `on_advance` replay the skipped span
-(the population engine generates the events of those days, the inbox scheduler releases due
-messages). The clock is persisted in the `meta` table by `save()` / `restore()`.
+(the population engine generates the events of those days). Simulated time is persisted
+in the `meta` table by `save()` / `restore()`.
 """
 from __future__ import annotations
 
 import inspect
 import time
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 TZ = timezone(timedelta(hours=8))
+WALL_TZ = ZoneInfo("Asia/Shanghai")
+
+
+class RealClock:
+    def now(self) -> datetime:
+        return datetime.now(WALL_TZ)
+
+    def today(self) -> date:
+        return self.now().date()
+
+    def iso(self, d: datetime | None = None) -> str:
+        return iso(d if d is not None else self.now())
+
+
+real = RealClock()
 
 _anchor_sim: datetime = datetime(2026, 11, 18, 8, 0, tzinfo=TZ)
 _anchor_wall: float = time.time()

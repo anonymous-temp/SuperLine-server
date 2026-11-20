@@ -1,8 +1,8 @@
 """C1 tool handlers: mem_open, mem_remember, mem_recall, mem_forget, mem_list (docs/contracts/04-tools.md).
 
 Also the in-process functions other packages call:
-  `await submit_turn_for(patient, turn)`   POST /app/v1/turns (S1)
-  `patient_snapshot(patient)`              我的记忆 page (S4)
+  `await submit_turn_for(patient, turn, request_id=...)`   durable turn worker
+  `await patient_snapshot(patient)`        我的记忆 page (S4)
   `await memory_view(patient)`             operator memory API
   `await orbit_view(patient)`              star-map orbit view (V2)
 """
@@ -188,13 +188,15 @@ def refresh_memory(patient, *, force=False):
     return _pull_task(patient, mirror.state(patient), force=force) is not None
 
 
-def patient_snapshot(patient, *, poll=None):
+async def patient_snapshot(patient, *, poll=None):
     row = mirror.state(patient)
-    syncing = _pull_task(patient, row, poll=poll) is not None
+    if task := _pull_task(patient, row, force=poll is None, poll=poll):
+        await asyncio.shield(task)
+        row = mirror.state(patient)
     snapshot = row["snapshot"]
     data = {"groups": {category: snapshot.get("groups", {}).get(category, []) for category in CATEGORIES},
-            "forgotten": snapshot.get("forgotten", []), "syncing": syncing, "synced_at": row["synced_at"]}
-    if not syncing and (row["sync_error"] or mirror.blocked(row)):
+            "forgotten": snapshot.get("forgotten", []), "syncing": False, "synced_at": row["synced_at"]}
+    if row["sync_error"] or mirror.blocked(row):
         data["error"] = {"code": "unavailable", "message": MIRROR_ERROR, "retry": True}
     return data
 
@@ -217,12 +219,15 @@ async def _tool_snapshot(patient):
     dates = [line["created_at"] for line in active if line.get("created_at")]
     if row["synced_at"]:
         dates.append(row["synced_at"])
-    return row["snapshot"], active, syncing, max(dates, default=clock.iso())
+    return row["snapshot"], active, syncing, max(dates, default=clock.real.iso())
 
 
 def begin_reset(conn, patient):
+    from . import turn_queue
+
     mirror.begin_reset(conn, patient)
     clear_sources(conn, patient)
+    turn_queue.clear(conn, patient)
 
 
 def reset_status(patient):
@@ -318,13 +323,13 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
         if exc.error.get("reason") != "ledger_fact":
             raise
         return {"data": {"status": "not_remembered", "reason": "ledger_fact", "use_tool": "ledger_add"},
-                "say": LEDGER_REFUSAL, "as_of": clock.iso()}
+                "say": LEDGER_REFUSAL, "as_of": clock.real.iso()}
     if r.get("saving"):
         return {"data": {"status": "saving", "category": r["category"], "pending": True},
-                "say": "正在记，已经放在“我的记忆”里，等云端写好会更新。", "as_of": clock.iso()}
+                "say": "正在记，已经放在“我的记忆”里，等云端写好会更新。", "as_of": clock.real.iso()}
     return {"data": {"status": "remembered", "line_id": r["line_id"], "category": r["category"],
                      "pending": bool(r.get("pending", True))},
-            "say": "已经记下，可以在“我的记忆”里看到。", "as_of": clock.iso()}
+            "say": "已经记下，可以在“我的记忆”里看到。", "as_of": clock.real.iso()}
 
 
 async def mem_recall(ctx: ToolContext, args: dict) -> dict:
@@ -348,7 +353,7 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
     r = await forget_line(ctx.patient, line_id, text)
     return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True))},
             "say": "已经忘掉，需要的话可以在“我的记忆”里恢复。" if r.get("restorable", True) else "已经忘掉。",
-            "as_of": clock.iso()}
+            "as_of": clock.real.iso()}
 
 
 async def mem_list(ctx: ToolContext, args: dict) -> dict:
@@ -363,7 +368,7 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
         raise _rejected(e) from None
     groups = {c: [_out_line(ln) for ln in data["groups"].get(c, [])] for c in CATEGORIES}
     total = sum(len(v) for v in groups.values())
-    res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total}, "as_of": clock.iso()}
+    res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total}, "as_of": clock.real.iso()}
     if not total:
         res["say"] = "目前还没有记下什么。"
     return res
@@ -393,7 +398,7 @@ def _invalidate(patient: str) -> None:
 
 async def _refresh_context(adapter, patient):
     data = await _platform(adapter.open_context(patient))
-    stamp = clock.iso()
+    stamp = clock.real.iso()
     pending = _refreshes.get(patient)
     if pending and pending[1] is asyncio.current_task():
         _contexts[patient] = (adapter, monotonic(), data, stamp)
@@ -412,7 +417,7 @@ def _finish_refresh(patient, task):
 
 
 async def open_context(patient):
-    """Return the patient's opening context and its simulated fetch time."""
+    """Return the patient's opening context and its wall-clock fetch time."""
     epoch = _read_epoch(patient)
     adapter = _adapter()
     hit = _contexts.get(patient)
@@ -461,7 +466,7 @@ async def _list_cached(patient: str) -> dict:
     return data
 
 
-async def submit_turn_for(patient: str, turn: list[dict]) -> dict:
+async def submit_turn_for(patient: str, turn: list[dict], *, request_id: str | None = None) -> dict:
     """Forward one finished turn: only the patient's own words go to memory.
     Returns {accepted, job_id?, state?, kept, dropped}. Raises Unavailable when the platform is down."""
     messages = patient_messages(turn)
@@ -470,12 +475,18 @@ async def submit_turn_for(patient: str, turn: list[dict]) -> dict:
         return {"accepted": False, "reason": "no_patient_words", "kept": 0, "dropped": max(dropped, 0)}
     try:
         async with _mutation(patient):
-            r = await _platform(_adapter().submit_turn(patient, messages))
+            adapter = _adapter()
+            operation = (adapter.submit_turn(patient, messages, request_id=request_id)
+                         if request_id is not None else adapter.submit_turn(patient, messages))
+            r = await _platform(operation, WRITE_TIMEOUT)
             _read_epoch(patient)
-            mirror.change(patient)
+            if r.get("state") == "completed":
+                mirror.change(patient)
+                _invalidate(patient)
     except MemoryRejected as exc:
+        if request_id is not None:
+            raise
         raise _rejected(exc) from None
-    _CACHE.pop(patient, None)
     return {**r, "kept": len(messages), "dropped": max(dropped, 0)}
 
 
@@ -498,7 +509,7 @@ async def memory_view(patient: str) -> dict:
         groups[c] = lines
     return {"groups": groups, "labels": dict(CATEGORY_LABELS),
             "total": sum(1 for g in groups.values() for ln in g if ln["status"] == "active"),
-            "server_time": clock.iso(), "today": str(clock.today())}
+            "server_time": clock.real.iso(), "today": str(clock.real.today())}
 
 
 async def orbit_view(patient: str) -> dict:
@@ -507,7 +518,7 @@ async def orbit_view(patient: str) -> dict:
     lines = [{"line_id": ln["line_id"], "category": ln["category"], "created_at": ln.get("created_at")}
              for ln in _lines_flat(data["groups"])]
     counts = {c: sum(1 for x in lines if x["category"] == c) for c in CATEGORIES}
-    return {"patient": patient, "lines": lines, "counts": counts, "server_time": clock.iso()}
+    return {"patient": patient, "lines": lines, "counts": counts, "server_time": clock.real.iso()}
 
 
 def check_remember_text(text: str, source_text: str | None) -> None:
@@ -526,7 +537,7 @@ async def remember_line(patient: str, text: str, category: str | None, source_te
 
 
 async def _remember_line(patient, text, category, source_text, request_id, epoch):
-    said_at = clock.iso()
+    said_at = clock.real.iso()
     try:
         result = await _platform(_adapter().remember(patient, text, category, source_text,
                                                      request_id=request_id, said_at=said_at), WRITE_TIMEOUT)
