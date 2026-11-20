@@ -1,6 +1,7 @@
 """Turn model suggestions into source-checked display items and ledger entries."""
 import json
 import math
+import re
 import unicodedata
 from datetime import date
 
@@ -49,6 +50,22 @@ def _normalized(label):
 
 POINT_BY_NAME = {_normalized(label): point for point, labels in ALIASES.items()
                  for label in (*labels, points.ALL[point].name)}
+PAREN = re.compile(r"[(（\[【]([^()（）\[\]【】]*)[)）\]】]")
+
+
+def point_for(name):
+    """Map a report label to a ledger point. Reports often write "中文名(缩写)": try the whole label, then the
+    part outside the brackets and each bracketed part, so "总前列腺特异性抗原(tPSA)" finds x_tpsa."""
+    whole = _normalized(name)
+    if whole in POINT_BY_NAME:
+        return POINT_BY_NAME[whole]
+    label = unicodedata.normalize("NFKC", name)
+    parts = [PAREN.sub("", label), *PAREN.findall(label)]
+    found = {POINT_BY_NAME.get(_normalized(part)) for part in parts if _normalized(part)}
+    found.discard(None)
+    return found.pop() if len(found) == 1 else None
+
+
 NUMBER_EDGE = ".,eE+-−﹣－．，"
 QUALIFIERS = "<>≤≥＜＞≦≧≈~～"
 
@@ -155,7 +172,7 @@ def verified_items(text, output):
         if not name or evidence is None:
             unmatched.append({**item, "reason": "value_not_in_text" if name else "missing_name"})
             continue
-        point = POINT_BY_NAME.get(_normalized(name))
+        point = point_for(name)
         if point is not None:
             item["point"] = point
         number, reason = _ledger_value(point, value, unit, day)
