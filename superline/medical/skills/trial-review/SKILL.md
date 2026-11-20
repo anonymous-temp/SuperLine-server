@@ -8,7 +8,7 @@ description: 寻找可能适合的试验，说明入排条件、待补资料及�
 
 ## 工具
 
-找试验用 trial_prescreen，根据实际结果选与用户最相关的一项，给出题名和登记号。用户要逐条查且已选定项目，调用 trial_match_start，让 App 走本人确认。缺登记号且无法从上下文确定对象时，问清是哪一项。问进度或结果用 trial_match_result；排队中就说排队中。
+找试验用 trial_prescreen，根据实际结果选与用户最相关的一项，给出题名和登记号。用户要逐条查且已选定项目，调用 trial_match_start，让 App 走本人确认。缺登记号且无法从上下文确定对象时，问清是哪一项。问进度或结果时，直接不带 trial_id 调一次 trial_match_result，不先调 trial_prescreen 或 patient_snapshot，也不逐个试验查；排队中就说排队中。初筛结果没有入排条件或研究类型时，就说“初筛没给出，逐条核对才能列出”，不自己补。
 
 ## 输出
 

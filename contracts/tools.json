@@ -189,7 +189,7 @@
    "name": "patient_snapshot",
    "title": "患者状态快照",
    "group": "care",
-   "description": "现查最近垫片数、下一针、总 PSA、睾酮、到期问卷、已约检查、试验核对和记忆要点。按记录日期转述，缺失字段为 null。",
+   "description": "现查最近垫片数、下一针、总 PSA、睾酮、到期问卷、已约检查、试验核对和记忆要点。按记录日期转述，缺失字段为 null。本轮上下文已带状态快照时，只有用户要求刷新或快照缺项才调用。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -225,7 +225,7 @@
    "name": "checkin",
    "title": "打卡",
    "group": "care",
-   "description": "记录他说的那一天用了几片垫、夜里起几次、练了几组盆底肌、有没有不舒服。同一天重复打卡会返回已记过。结果会说明记录日期和到期的问卷。",
+   "description": "记录他说的那一天用了几片垫、夜里起几次、练了几组盆底肌、有没有不舒服。同一天重复打卡会返回已记过。结果会说明记录日期和到期的问卷。直接调用，不用先查账本。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -459,7 +459,7 @@
    "name": "sched_constraints",
    "title": "排期约束",
    "group": "schedule",
-   "description": "取排期要遵守的规矩：打针周期、抽血要空腹、门诊时间、他的偏好（比如复诊约周四上午）。",
+   "description": "取排期要遵守的规矩：打针周期、抽血要空腹、门诊时间、当天是否开放，以及已记录的到院偏好（没有就为空，不要自己假设）。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -930,7 +930,7 @@
    "name": "trial_match_result",
    "title": "取核对结果",
    "group": "trials",
-   "description": "取他的逐条核对进度和结果：符合、不符合、不确定，每条的依据。最终由研究医生判断。",
+   "description": "取逐条核对的进度和结果：符合、不符合、不确定，每条的依据。问“核对到哪了”时不带 trial_id 调用一次，会列出他全部核对任务；带 trial_id 只看这一项。最终由研究医生判断。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1067,7 +1067,7 @@
    "name": "today",
    "title": "今天",
    "group": "clock",
-   "description": "服务端的日期和时间，以及他接下来要办的事。不确定今天几号时调用。",
+   "description": "服务端的日期和时间，以及他接下来要办的事。本轮上下文已写明服务端日期时不必调用。",
    "inputSchema": {
     "type": "object",
     "properties": {},

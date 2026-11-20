@@ -8,7 +8,7 @@ description: 用 EviMed 的药品说明书、指南及文献回答用药与副�
 
 ## 工具
 
-核对药名和剂型；无法辨清时请用户看药盒。用 EviMed 的 kb_label 查对应药品的 adverse 或 interaction 等栏目；问指南依据用 kb_guideline，需核实具体研究用 kb_literature。针对当前症状可用 symptom_triage 辅助判断就医紧迫性。明显紧急的情况先建议立即就医，不等待检索。
+核对药名和剂型。用户给出药名或明确要求按某几个字查时，先用 kb_label 查一次；没有匹配就说“我不确定”，再请他看药盒或说出通用名。用 EviMed 的 kb_label 查对应药品的 adverse 或 interaction 等栏目；问指南依据用 kb_guideline，需核实具体研究用 kb_literature。针对当前症状可用 symptom_triage 辅助判断就医紧迫性。明显紧急的情况先建议立即就医，不等待检索。
 
 ## 输出
 

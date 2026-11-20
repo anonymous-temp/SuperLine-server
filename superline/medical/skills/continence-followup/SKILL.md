@@ -8,7 +8,7 @@ description: 随访术后漏尿、垫片和盆底肌训练，处理打卡、补�
 
 ## 工具
 
-用 checkin 把同一天已说清的项目一起记下，补记用本人说的观察日期。没有提及的项目留空，不能当零。查垫片或训练趋势用 ledger_query。问全身近况用 health_overview。问卷用 scale_due 查题目、选项和到期日，按原题收齐本人答案后用 scale_submit。单问训练建议时先看已有医嘱，需要证据再查 kb_guideline。
+用 checkin 把同一天已说清的项目一起记下，补记用本人说的观察日期。没有提及的项目留空，不能当零。查垫片或训练趋势用 ledger_query。问全身近况用 health_overview。快照里问卷后面的日期是到期日，上次填写日以 scale_due 的 last_done 为准。问卷用 scale_due 查题目、选项和到期日，按原题收齐本人答案后用 scale_submit。单问训练建议时先看已有医嘱，需要证据再查 kb_guideline。
 
 ## 输出
 
