@@ -66,17 +66,21 @@ async def test_nine_criteria_counts_labels_speech_and_completion(env, legacy):
     page = next(item for item in trials.trials_view(CTX.patient)["trials"] if item["trial_id"] == TRIAL)
     msg = env.inbox.messages[0]
     card = env.cards.cards[msg["card"]]
+    criteria = (page["match_history"][0] if legacy else page["match"])["criteria"]
+    assert [(item["kind"], item["verdict"], item["reason"]) for item in criteria] == [
+        (item["kind"], item["verdict"], item["reason"]) for item in run["criteria"]
+    ]
     if legacy:
         assert run["historical"] and run["finished_at"] and "历史核对" in say
-        assert page["match"] is None and page["match_history"][0]["criteria"] == run["criteria"]
+        assert page["match"] is None
         assert "历史核对" in msg["speak"] and card["data"]["match"] is None
         assert card["data"]["match_history"][0]["count_text"] == run["count_text"]
         assert "blocks" not in store.get(job_id)["result"]["counts"]
     else:
         assert page["match"]["count_text"] == run["count_text"]
-        assert page["match"]["criteria"] == run["criteria"]
         assert run["count_text"] in msg["speak"] and trials.NOTICE in msg["speak"]
-        assert "手术时间超过了规定的范围" in card["data"]["why"][0]
+        assert "手术时间超过了规定的范围" in card["data"]["match"]["blocks"][0]["reason"]
+        assert all("手术时间超过了规定的范围" not in text for text in card["data"]["why"])
         assert run["count_text"] in card["data"]["next_step"]
         assert store.get(job_id)["result"]["counts"] == counts
 

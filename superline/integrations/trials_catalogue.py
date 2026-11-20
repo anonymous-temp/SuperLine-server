@@ -104,20 +104,24 @@ def get_legacy(trial_id: str) -> dict | None:
         return None
 
 
-def get(trial_id: str) -> dict | None:
+def get(trial_id: str, *, catalogue=None) -> dict | None:
     """Registry lookup for consent and matching, with legacy structured checks for old callers."""
     from . import trials_v2
 
-    store = trials_v2.catalogue()
+    store = trials_v2.catalogue() if catalogue is None else catalogue
     row = store.get(trial_id)
     if row is None:
+        try:
+            trial_id = trials_v2.records.trial_id(trial_id)
+        except ValueError:
+            pass
         return get_legacy(trial_id)
     tid = row["trial_id"]
     old = get_legacy(tid)
     display = row["title_zh"]
     if not display and row["title_en"]:
-        from .trials_v2.screening import title_key
-        display = store.translated(tid, title_key(row))
+        from .trials_v2.screening import translated_title
+        display = translated_title(row, store)
     display = display or trials_v2.title(row)
     defaults = {
         "checks": [], "unresolved": [{"kind": "inclusion", "text_zh": "需逐条核对登记标准",
@@ -126,7 +130,8 @@ def get(trial_id: str) -> dict | None:
         "criteria": {}, "criteria_source": "title_only",
     }
     return {**(old or defaults), "trial_id": tid, "title": row["title_en"] or display,
-            "title_zh": display, "registry": row["registry"], "url": row["url"], "phase": row["phase"]}
+            "title_zh": display, "registry": row["registry"], "url": row["url"], "phase": row["phase"],
+            **{key: row[key] for key in ("what_happens", "duration_min_est") if key in row}}
 
 
 def brief(t: dict) -> dict:
@@ -318,7 +323,8 @@ def prescreen_one(trial: dict, attrs: dict) -> dict:
     rows = [evaluate_check(c, attrs) for c in trial["checks"]]
     blocks = [r for r in rows if r["effect"] == "blocks"]
     unknown = [r for r in rows if r["effect"] == "unknown"]
-    unresolved = [{"id": u["id"], "kind": u["kind"], "text_zh": u["text_zh"], "result": "unknown", "effect": "unknown", "evidence_zh": "",
+    unresolved = [{"id": u.get("id", "registry-criteria"), "kind": u["kind"], "text_zh": u["text_zh"],
+                   "result": "unknown", "effect": "unknown", "evidence_zh": "",
                    "needs_zh": u["needs_zh"], "source": u["source"]} for u in trial["unresolved"]]
     if blocks:
         status = "ineligible"
@@ -383,17 +389,25 @@ def prescreen_population(trial_id: str, publish: bool = True) -> dict:
     return res
 
 
-def consent_summary(trial_id: str, store=None) -> dict:
-    """Data for the consent card (`GET /app/v1/consents/{trial_id}`, S1 serves it)."""
-    t = get(trial_id)
-    if t is None:
-        raise KeyError(trial_id)
+def match_duration(trial, store=None):
     from .matching import JobStore
 
-    return {"trial_id": trial_id, "title": t["title_zh"],
-            "what_happens": ("我会把您的病情摘要（不含姓名，只含诊断、分期、手术时间、用药、PSA、体力状态、合并症和漏尿情况）发给 EviMed 平台，"
-                             "平台逐条对照这个试验的入选和排除标准，告诉您哪些符合、哪些不符合、哪些还要补检查。" + NOTICE + "。"),
-            "duration_min_est": (store or JobStore()).duration_estimate()}
+    return trial.get("duration_min_est") or (store if store is not None else JobStore()).duration_estimate()
+
+
+def consent_summary(trial_id: str, store=None, *, trial=None) -> dict:
+    """Data for the consent card (`GET /app/v1/consents/{trial_id}`, S1 serves it)."""
+    t = get(trial_id) if trial is None else trial
+    if t is None:
+        raise KeyError(trial_id)
+    purpose = t.get("what_happens") or (f"平台逐条对照《{t['title_zh']}》的入选和排除标准，"
+                                       "告诉您哪些符合、哪些不符合、哪些还要补检查。")
+    if not purpose.endswith(("。", "！", "？")):
+        purpose += "。"
+    return {"trial_id": t["trial_id"], "title": t["title_zh"],
+            "what_happens": ("我会把您的病情摘要（不含姓名，只含诊断、分期、手术时间、用药、PSA、体力状态、合并症和漏尿情况）发给 EviMed 平台。"
+                             + purpose + NOTICE + "。"),
+            "duration_min_est": match_duration(t, store)}
 
 
 # ---------------------------------------------------------------- the summary sent to the platform

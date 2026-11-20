@@ -33,7 +33,8 @@ def test_foryou_keeps_matched_trial_and_title_consistent_across_entrypoints(clie
         sleep(.01)
 
     assert before["title"] == item["title"] == item["match"]["title"] == consent["title"]
-    assert before["fit_status"] == item["fit_status"]
+    assert before["fit_status"] == "unknown"
+    assert item["fit_status"] == "ineligible"
     counts = item["match"]["counts"]
     assert counts["blocks"] + counts["unknown"] + counts["pass"] == counts["total"]
     assert "研究医生判断" in item["match"]["notice"]

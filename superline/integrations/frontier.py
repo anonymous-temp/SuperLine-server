@@ -13,7 +13,9 @@ import re
 import time
 import uuid
 from datetime import date, datetime, timedelta
+from difflib import SequenceMatcher
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -94,6 +96,10 @@ def normalize_item(raw: dict) -> dict:
         "language": raw.get("lang") or "zh",
         "evidence_type": raw.get("evidenceType"),
         "title_raw": raw.get("titleRaw"),
+        "source_type": raw.get("sourceType"),
+        "event_id": raw.get("eventId") or raw.get("event_id"),
+        "study_id": raw.get("studyId") or raw.get("study_id"),
+        "doi": raw.get("doi"),
     }
 
 
@@ -216,6 +222,89 @@ def _dedupe(items: list[dict]) -> list[dict]:
         seen_key.add(key)
         out.append(i)
     return out
+
+
+PRECLINICAL = re.compile(
+    r"临床前|动物(?:实验|模型|研究)|小鼠|大鼠|裸鼠|斑马鱼|细胞(?:系|株|培养|实验)|体外(?:实验|研究)|"
+    r"\b(?:preclinical|pre-clinical|in vitro|mice|mouse|murine|rats?|rodents?|"
+    r"animal (?:stud(?:y|ies)|model|experiment)|cell (?:lines?|culture))\b", re.I,
+)
+HUMAN_RESEARCH = re.compile(
+    r"人体(?:研究|试验)|\d+\s*(?:例|名)患者|临床(?:试验|研究|随访)(?:纳入|报告|发现|显示)|"
+    r"患者(?:接受了|已入组)|\b(?:in human participants|clinical trial (?:enrolled|found|reported)|"
+    r"patients? (?:were|underwent))\b", re.I,
+)
+EMPTY_NEWS = re.compile(
+    r"登记信息未提供(?:摘要|内容|结果|详细信息)?|(?:暂(?:无|未提供)|未提供|无)(?:摘要|内容|研究结果|结果|登记信息|详细信息)|"
+    r"暂无|无|[-—–]+|N/?A|not (?:available|provided)|no (?:abstract|summary)(?: available)?", re.I,
+)
+
+
+def _has_news_content(text):
+    segments = re.split(r"[。；！？.!?;\n]+", text or "")
+    return any(value and not EMPTY_NEWS.fullmatch(value) for part in segments
+               if (value := part.strip(" \t：:，,")))
+
+
+def _clinical_news(item):
+    evidence = item.get("evidence_type") or ""
+    title = " ".join(item.get(key) or "" for key in ("title", "title_raw"))
+    summary = item.get("summary") or ""
+    return (_has_news_content(item.get("title")) and not PRECLINICAL.search(evidence)
+            and (not PRECLINICAL.search(title) or HUMAN_RESEARCH.search(title))
+            and (not PRECLINICAL.search(summary) or HUMAN_RESEARCH.search(summary))
+            and (not summary.strip() or _has_news_content(summary)))
+
+
+def _authority(item):
+    source = " ".join(str(item.get(key) or "") for key in ("source_type", "source")).casefold()
+    try:
+        host = urlsplit(item.get("url") or "").hostname or ""
+    except ValueError:
+        host = ""
+    if (re.search(r"\b(?:journal|peer.reviewed|pubmed|regulatory|guideline)\b|期刊|学报|监管机构|指南", source)
+            or host in {"pubmed.ncbi.nlm.nih.gov", "doi.org", "fda.gov", "www.fda.gov"}):
+        return 4
+    if re.search(r"\b(?:conference|congress|esmo|asco|registry|university)\b|大会|学会|注册库|大学", source):
+        return 3
+    if re.search(r"\b(?:preprint|press release|hospital)\b|预印本|医院", source):
+        return 2
+    return 1
+
+
+def _news_keys(item):
+    keys = {("item_id", item["item_id"])}
+    for key in ("event_id", "study_id", "doi", "url"):
+        value = item.get(key)
+        if isinstance(value, (int, str)) and (value := str(value).strip().casefold()):
+            keys.add((key, value.split("#")[0] if key == "url" else value))
+    titles = [re.sub(r"[\W_]+", "", (item.get(key) or "").casefold()) for key in ("title", "title_raw")]
+    return keys, [title for title in titles if title]
+
+
+def _same_news(first, second):
+    keys, titles = first
+    other_keys, other_titles = second
+    return bool(keys & other_keys) or any(
+        a == b or (min(len(a), len(b)) >= 15 and min(len(a), len(b)) / max(len(a), len(b)) >= .85
+                   and SequenceMatcher(None, a, b, autojunk=False).ratio() >= .88)
+        for a in titles for b in other_titles
+    )
+
+
+def _patient_news(patient, items):
+    if patient != ids.ZHOU:
+        return _dedupe(items)
+    ordered = sorted((item for item in items if _clinical_news(item)),
+                     key=lambda item: (_authority(item), _has_news_content(item.get("summary")),
+                                       item.get("published_at") or "", item["item_id"]), reverse=True)
+    kept, seen = [], []
+    for item in ordered:
+        keys = _news_keys(item)
+        if not any(_same_news(keys, previous) for previous in seen):
+            kept.append(item)
+        seen.append(keys)
+    return kept
 
 
 # Fixture items: clearly fictional sources under example.org. (id, hours_ago, title, summary, topics, source)
@@ -719,7 +808,7 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
     blocked = blocked_topics(patient)
     pushed_ids = {r[0] for r in db.connect().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
     cands = []
-    for it in stored_items(now=n):
+    for it in _patient_news(patient, stored_items(now=n)):
         if it["item_id"] in pushed_ids:
             continue
         sc = score_item(it, prof, interests)
@@ -979,7 +1068,7 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
 
     def ranked(items):
         candidates = []
-        for item in _dedupe(items):
+        for item in _patient_news(patient, items):
             if item["item_id"] in seen:
                 continue
             hay = _hay(item)
@@ -1081,10 +1170,9 @@ def foryou_view(patient: str) -> list[dict]:
     )
     pushes = {row["item_id"]: row for row in rows}
     out = []
-    for it in stored_items(FEED_DAYS):
-        score = score_item(it, profile, interests)
-        if not score["relevant"]:
-            continue
+    items = stored_items(FEED_DAYS)
+    scores = {item["item_id"]: score_item(item, profile, interests) for item in items}
+    for it in _patient_news(patient, [item for item in items if scores[item["item_id"]]["relevant"]]):
         item_id = it["item_id"]
         verdict = _json_col(item_id, "relevance_json").get(relevance_key)
         if verdict and not verdict["yes"]:
@@ -1097,10 +1185,13 @@ def foryou_view(patient: str) -> list[dict]:
             one_line = rewrite_data["sentences"][0]
         else:
             summary = " ".join((it.get("summary") or "").split())
-            one_line = re.split(r"(?<=[。！？!?])|(?<=\.)\s+", summary, maxsplit=1)[0]
+            sentences = re.split(r"(?<=[。！？!?])|(?<=\.)\s+", summary)
+            one_line = next((sentence.strip() for sentence in sentences if _has_news_content(sentence)), "")
+        if patient == ids.ZHOU and not _has_news_content(one_line):
+            continue
         date = _parse_dt(it["published_at"]).date().isoformat()
         item = {"item_id": item_id, "title": it["title"], "one_line": one_line, "source": it.get("source") or "",
-                "date": date, "url": it.get("url") or "", "relevance": score["score"], "pushed": push is not None}
+                "date": date, "url": it.get("url") or "", "relevance": scores[item_id]["score"], "pushed": push is not None}
         if push and push["feedback"]:
             item["feedback"] = push["feedback"]
         out.append(item)

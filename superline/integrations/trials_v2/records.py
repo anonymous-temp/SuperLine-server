@@ -16,7 +16,7 @@ ENDPOINTS = ("primary_endpoints", "secondary_endpoints")
 DISPLAY_FIELDS = ("trial_id", "registry", "url", *STRINGS, *DATES, "design", "arms",
                   *ENDPOINTS, "enrollment", "sites", "contacts", "eligibility")
 EXTRAS = ("brief_title_en", "eligibility_meta", "eligibility_text_en", "conditions", "keywords",
-          "registered", "china_site_count", "recruiting_raw")
+          "registered", "china_site_count", "recruiting_raw", "what_happens", "duration_min_est")
 TAGS = {
     "post_prostatectomy_incontinence": r"incontinen|尿失禁|pelvic floor|盆底",
     "radical_prostatectomy": r"prostatectom|前列腺(癌)?根治|前列腺切除",
@@ -197,6 +197,11 @@ def normalize(raw):
     for key in EXTRAS:
         if key in raw:
             row[key] = raw[key]
+    if "what_happens" in row:
+        row["what_happens"] = string(row["what_happens"])
+    if "duration_min_est" in row:
+        minutes = row["duration_min_est"]
+        row["duration_min_est"] = minutes if type(minutes) is int and minutes > 0 else None
     row["registered"] = registry_date(row.get("registered"))
     row["sources"] = sorted(set(strings(raw.get("sources"))))
     row["relevance_tier"], row["topic_tags"] = relevance(row)

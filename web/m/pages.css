@@ -34,7 +34,10 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-width: 320px; font-size: var(--body); }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; font-size: var(--body);
+  display: flex; flex-direction: column;
+}
 a { color: var(--accent); text-underline-offset: 3px; }
 button, textarea, select { font: inherit; }
 button, .button {
@@ -55,9 +58,12 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, select:focus-visi
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
-.page-head { max-width: 680px; min-height: 56px; margin: auto; padding: 16px 16px 8px; }
+.page-head { width: 100%; max-width: 680px; min-height: 56px; margin: 0 auto; padding: 16px 16px 8px; }
 .page-head h1 { margin: 0; font-size: var(--page-title); line-height: 28px; font-weight: 600; }
-main { max-width: 680px; margin: auto; padding: 0 16px 24px; }
+main {
+  flex: 1; width: 100%; max-width: 680px; margin: 0 auto;
+  padding: 0 16px calc(84px + env(safe-area-inset-bottom));
+}
 .card {
   background: var(--surface);
   border: 1px solid var(--edge);
@@ -133,13 +139,17 @@ details > summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor:
 .detail-row dd { margin: 0; overflow-wrap: anywhere; }
 .detail-row ul { margin: 0; padding-left: 20px; }
 .detail-row li + li { margin-top: 6px; }
+.original-field > summary { color: var(--ink2); }
+.original-field p { margin: 0 0 8px; }
 .missing { color: var(--ink3); }
 .assessment-title { margin-top: 20px; }
-.assessment-wrap { overflow-x: auto; border-top: 1px solid var(--hair); }
-.assessment-table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: var(--body); line-height: 22px; }
+.assessment-wrap { border-top: 1px solid var(--hair); }
+.assessment-table { width: 100%; border-collapse: collapse; font-size: var(--body); line-height: 22px; }
 .assessment-table th { color: var(--ink2); font-size: var(--caption); font-weight: 500; }
 .assessment-table th, .assessment-table td { padding: 10px 8px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
 .assessment-table th:first-child, .assessment-table td:first-child { padding-left: 0; white-space: nowrap; }
+.assessment-table td { overflow-wrap: anywhere; white-space: pre-wrap; }
+.assessment-cell-label { display: none; }
 .doctor-action { margin-top: 16px; }
 .page-footnote { margin: 20px 0 4px; color: var(--ink3); font-size: var(--hint); line-height: 17px; text-align: center; }
 .memory-text { margin: 4px 0; font-weight: 500; overflow-wrap: anywhere; }
@@ -155,12 +165,24 @@ details > summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor:
 .edit-form textarea { min-height: 104px; resize: vertical; }
 .empty { color: var(--ink2); margin: 12px 0; }
 .bottom-nav {
-  position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr);
-  max-width: 680px; min-height: 56px; margin: auto; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  position: fixed; z-index: 1; inset-inline: 0; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr);
+  max-width: 680px; min-height: 56px; margin: 0 auto; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   background: var(--surface); border-top: 1px solid var(--hair);
 }
-.bottom-nav a { text-align: center; padding: 9px 2px; color: var(--ink2); text-decoration: none; font-weight: 500; }
+.bottom-nav a { min-height: 44px; text-align: center; padding: 10px 2px; color: var(--ink2); text-decoration: none; font-weight: 500; }
 .bottom-nav a[aria-current="page"] { color: var(--accent); background: var(--accent-soft); border-radius: 12px; }
+@media (max-width: 640px) {
+  .assessment-table, .assessment-table tbody, .assessment-table tr { display: block; }
+  .assessment-table thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .assessment-table tbody tr { padding: 10px 0; border-bottom: 1px solid var(--hair); }
+  .assessment-table td {
+    display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 8px;
+    padding: 3px 0; border: 0; overflow-wrap: anywhere;
+  }
+  .assessment-cell-label { display: block; color: var(--ink2); }
+}
 @media (max-width: 380px) {
   main { padding-left: 12px; padding-right: 12px; }
   .card { padding: 14px; }

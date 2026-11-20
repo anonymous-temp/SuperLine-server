@@ -15,6 +15,9 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS trial_v2_titles(
         trial_id TEXT NOT NULL, title_hash TEXT NOT NULL, title_zh TEXT NOT NULL,
         PRIMARY KEY(trial_id, title_hash))""",
+    """CREATE TABLE IF NOT EXISTS trial_v2_translations(
+        trial_id TEXT NOT NULL, cache_key TEXT NOT NULL, payload TEXT NOT NULL,
+        PRIMARY KEY(trial_id, cache_key))""",
     """CREATE TABLE IF NOT EXISTS trial_v2_screenings(
         patient TEXT NOT NULL, trial_id TEXT NOT NULL, cache_key TEXT NOT NULL, payload TEXT NOT NULL,
         PRIMARY KEY(patient, trial_id))""",
@@ -116,6 +119,15 @@ class Store:
 
     def save_translation(self, tid, title_hash, text):
         self.conn.execute("INSERT OR REPLACE INTO trial_v2_titles VALUES (?, ?, ?)", (tid, title_hash, text))
+
+    def translated_fields(self, tid, cache_key):
+        row = self.conn.execute("SELECT payload FROM trial_v2_translations WHERE trial_id=? AND cache_key=?",
+                                (tid, cache_key)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_translated_fields(self, tid, cache_key, fields):
+        self.conn.execute("INSERT OR REPLACE INTO trial_v2_translations VALUES (?, ?, ?)",
+                          (tid, cache_key, dump(fields)))
 
     def assessment(self, patient, tid, cache_key):
         row = self.conn.execute("SELECT payload FROM trial_v2_screenings WHERE patient=? AND trial_id=? AND cache_key=?",

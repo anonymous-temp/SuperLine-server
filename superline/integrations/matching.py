@@ -437,6 +437,10 @@ def public_result(j: dict) -> dict:
         out.update({k: res.get(k) for k in ("verdict", "criteria", "counts", "open_questions", "finished_at", "rounds", "recommendation", "report_artifact")})
         counts = res.get("counts") or {}
         criteria = res.get("criteria") or []
+        registry = (j.get("trial_snapshot") or {}).get("registry_eligibility", {})
+        if registry.get("eligibility"):
+            criteria = [{**c, "text": _registered_text(c["text"], c["kind"], registry)} for c in criteria]
+            out["criteria"] = criteria
         if not all(effect in counts for effect in EFFECTS) or any("effect" not in c for c in criteria):
             criteria = [dict(c, effect=_criterion_effect(c["kind"], c["verdict"])) for c in criteria]
             out["criteria"] = criteria
@@ -463,6 +467,19 @@ def _first(d: dict, *keys, default=None):
         if d.get(k) not in (None, ""):
             return d[k]
     return default
+
+
+CRITERION_LABEL = re.compile(r"第\s*([1-9][0-9]{0,5})\s*条\s*(入选|纳入|排除)\s*标准")
+
+
+def _registered_text(text, kind, registry):
+    label = CRITERION_LABEL.fullmatch(text.strip())
+    if label and (label[2] == "排除") == (kind == "exclusion"):
+        originals = (registry.get("eligibility") or {}).get(kind) or []
+        index = int(label[1]) - 1
+        if index < len(originals):
+            return originals[index]
+    return text
 
 
 def failure_message(code):
@@ -501,22 +518,31 @@ def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:
         raise Unavailable("matching report has invalid verdicts or criteria")
     texts = {}
     for c in (trial or {}).get("checks", []) + (trial or {}).get("unresolved", []):
-        texts[str(c.get("id"))] = c.get("source")
+        if c.get("id") is not None:
+            texts[str(c["id"])] = c.get("source")
     out, na = [], 0
+    positions = {"inclusion": 0, "exclusion": 0}
+    registry = (trial or {}).get("registry_eligibility", {})
     for i, c in enumerate(criteria, 1):
         v = c.get("verdict") if isinstance(c, dict) else None
+        kind = c.get("kind") if isinstance(c, dict) and c.get("kind") == "exclusion" else "inclusion"
+        positions[kind] += 1
         if v == "not-applicable":
             na += 1
             continue
         if not isinstance(v, str) or v not in CRIT:
             raise Unavailable("matching report has an invalid criterion verdict")
         verdict = CRIT[v]
-        kind = c.get("kind") if c.get("kind") in ("inclusion", "exclusion") else "inclusion"
         text = _first(c, "text", "criterionText", "criterion", "statement", "label", "title", default=None)
         if isinstance(text, dict):
             text = _first(text, "text", "original", "en", default=None)
-        # the live report carries no criterion text (only criterionId + reason), so name it by position and kind
-        text = text or texts.get(str(c.get("criterionId"))) or f"第 {i} 条{'入选' if kind == 'inclusion' else '排除'}标准"
+        # Platform labels are numbered within the inclusion or exclusion section.
+        label = f"第 {positions[kind]} 条{'入选' if kind == 'inclusion' else '排除'}标准"
+        if text:
+            text = _registered_text(str(text), kind, registry)
+        else:
+            original = _registered_text(label, kind, registry)
+            text = original if original != label else texts.get(str(c.get("criterionId"))) or label
         needs = _first(c, "missingFact", "missing_fact", "needs")
         if verdict == "uncertain" and (not isinstance(needs, str) or not needs.strip()):
             needs = criterion_needs(trial, c.get("criterionId"), str(text), kind)

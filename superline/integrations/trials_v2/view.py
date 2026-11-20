@@ -50,13 +50,17 @@ def _assessment(row, store, patient, facts_hash):
     return store.assessment(patient, row["trial_id"], screening.assessment_key(row, criteria, facts_hash))
 
 
-def _state(row, result):
-    eligibility = row["eligibility"]
+def _description(row, result):
     description = (result or {}).get("what") or row["title_zh"]
     if not description:
         english = row.get("brief_title_en") or row["title_en"]
         description = f"研究题目为《{english}》" if english else "这项研究的题目待补充"
-    description = " ".join(description.split()).rstrip(" 。！？")
+    return " ".join(description.split()).rstrip(" 。！？")
+
+
+def _state(row, result):
+    eligibility = row["eligibility"]
+    description = _description(row, result)
     if not result:
         reason = "缺登记库完整入排标准" if not screening.criteria_for(row) else "还需核对病历和入排标准"
         return "unknown", "待判定", f"{description}。初筛待判定，{reason}。", [], [reason]
@@ -76,20 +80,38 @@ def _state(row, result):
         plain = f"{description}。{fit}。{missing}。"
     else:
         plain = f"{description}。{fit}，入组资格由研究医生确认。"
-    return status, "已初筛", plain, blocks or passed, needs
+    return status, "已初筛", plain, passed, needs
 
 
 def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None):
     result = _assessment(row, store, patient, facts_hash)
     card = {key: row[key] for key in DISPLAY_FIELDS}
     card.update({key: row[key] for key in EXTRAS if key in row})
-    if store and card["title_en"] and not card["title_zh"]:
-        card["title_zh"] = store.translated(row["trial_id"], screening.title_key(row))
+    fields = {}
+    if store:
+        if patient == ids.ZHOU and row["relevance_tier"] in ("A", "B"):
+            fields = store.translated_fields(row["trial_id"], screening.translation_key(row)) or {}
+        card["title_zh"] = screening.translated_title(row, store, fields)
+    if "arms_zh" in fields:
+        card["arms_zh"] = [{**localized, "role": original["role"]}
+                           for localized, original in zip(fields["arms_zh"], card["arms"], strict=True)]
+    if "primary_endpoints_zh" in fields:
+        card["primary_endpoints_zh"] = fields["primary_endpoints_zh"]
     fit, state, plain, why, needs = _state(card, result)
+    fit_label = FIT[fit]
+    if match and match["status"] == "done" and not match.get("historical"):
+        fit = {"eligible": "possible", "ineligible": "ineligible"}.get(match["verdict"], "unknown")
+        fit_label = "逐条核对不符合" if fit == "ineligible" else FIT[fit]
+        detail = match.get("count_text")
+        plain = f"{_description(card, result)}。逐条核对结果：{match['verdict_zh']}。"
+        if detail:
+            plain += f"{detail}。"
+        why = [c["reason"] or c["text"] for c in match["criteria"] if c["effect"] == "pass"]
+        needs = match["open_questions"]
     return {**card, "assessment": result["assessment"] if result else None, "assessment_status": state,
             "plain": plain, "fit_status": fit, "missing_fields": missing_fields(card), "match": match,
             "relevance_tier": row["relevance_tier"], "topic_tags": row["topic_tags"], "sources": row["sources"],
-            "title": title(card), "fit": FIT[fit], "why": why[:3], "unknown": needs[:3]}
+            "title": title(card), "fit": fit_label, "why": why[:3], "unknown": needs[:3], "open_questions": needs}
 
 
 def summary(card):

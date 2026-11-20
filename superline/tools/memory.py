@@ -194,13 +194,12 @@ def refresh_memory(patient, *, force=False):
 
 async def patient_snapshot(patient, *, poll=None):
     row = mirror.state(patient)
-    if task := _pull_task(patient, row, force=poll is None, poll=poll):
-        await asyncio.shield(task)
-        row = mirror.state(patient)
+    task = _pull_task(patient, row, force=poll is None, poll=poll)
+    syncing = task is not None and not task.done()
     snapshot = row["snapshot"]
     data = {"groups": {category: snapshot.get("groups", {}).get(category, []) for category in CATEGORIES},
-            "forgotten": snapshot.get("forgotten", []), "syncing": False, "synced_at": row["synced_at"]}
-    if row["sync_error"] or mirror.blocked(row):
+            "forgotten": snapshot.get("forgotten", []), "syncing": syncing, "synced_at": row["synced_at"]}
+    if not syncing and (row["sync_error"] or mirror.blocked(row)):
         data["error"] = {"code": "unavailable", "message": MIRROR_ERROR, "retry": True}
     return data
 

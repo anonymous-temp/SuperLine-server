@@ -75,13 +75,14 @@ def all_lines(listing: dict) -> list[dict]:
 
 def settled_memory_page(client):
     deadline = time.monotonic() + 2
-    while True:
-        page = client.get(f"/m/api/memory?t={page_token()}")
+    page = client.get(f"/m/api/memory?t={page_token()}")
+    while page.json()["syncing"]:
         assert page.status_code == 200
-        if not page.json()["syncing"]:
-            return page.json()
         assert time.monotonic() < deadline, "memory sync did not settle"
         time.sleep(.02)
+        page = client.get("/m/api/memory?poll=1")
+    assert page.status_code == 200
+    return page.json()
 
 
 def mint_trial(app, ref: str = TRIAL, headers=DEVICE) -> str:

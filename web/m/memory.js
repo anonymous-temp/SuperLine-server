@@ -133,13 +133,13 @@ function render(data) {
     heading.id = `group-${category}`;
     section.append(heading);
     const lines = data.groups?.[category] || [];
-    if (!lines.length) section.append(element("p", "这一组现在没有记住的事。", "empty"));
+    if (!lines.length && !data.syncing) section.append(element("p", "这一组现在没有记住的事。", "empty"));
     for (const line of lines) section.append(memoryLine(line));
     groupsNode.append(section);
   }
   forgottenNode.replaceChildren();
   const forgotten = data.forgotten || [];
-  if (!forgotten.length) forgottenNode.append(element("p", "没有已忘掉的内容。", "empty"));
+  if (!forgotten.length && !data.syncing) forgottenNode.append(element("p", "没有已忘掉的内容。", "empty"));
   for (const line of forgotten) forgottenNode.append(memoryLine(line, true));
 }
 
@@ -150,7 +150,7 @@ async function load(afterAction = false, poll = null) {
   try {
     const data = await getJSON(poll ? `/m/api/memory?poll=${poll}` : "/m/api/memory");
     if (latestLoad !== current) return;
-    const snapshot = JSON.stringify([data.groups, data.forgotten]);
+    const snapshot = JSON.stringify([data.groups, data.forgotten, Boolean(data.syncing)]);
     if (snapshot !== rendered && (afterAction || !groupsNode.querySelector(".edit-form:not([hidden])"))) {
       render(data);
       rendered = snapshot;

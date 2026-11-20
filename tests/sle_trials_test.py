@@ -72,7 +72,7 @@ def test_latest_match_per_trial_and_separate_blockers(client, monkeypatch):
     match = next(run for run in patient_matches(client) if run["trial_id"] == TRIAL)
     assert match["job_id"] == latest
     assert match["blocks"] == [
-        {"label": "不符合", "reason": "超过规定时间"},
+        {"label": "不符合", "reason": "超过规定时间。其他资料见报告。"},
         {"label": "有排除情况", "reason": "目前有感染"},
     ]
     assert match["open_questions"] == ["病理报告", "最近一次检查日期"]

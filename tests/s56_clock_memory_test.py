@@ -313,7 +313,7 @@ def test_startup_migrates_existing_queue_and_submits_pending_turn(s1_home, wall,
         assert len(platform.episode_requests) == 1 and platform.confirm_requests == ["cand-1"]
 
 
-def test_memory_page_reads_platform_then_falls_back_to_mirror(s1_home, wall, monkeypatch):
+def test_memory_page_reads_mirror_then_refreshes_from_platform(s1_home, wall, monkeypatch):
     platform = MemoryPlatform(monkeypatch)
     roster_query = Population.detail_patient_ids.func
     reads_on_owner = []
@@ -325,16 +325,26 @@ def test_memory_page_reads_platform_then_falls_back_to_mirror(s1_home, wall, mon
     roster = cached_property(read_roster)
     roster.__set_name__(Population, "detail_patient_ids")
     monkeypatch.setattr(Population, "detail_patient_ids", roster)
+
+    def settled(client):
+        deadline = monotonic() + 2
+        while (result := client.get("/m/api/memory?poll=1").json())["syncing"]:
+            assert monotonic() < deadline
+            sleep(.01)
+        return result
+
     with TestClient(create_app()) as client:
         result = call(client, "mem_remember", {"request_id": "s56b-mirror", "text": "我喜欢早上散步"})
         assert result["data"]["status"] == "remembered"
         memory_mirror.change(PATIENT, line={"line_id": "mem:old", "text": "旧镜像", "category": "habit"},
                              old_id=result["data"]["line_id"])
-        online = get_page(client, "memory")
+        assert get_page(client, "memory")["syncing"]
+        online = settled(client)
         assert [line["text"] for line in online["groups"]["habit"]] == ["我喜欢早上散步"]
         assert "error" not in online
         platform.records_down = True
-        offline = get_page(client, "memory")
+        assert get_page(client, "memory")["syncing"]
+        offline = settled(client)
         assert offline["groups"] == online["groups"]
         assert "先显示本机记录" in offline["error"]["message"]
         assert reads_on_owner == [True]

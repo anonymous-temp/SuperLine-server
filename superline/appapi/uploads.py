@@ -252,7 +252,13 @@ def _receipt(row):
     if "written_items" not in receipt:
         count = min(_count_entries(json.loads(row["entries_json"])), receipt["written"])
         receipt.update(written_items=count, derived_facts=receipt["written"] - count)
+    if receipt["written_items"]:
+        receipt["message"] = _written_message(receipt["written_items"])
     return receipt
+
+
+def _written_message(count):
+    return f"已写入 {count} 项化验结果"
 
 
 def _payload(row):
@@ -399,4 +405,8 @@ def decide(patient, ref, decision, request_id):
         row = _find(db.connect(), patient, "proposal_id", ref)
         if row:
             result["receipt"] = _receipt(row)
+    if count := result["receipt"]["written_items"]:
+        message = _written_message(count)
+        result["receipt"]["message"] = message
+        result["say"] = message
     return result

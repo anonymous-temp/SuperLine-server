@@ -182,3 +182,35 @@ test("dated review history stays out of the doctor summary and current screening
   assert.match(text, /状态：可能符合/);
   assert.doesNotMatch(text, /旧入选条件|旧记录|历史核对/);
 });
+
+test("trial details prioritize Chinese, disclose original data and keep complete criterion reasons", async t => {
+  const raw = trials[0];
+  const reason = "这段依据完整显示。".repeat(24);
+  const item = {...raw, arms: [{name: "Exercise", role: "control", intervention: "Standard training"}],
+    arms_zh: [{name: "训练组", role: "control", intervention: "常规训练"}],
+    primary_endpoints: ["Pad use"], primary_endpoints_zh: ["垫片使用量"],
+    match: {status: "done", criteria: [{kind: "inclusion", text: "Prior surgery", effect: "blocks", reason}]}};
+  const {nodes} = await loadPage(t, {trials: [item], news: []});
+  const card = nodes["#trials"].children[0];
+  for (const [original, zh] of [["Standard training", "常规训练"], ["Pad use", "垫片使用量"]]) {
+    const disclosure = descendants(card, node => node.tag === "details" && node.children[0]?.text === "查看原文")
+      .find(node => node.text.includes(original));
+    assert.ok(disclosure && !disclosure.open);
+    assert.ok(descendants(card, node => node.tag === "dd").some(node => node.textContent.includes(zh) && node.children[0] === disclosure));
+  }
+  const cell = descendants(card, node => node.tag === "td" && node.children[1]?.textContent === reason)[0];
+  assert.equal(cell?.children[0].textContent, "理由");
+});
+
+test("all three patient pages share a fixed bottom bar and the assessment has a narrow layout", async () => {
+  for (const name of ["memory", "trajectory", "foryou"]) {
+    const markup = await readFile(new URL(`../web/m/${name}.html`, import.meta.url), "utf8");
+    assert.match(markup, /class="bottom-nav"/);
+    assert.match(markup, /\/static\/m\/pages\.css/);
+  }
+  const css = await readFile(new URL("../web/m/pages.css", import.meta.url), "utf8");
+  assert.match(css, /body\s*\{[^}]*min-height:\s*100dvh/s);
+  assert.match(css, /\.bottom-nav\s*\{[^}]*position:\s*fixed[^}]*bottom:\s*0/s);
+  assert.match(css, /\.assessment-table td \{[^}]*overflow-wrap:\s*anywhere/s);
+  assert.doesNotMatch(css, /\.assessment-table\s*\{[^}]*min-width/s);
+});

@@ -143,6 +143,20 @@ function detailRow(label, value) {
   return row;
 }
 
+function translatedRow(label, zh, original, format) {
+  const localized = present(zh);
+  const row = detailRow(label, "");
+  const content = row.children[1];
+  content.textContent = joined(localized ? zh : original, format);
+  if (content.textContent === MISSING) content.className = "missing";
+  if (localized && present(original)) {
+    const disclosure = element("details", "", "original-field");
+    disclosure.append(element("summary", "查看原文"), element("p", joined(original, format)));
+    content.append(disclosure);
+  }
+  return row;
+}
+
 function appendDetails(details, item) {
   const fields = element("dl", "", "detail-list");
   const idRow = detailRow("登记号", "");
@@ -159,8 +173,8 @@ function appendDetails(details, item) {
   fields.append(detailRow("英文题目", display(item.title_en)));
   fields.append(detailRow("分期", display(item.phase)));
   fields.append(detailRow("设计", designText(item.design)));
-  fields.append(detailRow("干预与对照", joined(item.arms, armText)));
-  fields.append(detailRow("主要终点", joined(item.primary_endpoints, String)));
+  fields.append(translatedRow("干预与对照", item.arms_zh, item.arms, armText));
+  fields.append(translatedRow("主要终点", item.primary_endpoints_zh, item.primary_endpoints, String));
   fields.append(detailRow("次要终点", joined(item.secondary_endpoints, String)));
   fields.append(detailRow("计划人数", display(item.enrollment)));
   fields.append(detailRow("开始日期", display(item.start_date)));
@@ -182,19 +196,35 @@ function appendCriteria(details, criteria) {
   }
   const wrap = element("div", "", "assessment-wrap");
   const table = element("table", "", "assessment-table");
+  table.setAttribute("role", "table");
+  const labels = ["类型", "原文", "判定", "理由", "还缺什么"];
   const head = element("thead");
+  head.setAttribute("role", "rowgroup");
   const header = element("tr");
-  for (const label of ["类型", "原文", "判定", "理由", "还缺什么"]) header.append(element("th", label));
+  header.setAttribute("role", "row");
+  for (const label of labels) {
+    const heading = element("th", label);
+    heading.setAttribute("scope", "col");
+    heading.setAttribute("role", "columnheader");
+    header.append(heading);
+  }
   head.append(header);
   table.append(head);
   const body = element("tbody");
+  body.setAttribute("role", "rowgroup");
   for (const criterion of criteria) {
     const row = element("tr");
-    row.append(element("td", criterionKind(criterion)));
-    row.append(element("td", display(criterion.text)));
-    row.append(element("td", criterionLabel(criterion)));
-    row.append(element("td", display(criterion.reason)));
-    row.append(element("td", present(criterion.needs) ? criterion.needs : "无"));
+    row.setAttribute("role", "row");
+    const cells = [criterionKind(criterion), display(criterion.text), criterionLabel(criterion),
+      display(criterion.reason), present(criterion.needs) ? criterion.needs : "无"];
+    cells.forEach((text, index) => {
+      const cell = element("td");
+      cell.setAttribute("role", "cell");
+      const label = element("span", labels[index], "assessment-cell-label");
+      label.setAttribute("aria-hidden", "true");
+      cell.append(label, element("span", text));
+      row.append(cell);
+    });
     body.append(row);
   }
   table.append(body);

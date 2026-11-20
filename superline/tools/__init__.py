@@ -170,7 +170,8 @@ def _envelope(result, warnings, *, stamp=None):
         fields = {key: value for key, value in result.items() if key in RESULT_FIELDS}
     else:
         fields = {"data": result}
-    body = {**fields, "ok": fields.get("ok", "error" not in fields), "server_time": clock.real.iso(stamp),
+    timestamp = clock.real.iso(stamp)
+    body = {**fields, "ok": fields.get("ok", "error" not in fields), "server_time": timestamp, "sim_time": timestamp,
             "today": stamp.date().isoformat()}
     if body["ok"]:
         body.setdefault("data", {})
@@ -250,7 +251,7 @@ def _record(request, name, request_id, reason, ok, started):
     fields = {
         "patient": request.state.patient, "tool": name[:64], "request_id": request_id,
         "reason": reason, "ok": ok, "ms": round((time.monotonic() - started) * 1000, 2),
-        "sim_time": clock.iso(), "wall_ms": int(time.time() * 1000),
+        "sim_time": clock.real.iso(), "wall_ms": int(time.time() * 1000),
     }
     db.connect().execute(
         "INSERT INTO tool_calls(patient,tool,request_id,reason,ok,ms,sim_time,wall_ms) "

@@ -225,8 +225,10 @@ async def confirm(request):
         if kind == "trial":
             from ..integrations.trials_catalogue import get
 
-            if get(ref) is None:
+            trial = get(ref)
+            if trial is None:
                 raise ledger.RuleError("not_found", "找不到这个试验")
+            ref = trial["trial_id"]
         with db.tx() as conn:
             if kind == "proposal" and bookings.proposal(patient, ref, conn=conn)["status"] != "held":
                 raise ledger.RuleError("not_found", "这份预约单已失效")

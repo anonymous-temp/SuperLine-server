@@ -11,6 +11,7 @@ class Element {
   append(...children) { this.children.push(...children); }
   replaceChildren() { this.children = []; }
   addEventListener(event, callback) { this.handlers[event] = callback; }
+  setAttribute() {}
 
   get text() {
     return [this.textContent, ...this.children.map(child => child.text ?? String(child))].join(" ");

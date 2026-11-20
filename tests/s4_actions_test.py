@@ -139,7 +139,7 @@ def test_unavailable_memory_does_not_invent_lines(app, monkeypatch):
         deadline = monotonic() + 1
         while response.json()["syncing"] and monotonic() < deadline:
             sleep(.01)
-            response = client.get("/m/api/memory")
+            response = client.get("/m/api/memory?poll=1")
     assert response.status_code == 200
     assert response.json()["groups"] == {"about": [], "habit": [], "doing": []}
     assert response.json()["syncing"] is False

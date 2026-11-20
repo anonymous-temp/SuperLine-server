@@ -137,6 +137,10 @@ async def test_translation_and_assessment_cache_validation_and_retry(tmp_db, mon
         if "criteria" not in payload:
             counts["title"] += 1
             result = {"title_zh": "前列腺术后训练研究"}
+            if payload["arms"]:
+                result["arms_zh"] = [{"name": "训练组", "intervention": "术后训练"} for _ in payload["arms"]]
+            if payload["primary_endpoints"]:
+                result["primary_endpoints_zh"] = ["垫片使用量" for _ in payload["primary_endpoints"]]
         else:
             counts["screen"] += 1
             assert "private" not in req.content.decode()

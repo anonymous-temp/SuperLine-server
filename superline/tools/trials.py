@@ -99,7 +99,7 @@ def _card_for(patient, tid, *, store=None, match=None, history=None):
     card = v2.make_card(row, store=store, patient=patient, match=match)
     if history:
         card["match_history"] = history
-    card["next_step"] = _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
+    card["next_step"] = _card_next_step(card)
     return card
 
 
@@ -115,6 +115,17 @@ def _current(job, *, row=None, trial=None, facts_version=None):
 
 def _finished_at(job):
     return job.get("finished_at") or (job.get("result") or {}).get("finished_at")
+
+
+def _card_next_step(card):
+    match = card.get("match") or {}
+    if match.get("status") != "done":
+        return _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
+    step = {"eligible": "可以联系研究团队了解入组流程。",
+            "ineligible": "目前有不符合的条目，可以问问研究医生是否有例外。"}.get(
+                match["verdict"], "把还缺的检查结果告诉研究医生，由医生判断。")
+    count = match.get("count_text")
+    return (f"{count}。" if count else "") + step + NOTICE + "。"
 
 
 def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10, *, for_page=False,
@@ -153,7 +164,7 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
         questions = [q.strip() for q in questions if isinstance(q, str) and q.strip()]
         if for_page:
             out["blocks"] = [{"label": CRIT_ZH[c["kind"]]["blocks"],
-                              "reason": _short((c.get("evidence") or "").partition("。")[0], 70) or _short(c["text"], 70)}
+                              "reason": c.get("evidence") or c["text"]}
                              for c in crit if c["effect"] == "blocks"]
             questions.extend(c["needs"] for c in crit if c["effect"] == "unknown" and isinstance(c.get("needs"), str))
             out["open_questions"] = list(dict.fromkeys(q.strip() for q in questions if q.strip()))
@@ -161,10 +172,15 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
             out["open_questions"] = [_short(q, 40) for q in questions][:6]
         if with_criteria:
             crit = sorted(crit, key=lambda c: EFFECT_ORDER[c["effect"]])
-            out["criteria"] = [{"text": _short(c["text"], 70), "kind": "入选" if c["kind"] == "inclusion" else "排除",
-                                "verdict": CRIT_ZH[c["kind"]][c["effect"]], "reason": _short(c.get("evidence", ""), 70),
-                                **({"needs": _short(str(c["needs"]), 40)} if c.get("needs") and c["effect"] == "unknown" else {})}
-                               for c in crit[:max_criteria]]
+            out["criteria"] = [
+                {"text": c["text"] if for_page else _short(c["text"], 48),
+                 "kind": "入选" if c["kind"] == "inclusion" else "排除",
+                 **({"effect": c["effect"]} if for_page else {}),
+                 "verdict": CRIT_ZH[c["kind"]][c["effect"]],
+                 "reason": (c.get("evidence") or "") if for_page else _short(c.get("evidence"), 70),
+                 **({"needs": str(c["needs"]) if for_page else _short(str(c["needs"]), 40)}
+                    if c.get("needs") and c["effect"] == "unknown" else {})}
+                for c in crit[:max_criteria]]
             omitted = len(crit) - len(out["criteria"])
             if omitted:
                 out["criteria_omitted"] = omitted
@@ -241,14 +257,15 @@ async def trial_match_start(ctx, args: dict) -> dict:
     if trial is None:
         raise ToolError("not_found", "没有找到这个试验")
     trial_id = trial["trial_id"]
+    ad = adapter()
+    store = _store(ad)
     if "confirm_token" not in args:
-        card = cards_mod.create(ctx.patient, "confirm.trial", "请确认逐条核对", cat.consent_summary(trial_id))
+        summary = cat.consent_summary(trial_id, store, trial=trial)
+        card = cards_mod.create(ctx.patient, "confirm.trial", summary["title"], summary)
         return {"data": {"status": "awaiting_confirmation", "trial_id": trial_id},
                 "card": card, "cards": [card], "say": "请在确认卡上选择是否开始逐条核对。"}
     confirmations.consume(ctx.patient, "trial", trial_id, args["confirm_token"])
-    ad = adapter()
-    store = _store(ad)
-    minutes = (store or matching.JobStore()).duration_estimate()
+    minutes = cat.match_duration(trial, store)
     eta = f"大约 {minutes} 分钟"
     title = trial["title_zh"]
     if store is not None:
@@ -300,9 +317,11 @@ def refresh_start_replay(patient, result):
 async def trial_match_result(ctx, args: dict) -> dict:
     trial_id = args.get("trial_id") or None
     catalogue = v2.catalogue()
-    row = catalogue.get(trial_id)
-    if row:
-        trial_id = row["trial_id"]
+    if trial_id:
+        trial = cat.get(trial_id, catalogue=catalogue)
+        if trial is None:
+            raise ToolError("not_found", "没有找到这个试验")
+        trial_id = trial["trial_id"]
     store = _store(adapter())
     jobs = store.for_patient(ctx.patient, trial_id, latest_only=True) if store is not None else []
     facts_version = matching.review_facts_version(ctx.patient) if jobs else None
@@ -335,7 +354,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
     if head.get("historical"):
         say = _historical_say(jobs[0], head["title"])
     elif head["status"] in ("queued", "running"):
-        minutes = store.duration_estimate()
+        minutes = cat.match_duration(cat.get(head["trial_id"], catalogue=catalogue) or {}, store)
         head["duration_min_est"] = minutes
         say = f"《{head['title']}》的核对已安排，开始后大约 {minutes} 分钟出结果，我会告诉您。{NOTICE}。"
     elif head["status"] == "failed":
@@ -376,23 +395,10 @@ def notify_done(job: dict) -> None:
     elif job["status"] == "done":
         verdict = res.get("verdict", "uncertain")
         counts = res["counts"]
-        step = {"eligible": f"可以联系研究团队了解入组流程。{NOTICE}。",
-                "ineligible": f"目前有不符合的条目，可以问问研究医生是否有例外。{NOTICE}。"}.get(
-            verdict, f"把还缺的检查结果告诉研究医生，由医生判断。{NOTICE}。")
         count_text = _count_text(counts) if counts["total"] else ""
-        if count_text:
-            step = f"{count_text}。{step}"
         match = _run_summary(job, max_criteria=None, for_page=True)
         trial = _card_for(patient, tid, match=match)
-        card = None
-        if trial:
-            # Preserve the preview used by existing clients for match notifications.
-            why = [f"{item['label']}：{item['reason']}" for item in match["blocks"][:3]]
-            if not why:
-                why = [_short(item.get("evidence") or item["text"], 60) for item in res["criteria"]
-                       if item["effect"] == "pass"][:3]
-            card = _make_card(patient, "push.trial", title,
-                              {**trial, "why": why, "unknown": match["open_questions"][:4], "next_step": step})
+        card = _make_card(patient, "push.trial", title, trial) if trial else None
         finished = _finished_at(job)
         when = f"{finished[:10]} " if finished else ""
         summary = f"{when}核对完了：{VERDICT_ZH[verdict]}。"
@@ -456,7 +462,7 @@ def trials_view(patient: str = ids.ZHOU, *, with_match=True, prostate_only=True)
         card = v2.make_card(row, store=store, patient=patient, facts_hash=facts_hash, match=match)
         if history:
             card["match_history"] = history
-        card["next_step"] = _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
+        card["next_step"] = _card_next_step(card)
         items.append(card)
     items.sort(key=v2.sort_key)
     return {"patient": patient, "trials": items,
@@ -474,7 +480,9 @@ def refresh_stored_review(patient, data):
     if job is None or job["patient"] != patient:
         return data
     if _current(job):
-        return data
+        match = _run_summary(job, max_criteria=None, for_page=True)
+        refreshed = _card_for(patient, job["trial_id"], match=match)
+        return {**data, **refreshed} if refreshed else data
     history = [_run_summary(job, max_criteria=None, for_page=True, historical=True)]
     return _card_for(patient, job["trial_id"], history=history) or data
 
