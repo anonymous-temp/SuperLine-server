@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS confirm_tokens (
 );
 CREATE TABLE IF NOT EXISTS inbox (
   id INTEGER PRIMARY KEY, patient TEXT NOT NULL, kind TEXT NOT NULL, speak TEXT, prompt_hint TEXT, card TEXT,
-  priority TEXT NOT NULL DEFAULT 'normal', due_at TEXT NOT NULL, created_at TEXT, delivered_at TEXT, acked_at TEXT
+  priority TEXT NOT NULL DEFAULT 'normal', due_at TEXT NOT NULL, created_at TEXT, delivered_at TEXT, acked_at TEXT,
+  reminder_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, patient TEXT NOT NULL, type TEXT NOT NULL, title TEXT, data_json TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY, patient TEXT NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, fired_at TEXT);

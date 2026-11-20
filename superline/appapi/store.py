@@ -3,7 +3,7 @@ import json
 
 from .. import clock, db, ids
 
-MESSAGE_FIELDS = "id, kind, speak, prompt_hint, card, priority, created_at"
+MESSAGE_FIELDS = "id, kind, speak, prompt_hint, card, priority, created_at, reminder_id"
 
 
 def create_card(patient, type, title, data, *, conn=None, at=None):
@@ -31,18 +31,19 @@ def _inbox_id(conn):
     ).fetchone()[0]
 
 
-def enqueue(patient, kind, speak, prompt_hint, *, card=None, priority="normal", due_at=None, conn=None):
+def enqueue(patient, kind, speak, prompt_hint, *, card=None, priority="normal", due_at=None, conn=None, reminder_id=None):
     if conn is None:
         with db.tx() as tx:
-            return enqueue(patient, kind, speak, prompt_hint, card=card, priority=priority, due_at=due_at, conn=tx)
+            return enqueue(patient, kind, speak, prompt_hint, card=card, priority=priority, due_at=due_at, conn=tx,
+                           reminder_id=reminder_id)
     message_id = _inbox_id(conn)
     now = clock.real.iso()
     due_at = due_at or now
     conn.execute(
-        """INSERT INTO inbox(id,patient,kind,speak,prompt_hint,card,priority,due_at,created_at)
-           VALUES (?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO inbox(id,patient,kind,speak,prompt_hint,card,priority,due_at,created_at,reminder_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (message_id, patient, kind, speak[:120], prompt_hint[:600], card, priority, due_at,
-         due_at if due_at <= now else None),
+         due_at if due_at <= now else None, reminder_id),
     )
     return message_id
 
@@ -52,9 +53,11 @@ def activate_due(conn, now):
         if row["at"][:10] < now[:10]:
             when = row["at"][:16].replace("T", " ")
             enqueue(row["patient"], "reminder", f"错过了 {when} 的提醒。",
-                    f"这条提醒已错过，请告知原定时间。提醒原文：{row['text']}", priority="low", due_at=now, conn=conn)
+                    f"这条提醒已错过，请告知原定时间。提醒原文：{row['text']}", priority="low", due_at=now, conn=conn,
+                    reminder_id=row["id"])
         else:
-            enqueue(row["patient"], "reminder", row["text"], "请提醒他这件已设置的事。", due_at=row["at"], conn=conn)
+            enqueue(row["patient"], "reminder", row["text"], "请提醒他这件已设置的事。", due_at=row["at"], conn=conn,
+                    reminder_id=row["id"])
         conn.execute("UPDATE reminders SET fired_at=? WHERE id=?", (now, row["id"]))
     pending = conn.execute(
         "SELECT id,patient FROM inbox WHERE created_at IS NULL AND due_at<=? ORDER BY due_at,id", (now,),
@@ -76,4 +79,5 @@ def inbox(patient, since):
         if rows:
             conn.executemany("UPDATE inbox SET delivered_at=coalesce(delivered_at, ?) WHERE id=?",
                              ((clock.real.iso(), row["id"]) for row in rows))
-    return [dict(row) for row in rows]
+    # The native app reconciles reminders by their server id; other kinds carry no reminder_id.
+    return [{k: v for k, v in dict(row).items() if k != "reminder_id" or v is not None} for row in rows]

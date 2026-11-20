@@ -30,6 +30,8 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
         conn.execute("PRAGMA foreign_keys=ON")
         if path not in _applied or path == ":memory:":
             conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+            if "reminder_id" not in {row[1] for row in conn.execute("PRAGMA table_info(inbox)")}:
+                conn.execute("ALTER TABLE inbox ADD COLUMN reminder_id INTEGER")  # Round 3: native reminders reconcile by id
             _applied.add(path)
         conns[path] = conn
     return conn

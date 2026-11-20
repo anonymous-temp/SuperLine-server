@@ -70,13 +70,25 @@ def reminder(patient, args):
     return ledger.write(patient, args["request_id"], "reminder_set", operation, arguments=args)
 
 
+REMINDER_PAGE = 10
+
+
 def today(patient, args):
-    reminders = db.connect().execute("SELECT id,at,text FROM reminders WHERE patient=? AND fired_at IS NULL ORDER BY at LIMIT 10",
-                                     (patient,)).fetchall()
+    """Day facts and pending reminders. Reminders page by `reminder_cursor` (an offset) so the app's native
+    scheduler can recover all of them; `next_reminder_cursor` is null on the last page."""
+    try:
+        offset = max(0, int(args.get("reminder_cursor") or 0))
+    except (TypeError, ValueError):
+        offset = 0
+    rows = db.connect().execute(
+        "SELECT id,at,text FROM reminders WHERE patient=? AND fired_at IS NULL ORDER BY at,id LIMIT ? OFFSET ?",
+        (patient, REMINDER_PAGE + 1, offset)).fetchall()
+    reminders, more = rows[:REMINDER_PAGE], len(rows) > REMINDER_PAGE
     now = clock.real.now()
     injection = bookings.next_injection(patient, now=now)
     return {"data": {"date": now.date().isoformat(), "bookings": bookings.list_bookings(patient, status="booked")[:10],
-                     "next_injection": injection["date"] if injection else None, "reminders": [dict(row) for row in reminders]}}
+                     "next_injection": injection["date"] if injection else None, "reminders": [dict(row) for row in reminders],
+                     "next_reminder_cursor": offset + REMINDER_PAGE if more else None}}
 
 
 HANDLERS = {"sched_constraints": constraints, "sched_rollout": rollout,

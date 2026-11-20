@@ -1070,7 +1070,7 @@
    "description": "服务端的日期和时间，以及他接下来要办的事。本轮上下文已写明服务端日期时不必调用。",
    "inputSchema": {
     "type": "object",
-    "properties": {},
+    "properties": {"reminder_cursor": {"type": "integer", "minimum": 0, "description": "待触发提醒的分页位置（App 恢复原生提醒用）"}},
     "required": [],
     "additionalProperties": true
    },

@@ -48,6 +48,10 @@
     "normal",
     "high"
    ]
+  },
+  "reminder_id": {
+   "type": "integer",
+   "description": "server reminder id, only on reminder messages"
   }
  },
  "$id": "message.schema.json"
