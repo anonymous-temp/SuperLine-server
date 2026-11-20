@@ -7,6 +7,7 @@ class Element {
   textContent = "";
   attributes = {};
   dataset = {};
+  handlers = {};
   classList = {toggle() {}};
   draws = 0;
 
@@ -14,6 +15,7 @@ class Element {
   append(...children) { this.children.push(...children); }
   replaceChildren() { this.children = []; this.draws++; }
   setAttribute(key, value) { this.attributes[key] = value; }
+  addEventListener(event, callback) { this.handlers[event] = callback; }
   querySelector(selector) { return this.children.find(node => node.attributes?.id === selector.slice(1)); }
 
   get text() {
@@ -33,27 +35,26 @@ function mockPage(t, ids) {
 
 const json = data => ({ok: true, json: async () => data});
 
-test("trial cards present blocking reasons before separately titled missing information", async t => {
+test("trial cards render blocking and missing information in the professional details", async t => {
   const nodes = mockPage(t, ["#status", "#news", "#trials"]);
   globalThis.fetch = async () => json({trials: [
-    {title: "试验一", match: {status: "done", label: "不符合", count_text: "9 条里 2 条不符合",
-      blocks: [{label: "不符合", reason: "超过规定时间"}, {label: "有排除情况", reason: "目前有感染"}],
-      open_questions: ["病理报告", "检查日期"]}},
-    {title: "试验二", match: {status: "done", label: "符合", blocks: [], open_questions: []}},
+    {title: "试验一", plain: "这项试验有两项阻碍。", match: {status: "done", label: "不符合", count_text: "9 条里 2 条不符合",
+      criteria: [
+        {kind: "inclusion", text: "术后时间", verdict: "not-satisfied", reason: "超过规定时间"},
+        {kind: "exclusion", text: "目前有感染", verdict: "satisfied", reason: "目前有感染"},
+      ], open_questions: ["病理报告", "检查日期"]}},
+    {title: "试验二", plain: "初筛可能符合。", match: {status: "done", label: "符合", criteria: [
+      {kind: "inclusion", text: "术后时间", verdict: "satisfied", reason: "在方案范围内"},
+    ], open_questions: []}},
   ]});
   await import("../web/m/foryou.js");
   await setImmediate();
   const [blocked, clear] = nodes["#trials"].children;
-  const lists = blocked.children.filter(child => child.tag === "ul");
-  assert.equal(lists.length, 2);
-  assert.match(lists[0].text, /不符合.*超过规定时间.*有排除情况.*目前有感染/);
-  assert.doesNotMatch(lists[0].text, /病理报告|检查日期/);
-  const missingTitle = blocked.children.findIndex(node => node.tag === "h4" && node.textContent === "还需要补的资料");
-  assert.equal(blocked.children[missingTitle - 1], lists[0]);
-  assert.equal(blocked.children[missingTitle + 1], lists[1]);
-  assert.match(lists[1].text, /病理报告.*检查日期/);
-  assert.doesNotMatch(clear.text, /还需要补的资料/);
-  assert.equal(clear.children.filter(child => child.tag === "ul").length, 0);
+  assert.match(blocked.text, /不符合.*术后时间.*超过规定时间.*有排除情况.*目前有感染/);
+  assert.match(blocked.text, /还缺什么：病理报告；检查日期/);
+  assert.ok(blocked.children.some(node => node.tag === "details"));
+  assert.match(clear.text, /可能符合.*术后时间.*在方案范围内/);
+  assert.doesNotMatch(clear.text, /还缺什么：/);
 });
 
 test("trajectory draws history before either stream or the peers response and coalesces stream redraws", async t => {
@@ -108,6 +109,7 @@ test("trajectory draws history before either stream or the peers response and co
   frames.shift()();
   assert.equal(chart.draws, 3);
   assert.match(nodes["#forecast-summary"].text, /估计约 9 周后/);
-  assert.match(nodes["#forecast-status"].text, /已收拢成范围/);
+  assert.equal(nodes["#forecast-status"].textContent, "");
+  assert.equal(nodes["#forecast-status"].hidden, true);
   assert.match(nodes["#peers-text"].text, /估计位置/);
 });

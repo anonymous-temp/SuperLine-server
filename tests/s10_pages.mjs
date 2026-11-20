@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {setImmediate} from "node:timers/promises";
+import test from "node:test";
+
+const trials = JSON.parse(await readFile(new URL("./fixtures/s10_trials_v2.json", import.meta.url), "utf8"));
+
+class Element {
+  children = [];
+  textContent = "";
+  attributes = {};
+  dataset = {};
+  handlers = {};
+  hidden = false;
+  disabled = false;
+  classList = {toggle() {}};
+
+  constructor(tag = "div") { this.tag = tag; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  addEventListener(event, callback) { this.handlers[event] = callback; }
+  get text() { return [this.textContent, ...this.children.map(child => child.text ?? String(child))].join(" "); }
+}
+
+function descendants(node, predicate = () => true) {
+  return [...node.children.flatMap(child => typeof child === "object" ? [child, ...descendants(child, predicate)] : [])]
+    .filter(predicate);
+}
+
+function restoreGlobal(t, key, value) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+  Object.defineProperty(globalThis, key, {value, configurable: true, writable: true});
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+    else delete globalThis[key];
+  });
+}
+
+async function loadPage(t, data) {
+  const nodes = Object.fromEntries(["#status", "#news", "#trials"].map(id => [id, new Element(id)]));
+  restoreGlobal(t, "document", {querySelector: id => nodes[id], createElement: tag => new Element(tag)});
+  restoreGlobal(t, "fetch", async url => {
+    assert.equal(url, "/m/api/foryou");
+    return {ok: true, json: async () => data};
+  });
+  const module = await import(`../web/m/foryou.js?s10=${Math.random()}`);
+  await setImmediate();
+  return {nodes, module};
+}
+
+test("trial v2 card renders every professional field and all five assessment labels", async t => {
+  const {nodes} = await loadPage(t, {trials: [trials[0]], news: []});
+  const card = nodes["#trials"].children[0];
+  for (const text of [
+    "前列腺癌术后尿失禁康复治疗研究", "研究术后尿失禁康复治疗", "可能符合", "招募中", "专业信息",
+    "NCT04972669", "clinicaltrials.gov", "Rehabilitation for Urinary Incontinence", "III期",
+    "随机", "多中心", "双盲", "康复治疗组", "盆底肌训练联合生物反馈", "常规随访组", "常规随访",
+    "治疗后12周24小时垫片试验漏尿量", "ICIQ-SF评分变化", "生活质量评分变化", "120",
+    "2026-01-15", "2027-12-31", "2026-11-18", "临江医院", "上海", "协和医院", "北京",
+    "王医生", "李研究护士", "021-12345678", "trial@example.org", "入选", "排除", "原文", "理由", "还缺什么",
+    "符合", "不符合", "待确认", "未发现排除情况", "有排除情况", "最近一周垫片记录", "整理给医生",
+  ]) assert.ok(card.text.includes(text), `missing trial content: ${text}`);
+  assert.equal(descendants(card, node => node.tag === "summary" && node.textContent === "专业信息").length, 1);
+  const registryLink = descendants(card, node => node.tag === "a" && node.textContent === "NCT04972669")[0];
+  assert.equal(registryLink.href, trials[0].url);
+  assert.equal(registryLink.target, "_blank");
+});
+
+test("trial v2 card uses the registry missing-value label for absent fields", async t => {
+  const {nodes, module} = await loadPage(t, {trials: [trials[1]], news: []});
+  const card = nodes["#trials"].children[0];
+  assert.ok(descendants(card, node => node.textContent === "登记信息未提供").length >= 15);
+  assert.match(card.text, /不符合/);
+  const text = module.trialDoctorText(trials[1]);
+  assert.match(text, /英文题目：登记信息未提供/);
+  assert.match(text, /联系方式：登记信息未提供/);
+  assert.match(text, /入排逐条判定：\n登记信息未提供/);
+});
+
+test("latest platform criteria replace screening rows and determine fit status", async t => {
+  const {nodes, module} = await loadPage(t, {trials: [trials[2]], news: []});
+  const card = nodes["#trials"].children[0];
+  assert.match(card.text, /不符合/);
+  assert.match(card.text, /术后时间/);
+  assert.match(card.text, /活动性感染.*待确认.*缺少近期检查.*感染指标/);
+  assert.doesNotMatch(card.text, /初筛条件/);
+  assert.equal(module.fitLabel({fit_status: "possible"}), "可能符合");
+  assert.equal(module.fitLabel({fit_status: "ineligible"}), "不符合");
+  assert.equal(module.fitLabel({fit_status: "unknown"}), "待确认");
+  assert.equal(module.fitLabel({fit_status: "possible", match: {status: "done", label: "待确认"}}), "待确认");
+});
+
+test("doctor summary contains professional information and every criterion", async t => {
+  const {module} = await loadPage(t, {trials: [], news: []});
+  const text = module.trialDoctorText(trials[0]);
+  for (const expected of [
+    "临床试验：前列腺癌术后尿失禁康复治疗研究",
+    "登记号：NCT04972669",
+    "登记链接：https://clinicaltrials.gov/study/NCT04972669",
+    "设计：随机、多中心、双盲",
+    "干预与对照：康复治疗组（试验组）：盆底肌训练联合生物反馈；常规随访组（对照组）：常规随访",
+    "计划人数：120",
+    "中心与城市：临江医院（上海）；协和医院（北京）",
+    "1. 入选｜前列腺癌根治术后｜符合｜理由：病历记录已完成根治术｜还缺什么：无",
+    "5. 排除｜既往接受同类康复治疗｜有排除情况｜理由：既往治疗记录中提到同类治疗｜还缺什么：既往治疗明细",
+  ]) assert.ok(text.includes(expected), `missing doctor summary line: ${expected}`);
+});
+
+test("doctor action copies the same text and opens system sharing", async t => {
+  const copied = [];
+  const shared = [];
+  restoreGlobal(t, "navigator", {
+    clipboard: {writeText: async text => copied.push(text)},
+    share: async payload => shared.push(payload),
+  });
+  const {nodes, module} = await loadPage(t, {trials: [trials[0]], news: []});
+  const button = descendants(nodes["#trials"], node => node.tag === "button" && node.textContent === "整理给医生")[0];
+  await button.handlers.click();
+  assert.deepEqual(copied, [module.trialDoctorText(trials[0])]);
+  assert.equal(shared.length, 1);
+  assert.equal(shared[0].text, copied[0]);
+  assert.match(nodes["#status"].text, /已复制/);
+});
+
+test("frontier list renders conclusion, source, date, original link and pushed badge", async t => {
+  const news = [
+    {item_id: "fr:1", title: "新进展一", one_line: "一句结论一", source: "期刊甲", date: "2026-11-20", url: "https://example.org/1", pushed: true},
+    {item_id: "fr:2", title: "新进展二", one_line: "一句结论二", source: "期刊乙", date: "2026-11-19", url: "https://example.org/2", pushed: false},
+  ];
+  const {nodes} = await loadPage(t, {news, trials: []});
+  const [first, second] = nodes["#news"].children;
+  for (const text of ["新进展一", "一句结论一", "期刊甲", "11月20日", "已推送", "查看原文"]) {
+    assert.ok(first.text.includes(text), `missing frontier content: ${text}`);
+  }
+  assert.doesNotMatch(second.text, /已推送/);
+  assert.equal(descendants(first, node => node.tag === "a")[0].href, "https://example.org/1");
+  assert.doesNotMatch(first.text, /这不是治疗建议/);
+});
+
+test("old explanatory copy is absent and each page has at most one footer note", async () => {
+  const blacklist = [
+    "小茵挑来的新消息和可能适合的研究。有兴趣就看看，不用急着做决定。",
+    "内容都有来源；看懂大意就好，不用自己调整治疗。",
+    "每条都有出处。这不是治疗建议。不想再看可以点“以后少推这类”。",
+    "这里只是初步筛选，最终能否参加由研究医生判断。",
+    "周叔，这里看您每天的变化，也看看往后可能怎么走。",
+    "每天用了几片垫，点越低越好。后面的两条路都是估计，不是保证。",
+    "只作参考。每个人手术情况和恢复速度都不一样。",
+    "打针、复诊、抽血和问卷都在这里。",
+    "这里是小茵记住的事。您可以看来源、修改，也可以让它忘掉。",
+    "忘掉的内容还留在这里，改变主意可以恢复。",
+  ];
+  for (const name of ["trajectory", "memory", "foryou"]) {
+    const html = await readFile(new URL(`../web/m/${name}.html`, import.meta.url), "utf8");
+    const js = await readFile(new URL(`../web/m/${name}.js`, import.meta.url), "utf8");
+    for (const old of blacklist) {
+      assert.equal(html.includes(old), false, `${name}.html retains old copy`);
+      assert.equal(js.includes(old), false, `${name}.js retains old copy`);
+    }
+    assert.ok((html.match(/class="page-footnote"/g) || []).length <= 1);
+  }
+});
+
+test("shared page styles use Mika sizing and light and dark neutral palettes", async () => {
+  const css = await readFile(new URL("../web/m/pages.css", import.meta.url), "utf8");
+  for (const token of ["--body: 15.5px", "--page-title: 21px", "--caption: 13px", "--radius-card: 16px", "#f7f7f8", "#0a7cff", "#0e0e10", "#3d97ff"]) {
+    assert.ok(css.includes(token), `missing Mika token: ${token}`);
+  }
+});

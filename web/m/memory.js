@@ -1,4 +1,4 @@
-import {day, element, getJSON, postJSON, showStatus} from "./api.js?v=4";
+import {day, element, getJSON, postJSON, showStatus} from "./api.js?v=4&r=10";
 
 const status = document.querySelector("#status");
 const syncStatus = document.querySelector("#sync-status");

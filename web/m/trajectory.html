@@ -3,33 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f4f7f5">
+  <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
   <title>我的轨迹 · Super-Line</title>
-  <link rel="stylesheet" href="/static/m/pages.css?v=4">
-  <link rel="modulepreload" href="/static/m/api.js?v=4">
-  <link rel="modulepreload" href="/static/m/chart.js?v=4">
+  <link rel="stylesheet" href="/static/m/pages.css?v=4&amp;r=10">
+  <link rel="modulepreload" href="/static/m/api.js?v=4&amp;r=10">
+  <link rel="modulepreload" href="/static/m/chart.js?v=4&amp;r=10">
 </head>
 <body>
   <header class="page-head">
-    <p class="eyebrow">Super-Line · 小茵</p>
     <h1>我的轨迹</h1>
-    <p>周叔，这里看您每天的变化，也看看往后可能怎么走。</p>
   </header>
   <main>
-    <p id="status" class="status" role="status" aria-live="polite">正在读取您的记录…</p>
+    <p id="status" class="status" role="status" aria-live="polite">正在读取记录…</p>
     <section class="card" aria-labelledby="recovery-title">
       <div class="section-title">
         <h2 id="recovery-title">恢复曲线</h2>
         <span class="badge">估计</span>
       </div>
-      <p>每天用了几片垫，点越低越好。后面的两条路都是估计，不是保证。</p>
       <div class="legend" aria-label="图例">
         <span><i class="line history"></i>已经记录</span>
         <span><i class="line current"></i>照现在这样（估计）</span>
         <span><i class="line training"></i>每天练满三组（估计）</span>
       </div>
       <svg id="recovery-chart" class="chart" viewBox="0 0 640 330" role="img" aria-label="每天垫片数历史和两种恢复估计"></svg>
-      <p id="forecast-status" class="status" role="status" aria-live="polite">正在等推演数据…</p>
+      <p id="forecast-status" class="status" role="status" aria-live="polite">正在计算估计路径…</p>
       <div id="forecast-summary" class="summary-grid"></div>
     </section>
 
@@ -40,20 +38,19 @@
       </div>
       <p id="peers-text">正在读取同伴比较…</p>
       <svg id="peers-chart" class="peer-chart" viewBox="0 0 600 130" role="img" aria-label="在相近患者中的恢复位置估计"></svg>
-      <p class="quiet">只作参考。每个人手术情况和恢复速度都不一样。</p>
     </section>
 
     <section class="card" aria-labelledby="tasks-title">
       <h2 id="tasks-title">要办的和办好的</h2>
-      <p>打针、复诊、抽血和问卷都在这里。</p>
       <ul id="tasks" class="task-list"></ul>
     </section>
+    <p class="page-footnote">曲线和比较均为估计，仅供参考，诊疗听医生的。</p>
   </main>
   <nav class="bottom-nav" aria-label="我的页面">
     <a href="/m/trajectory" aria-current="page">我的轨迹</a>
     <a href="/m/memory">我的记忆</a>
     <a href="/m/foryou">给你看看</a>
   </nav>
-  <script type="module" src="/static/m/trajectory.js?v=4"></script>
+  <script type="module" src="/static/m/trajectory.js?v=4&amp;r=10"></script>
 </body>
 </html>

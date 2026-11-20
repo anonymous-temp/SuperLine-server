@@ -1,5 +1,5 @@
-import {day, element, getJSON, readLines, showStatus} from "./api.js?v=4";
-import {drawPeers, drawRecovery} from "./chart.js?v=4";
+import {day, element, getJSON, readLines, showStatus} from "./api.js?v=4&r=10";
+import {drawPeers, drawRecovery} from "./chart.js?v=4&r=10";
 
 const status = document.querySelector("#status");
 const forecastStatus = document.querySelector("#forecast-status");
@@ -27,11 +27,14 @@ function queueForecastRedraw() {
     redraw();
     if (forecastError) {
       showStatus(forecastStatus, forecastError, true);
+      forecastStatus.hidden = false;
     } else if (ended.size === 2) {
-      showStatus(forecastStatus, "两条估计路径已收拢成范围。范围越宽，表示越不确定。");
+      showStatus(forecastStatus, "");
+      forecastStatus.hidden = true;
     } else {
       const received = Object.values(forecasts).reduce((total, item) => total + item.paths.length, 0);
-      showStatus(forecastStatus, `正在一圈圈画出恢复路径：已收到 ${received} 条（估计）…`);
+      showStatus(forecastStatus, `正在计算估计路径：已收到 ${received} 条…`);
+      forecastStatus.hidden = false;
     }
   });
 }
@@ -125,9 +128,11 @@ async function load() {
     redraw();
     renderTasks(data.tasks || []);
     const problems = Object.values(data.errors || {}).map(item => item.message);
-    showStatus(status, problems.length ? problems.join(" ") : "历史记录来自您的账本。推演数字都是估计。", problems.length > 0);
+    showStatus(status, problems.join(" "), problems.length > 0);
+    status.hidden = problems.length === 0;
   } catch (error) {
     showStatus(status, error.message || "现在取不到您的记录。", true);
+    status.hidden = false;
     redraw();
     renderTasks([]);
   }

@@ -3,15 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f4f7f5">
+  <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
   <title>我的记忆 · Super-Line</title>
-  <link rel="stylesheet" href="/static/m/pages.css?v=4">
+  <link rel="stylesheet" href="/static/m/pages.css?v=4&amp;r=10">
 </head>
 <body>
   <header class="page-head">
-    <p class="eyebrow">Super-Line · 小茵</p>
     <h1>我的记忆</h1>
-    <p>这里是小茵记住的事。您可以看来源、修改，也可以让它忘掉。</p>
   </header>
   <main>
     <p id="sync-status" class="status quiet" role="status">正在读取记忆…</p>
@@ -33,7 +32,6 @@
     <div id="memory-groups"></div>
     <section class="card forgotten-card" aria-labelledby="forgotten-title">
       <h2 id="forgotten-title">已忘掉的</h2>
-      <p>忘掉的内容还留在这里，改变主意可以恢复。</p>
       <div id="forgotten"></div>
     </section>
   </main>
@@ -42,6 +40,6 @@
     <a href="/m/memory" aria-current="page">我的记忆</a>
     <a href="/m/foryou">给你看看</a>
   </nav>
-  <script type="module" src="/static/m/memory.js?v=4"></script>
+  <script type="module" src="/static/m/memory.js?v=4&amp;r=10"></script>
 </body>
 </html>

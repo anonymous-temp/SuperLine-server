@@ -1,0 +1,106 @@
+[
+  {
+    "trial_id": "NCT04972669",
+    "registry": "clinicaltrials.gov",
+    "url": "https://clinicaltrials.gov/study/NCT04972669",
+    "title_zh": "前列腺癌术后尿失禁康复治疗研究",
+    "title_en": "Rehabilitation for Urinary Incontinence After Prostate Cancer Surgery",
+    "phase": "III期",
+    "design": {"randomized": true, "multicenter": true, "masking": "双盲"},
+    "arms": [
+      {"name": "康复治疗组", "role": "experimental", "intervention": "盆底肌训练联合生物反馈"},
+      {"name": "常规随访组", "role": "control", "intervention": "常规随访"}
+    ],
+    "primary_endpoints": ["治疗后12周24小时垫片试验漏尿量"],
+    "secondary_endpoints": ["ICIQ-SF评分变化", "生活质量评分变化"],
+    "enrollment": 120,
+    "start_date": "2026-01-15",
+    "completion_date": "2027-12-31",
+    "last_update": "2026-11-18",
+    "sites": [
+      {"name": "临江医院", "city": "上海"},
+      {"name": "协和医院", "city": "北京"}
+    ],
+    "sponsor": "临江医院",
+    "pi": "王医生",
+    "contacts": [{"name": "李研究护士", "phone": "021-12345678", "email": "trial@example.org"}],
+    "recruiting": "招募中",
+    "eligibility": {
+      "inclusion": ["前列腺癌根治术后", "术后仍有尿失禁", "能够完成随访"],
+      "exclusion": ["存在未控制的感染", "既往接受同类康复治疗"]
+    },
+    "assessment": [
+      {"kind": "inclusion", "text": "前列腺癌根治术后", "verdict": "met", "effect": "pass", "reason": "病历记录已完成根治术", "needs": ""},
+      {"kind": "inclusion", "text": "术后仍有尿失禁", "verdict": "not_met", "effect": "blocks", "reason": "最近记录不满足方案规定", "needs": "最近一周垫片记录"},
+      {"kind": "inclusion", "text": "能够完成随访", "verdict": "uncertain", "effect": "unknown", "reason": "尚无随访安排记录", "needs": "可随访时间"},
+      {"kind": "exclusion", "text": "存在未控制的感染", "verdict": "not_met", "effect": "pass", "reason": "近期无感染记录", "needs": ""},
+      {"kind": "exclusion", "text": "既往接受同类康复治疗", "verdict": "met", "effect": "blocks", "reason": "既往治疗记录中提到同类治疗", "needs": "既往治疗明细"}
+    ],
+    "plain": "研究术后尿失禁康复治疗，目前可能符合，还需核对治疗史和随访安排。",
+    "fit_status": "possible",
+    "missing_fields": [],
+    "match": null
+  },
+  {
+    "trial_id": "ChiCTR2400081234",
+    "registry": "ChiCTR",
+    "url": null,
+    "title_zh": "前列腺癌术后康复登记研究",
+    "title_en": null,
+    "phase": null,
+    "design": null,
+    "arms": null,
+    "primary_endpoints": null,
+    "secondary_endpoints": [],
+    "enrollment": null,
+    "start_date": null,
+    "completion_date": null,
+    "last_update": null,
+    "sites": [],
+    "sponsor": null,
+    "pi": null,
+    "contacts": null,
+    "recruiting": null,
+    "eligibility": null,
+    "assessment": null,
+    "plain": "目前资料不足，是否符合还需核对。",
+    "fit_status": "ineligible",
+    "missing_fields": ["url", "title_en", "phase", "design", "arms", "primary_endpoints", "secondary_endpoints", "enrollment", "start_date", "completion_date", "last_update", "sites", "sponsor", "pi", "contacts", "recruiting", "eligibility", "assessment"],
+    "match": null
+  },
+  {
+    "trial_id": "NCT05123456",
+    "registry": "clinicaltrials.gov",
+    "url": "https://clinicaltrials.gov/study/NCT05123456",
+    "title_zh": "前列腺癌药物治疗研究",
+    "title_en": null,
+    "phase": "II期",
+    "design": {"randomized": null, "multicenter": null, "masking": null},
+    "arms": [],
+    "primary_endpoints": [],
+    "secondary_endpoints": [],
+    "enrollment": null,
+    "start_date": null,
+    "completion_date": null,
+    "last_update": null,
+    "sites": [],
+    "sponsor": null,
+    "pi": null,
+    "contacts": [],
+    "recruiting": "招募中",
+    "eligibility": {"inclusion": [], "exclusion": []},
+    "assessment": [{"kind": "inclusion", "text": "初筛条件", "verdict": "uncertain", "effect": "unknown", "reason": "初筛资料不足", "needs": "病理报告"}],
+    "plain": "研究一种药物治疗，最新核对发现一项不符合。",
+    "fit_status": "possible",
+    "missing_fields": ["title_en", "arms", "enrollment", "sponsor", "pi", "contacts"],
+    "match": {
+      "status": "done",
+      "label": "不符合",
+      "count_text": "2 条里 1 条不符合",
+      "criteria": [
+        {"kind": "inclusion", "text": "术后时间", "verdict": "not-satisfied", "reason": "超过方案规定时间", "needs": ""},
+        {"kind": "exclusion", "text": "活动性感染", "verdict": "unknown", "reason": "缺少近期检查", "needs": "感染指标"}
+      ]
+    }
+  }
+]

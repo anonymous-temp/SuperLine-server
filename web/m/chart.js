@@ -1,5 +1,5 @@
 const NS = "http://www.w3.org/2000/svg";
-const COLORS = {current: "#16765a", training: "#b05b18", history: "#263b31"};
+const COLORS = {current: "var(--series-1)", training: "var(--series-2)", history: "var(--ink)"};
 
 function node(tag, attrs = {}, content = null) {
   const item = document.createElementNS(NS, tag);
@@ -94,7 +94,7 @@ export function drawRecovery(svg, history, forecasts) {
   }
   text(svg, left, height - 14, "过去 31 天：每天", {class: "axis-label"});
   if (hasFuture) {
-    svg.append(node("line", {x1: todayX, y1: top, x2: todayX, y2: height - bottom, stroke: "#263b31",
+    svg.append(node("line", {x1: todayX, y1: top, x2: todayX, y2: height - bottom, stroke: "var(--ink2)",
       "stroke-width": 2, "stroke-dasharray": "3 4"}));
     text(svg, todayX, height - bottom + 22, "今天", {"text-anchor": "middle", style: "font-weight:700"});
     text(svg, width - right, height - 14, `往后 ${SHOW_WEEKS} 周：每周 · 估计`, {"text-anchor": "end", class: "axis-label"});
@@ -129,18 +129,18 @@ export function drawPeers(svg, percentile) {
   const left = 34, right = 34, y = 64, width = 600;
   text(svg, left, 26, "用垫更多", {class: "axis-label"});
   text(svg, width - right, 26, "用垫更少", {"text-anchor": "end", class: "axis-label"});
-  svg.append(node("line", {x1: left, y1: y, x2: width - right, y2: y, stroke: "#8aa397", "stroke-width": 12,
+  svg.append(node("line", {x1: left, y1: y, x2: width - right, y2: y, stroke: "var(--ink3)", "stroke-width": 12,
     "stroke-linecap": "round"}));
   for (const value of [0, 50, 100]) {
     const x = left + (width - left - right) * value / 100;
     text(svg, x, 112, `${value}%`, {"text-anchor": "middle", class: "axis-label"});
   }
   if (typeof percentile !== "number" || !Number.isFinite(percentile)) {
-    text(svg, width / 2, y + 7, "现在取不到位置", {"text-anchor": "middle", fill: "#263b31"});
+    text(svg, width / 2, y + 7, "现在取不到位置", {"text-anchor": "middle", fill: "var(--ink2)"});
     return;
   }
   const bounded = Math.max(0, Math.min(100, percentile));
   const x = left + (width - left - right) * bounded / 100;
-  svg.append(node("circle", {cx: x, cy: y, r: 16, fill: "#096b4b", stroke: "#ffffff", "stroke-width": 4}));
-  text(svg, x, y + 7, "我", {"text-anchor": "middle", fill: "#ffffff", style: "font-weight:800"});
+  svg.append(node("circle", {cx: x, cy: y, r: 16, fill: "var(--accent)", stroke: "var(--on-accent)", "stroke-width": 4}));
+  text(svg, x, y + 7, "我", {"text-anchor": "middle", fill: "var(--on-accent)", style: "font-weight:800"});
 }
