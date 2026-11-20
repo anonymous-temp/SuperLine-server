@@ -135,3 +135,5 @@ outside quiet hours.
 | A6 | personal loop: streaming, parallel tools, thinking off on chat, connection reuse, one prompt, cards from results |
 | A7 | composer (voice/text modes, quick actions, camera/＋, read-aloud) |
 | A8 | voice protocol adapter for the company service |
+
+Round 3 final additions: the snapshot `text` starts with the current Shanghai date-time and weekday ("现在是 2026-11-20 17:24（星期五）"); `reminder_set` takes `in_minutes` (1–1440) or `at`; `mem_remember` answers `saving` within about 3 s and finishes in the background; lab cards show a neutral display name for machine file names; frontier items group repeated reports (`also_count`) and hide basic/animal/cell research; trial matching tolerates about 5 minutes of polling outages before failing.
