@@ -18,7 +18,7 @@ from weakref import WeakValueDictionary
 from .. import bus, clock, config, db, ids
 from ..integrations import base
 from ..integrations.base import Unavailable
-from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, clear_sources,
+from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, PlatformAdapter, clear_sources,
                                    infer_category, looks_like_ledger_fact, opening_from_groups, patient_messages,
                                    recall_from_lines, remember_message_id)
 
@@ -30,7 +30,7 @@ MIRROR_ERROR = "云端暂时没连上，先显示本机记录"
 XIAOYIN = {"type": "xiaoyin", "id": "xiaoyin"}
 log = logging.getLogger("superline.tools.memory")
 PLATFORM_TIMEOUT = 4.0
-WRITE_TIMEOUT = 20.0          # writes may take longer on the platform; they are idempotent by request id
+WRITE_TIMEOUT = 20.0          # Platform writes can take longer than reads.
 SAVE_RETRY_EVERY = 15.0
 SAVE_RETRY_ATTEMPTS = 8
 MIRROR_TIMEOUT = 8.0
@@ -268,6 +268,10 @@ def retry_reset(patient):
 
 
 async def warm_memory():
+    from .. import population
+
+    # Cache the roster on the SQLite connection's owning thread before peers warm it in a worker.
+    population.detail_patient_ids()
     if reset_status(ids.ZHOU)[0] == "pending":
         start_reset(ids.ZHOU)
     else:
@@ -466,7 +470,8 @@ async def _list_cached(patient: str) -> dict:
     return data
 
 
-async def submit_turn_for(patient: str, turn: list[dict], *, request_id: str | None = None) -> dict:
+async def submit_turn_for(patient: str, turn: list[dict], *, request_id: str | None = None,
+                          candidate=None, save_candidate=None) -> dict:
     """Forward one finished turn: only the patient's own words go to memory.
     Returns {accepted, job_id?, state?, kept, dropped}. Raises Unavailable when the platform is down."""
     messages = patient_messages(turn)
@@ -476,11 +481,15 @@ async def submit_turn_for(patient: str, turn: list[dict], *, request_id: str | N
     try:
         async with _mutation(patient):
             adapter = _adapter()
-            operation = (adapter.submit_turn(patient, messages, request_id=request_id)
-                         if request_id is not None else adapter.submit_turn(patient, messages))
+            if isinstance(adapter, PlatformAdapter):
+                operation = adapter.submit_turn(patient, messages, candidate=candidate, save_candidate=save_candidate)
+            elif request_id is not None:
+                operation = adapter.submit_turn(patient, messages, request_id=request_id)
+            else:
+                operation = adapter.submit_turn(patient, messages)
             r = await _platform(operation, WRITE_TIMEOUT)
             _read_epoch(patient)
-            if r.get("state") == "completed":
+            if turn_confirmed(r):
                 mirror.change(patient)
                 _invalidate(patient)
     except MemoryRejected as exc:
@@ -488,6 +497,10 @@ async def submit_turn_for(patient: str, turn: list[dict], *, request_id: str | N
             raise
         raise _rejected(exc) from None
     return {**r, "kept": len(messages), "dropped": max(dropped, 0)}
+
+
+def turn_confirmed(result):
+    return result.get("confirmed") or result.get("state") == "completed"
 
 
 async def memory_view(patient: str) -> dict:

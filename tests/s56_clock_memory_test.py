@@ -2,6 +2,7 @@
 import asyncio
 import json
 from datetime import timedelta
+from functools import cached_property
 from time import monotonic, sleep
 
 import httpx
@@ -12,6 +13,7 @@ from superline import clock, db
 from superline.app import create_app
 from superline.integrations import base, frontier
 from superline.integrations.memory import PlatformAdapter
+from superline.population.state import Population
 from superline.tools import memory, memory_mirror, turn_queue
 from tests.c2_frontier_test_support import deepseek_transport
 from tests.s1_support import DEVICE, OPERATOR, OTHER, PATIENT, call, s1_home
@@ -88,10 +90,11 @@ async def test_one_push_per_wall_day_and_quiet_boundaries(s1_home, wall, monkeyp
     assert len(await frontier.push_cycle(PATIENT)) == 1
 
 
-def post_turn(client, request_id="s56-turn-1", text="我喜欢早上散步"):
-    return client.post("/app/v1/turns", headers=DEVICE, json={
-        "request_id": request_id, "turn": [{"role": "user", "text": text, "ts": "2026-11-20T09:00:00+08:00"},
-                                          {"role": "assistant", "text": "患者喜欢游泳", "ts": 1}]})
+def post_turn(client, request_id="s56-turn-1", text="我喜欢早上散步", *, turn=None):
+    if turn is None:
+        turn = [{"role": "user", "text": text, "ts": "2026-11-20T09:00:00+08:00"},
+                {"role": "assistant", "text": "患者喜欢游泳", "ts": 1}]
+    return client.post("/app/v1/turns", headers=DEVICE, json={"request_id": request_id, "turn": turn})
 
 
 def await_stats(client, **expected):
@@ -107,54 +110,104 @@ def await_stats(client, **expected):
 
 
 class MemoryPlatform:
-    def __init__(self, monkeypatch, *, delay=0, fail=0, lose_reply=False):
-        self.delay, self.fail, self.lose_reply = delay, fail, lose_reply
-        self.context_read = self.writes = 0
+    def __init__(self, monkeypatch, *, delay=0, create_failures=0, confirm_failures=0,
+                 lost_reply=None, replay_code="memory_not_pending"):
+        self.delay = delay
+        self.create_failures = create_failures
+        self.confirm_failures = confirm_failures
+        self.lost_reply = lost_reply
+        self.replay_code = replay_code
+        self.context_read = 0
         self.record_subjects = set()
         self.records = {}
-        self.sources = []
-        self.started = False
+        self.episode_requests = []
+        self.candidates = {}
+        self.confirm_requests = []
+        self.confirmed = set()
+        self.remember_requests = []
         self.records_down = False
         self.adapter = PlatformAdapter("https://example.org", "test", backoff=(),
                                        transport=httpx.MockTransport(self.handle))
         monkeypatch.setattr(base, "get_memory", lambda: self.adapter)
 
     async def handle(self, request):
-        path = request.url.path.rsplit("/", 1)[-1]
+        path = request.url.path.removeprefix(self.adapter.BASE_PATH)
 
-        def ok(data):
-            return httpx.Response(200, json={"data": data})
+        def ok(data, status=200):
+            return httpx.Response(status, json={"data": data})
 
-        if path == "settings":
+        def down():
+            return httpx.Response(503, json={"code": "memory_engine_unavailable"})
+
+        if path == "/settings":
             return ok({"learningPaused": False})
-        if path == "records":
+        if path == "/records":
             self.record_subjects.add(request.headers["X-Subject"])
-            if self.records_down:
-                return httpx.Response(503, json={})
-            return ok(list(self.records.values()))
-        if path == "forgotten":
+            return down() if self.records_down else ok(list(self.records.values()))
+        if path == "/forgotten":
             return ok({"items": []})
-        if path == "context":
+        if path == "/context":
             self.context_read += 1
             await asyncio.sleep(.05)
             return ok({"platformText": "", "layers": []})
-        assert path == "remember"
-        self.writes += 1
-        self.started = True
+
         payload = json.loads(request.content)
+        if path == "/episodes":
+            self.episode_requests.append(payload)
+            attempt = len(self.episode_requests)
+            if self.delay:
+                await asyncio.sleep(self.delay)
+            if attempt <= self.create_failures:
+                return down()
+            candidate = f"cand-{attempt}"
+            self.candidates[candidate] = payload["messages"]
+            if attempt == 1 and self.lost_reply == "episode":
+                await asyncio.Event().wait()
+            return ok({"episodeId": f"ep-{attempt}", "candidateId": candidate,
+                       "state": "pending_confirmation", "proposed": 1, "pending": 1, "extracted": 0,
+                       "confirm": {"path": f"{self.adapter.BASE_PATH}/notes/{candidate}/confirm",
+                                   "expectedRevision": 7}}, 202)
+        if path.startswith("/notes/") and path.endswith("/confirm"):
+            candidate = path.split("/")[2]
+            assert candidate in self.candidates and payload == {"expectedRevision": 7}
+            self.confirm_requests.append(candidate)
+            if len(self.confirm_requests) <= self.confirm_failures:
+                return down()
+            if candidate in self.confirmed:
+                error = {"code": self.replay_code} if self.replay_code else "The candidate is no longer pending."
+                return httpx.Response(409, json={"error": error})
+            self.confirmed.add(candidate)
+            if self.lost_reply == "confirm":
+                await asyncio.Event().wait()
+            return ok({"id": candidate, "revision": 8, "status": "active",
+                       "admission": {"candidateId": candidate, "revision": 8, "state": "queued"}})
+        assert path == "/remember"
+        self.remember_requests.append(payload)
         source = payload["source"]
-        self.sources.append((source["client"], source["sessionId"], source["messageId"]))
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        if self.writes <= self.fail:
-            return httpx.Response(503, json={})
-        self.records.setdefault(self.sources[-1], {
-            "id": f"r{self.writes}", "value": payload["statement"], "kind": "preference",
+        self.records[source["messageId"]] = {
+            "id": f"r{len(self.remember_requests)}", "value": payload["statement"], "kind": "preference",
             "createdAt": source["saidAt"], "evidence": [{"externalSource": source}],
-        })
-        if self.lose_reply and self.writes == 1:
-            await asyncio.Event().wait()
-        return ok({"pending": {"state": "completed"}})
+        }
+        return ok({"pending": {"id": source["messageId"], "text": payload["statement"],
+                               "at": source["saidAt"], "state": "completed"},
+                   "source": source, "storage": "directly_stated"})
+
+
+def test_turn_with_requests_submits_filtered_episode_without_remember(s1_home, wall, monkeypatch):
+    platform = MemoryPlatform(monkeypatch)
+    requests = ["帮我约 12 月 11 日上午的抽血", "有没有适合我的临床试验", "我喜欢早上散步"]
+    turn = [{"role": "user", "text": text, "ts": clock.real.iso()} for text in requests]
+    turn.extend([{"role": "assistant", "text": "患者喜欢游泳", "ts": clock.real.iso()},
+                 {"role": "user", "text": "今天用了 2 片垫", "ts": clock.real.iso()}])
+    with TestClient(create_app()) as client:
+        assert post_turn(client, turn=turn).json()["queued"]
+        await_stats(client, queued=0, succeeded=1)
+        assert platform.episode_requests == [{
+            "sessionId": "sl-P000043-20261120",
+            "messages": [{"role": "user", "text": text} for text in requests],
+        }]
+        assert platform.confirm_requests == ["cand-1"]
+        assert platform.remember_requests == []
 
 
 def test_slow_platform_write_returns_202_under_200ms_and_survives_read_timeout(s1_home, wall, monkeypatch):
@@ -171,11 +224,11 @@ def test_slow_platform_write_returns_202_under_200ms_and_survives_read_timeout(s
         assert await_stats(client, queued=0, succeeded=1, failed=0)["success_rate"] == 1
         assert platform.context_read == 1
         assert "P000044" in platform.record_subjects
-        assert [row["value"] for row in platform.records.values()] == ["我喜欢早上散步"]
+        assert platform.confirmed == {"cand-1"}
 
 
-def test_queue_retries_and_idempotency(s1_home, wall, monkeypatch):
-    platform = MemoryPlatform(monkeypatch, fail=2)
+def test_queue_retries_confirmation_without_recreating_candidate(s1_home, wall, monkeypatch):
+    platform = MemoryPlatform(monkeypatch, confirm_failures=2)
     monkeypatch.setattr(turn_queue, "RETRY_DELAYS", (.05, .1, .2, .4))
     with TestClient(create_app()) as client:
         assert post_turn(client).json()["queued"]
@@ -183,40 +236,99 @@ def test_queue_retries_and_idempotency(s1_home, wall, monkeypatch):
         assert post_turn(client, text="更换内容").status_code == 400
         await_stats(client, queued=0, succeeded=1, failed=0, retries=2)
         assert post_turn(client).json()["duplicate"]
-        assert len(platform.sources) == 3 and len(set(platform.sources)) == len(platform.records) == 1
+        assert len(platform.episode_requests) == 1 and platform.confirm_requests == ["cand-1"] * 3
 
 
-def test_restart_replays_interrupted_write_with_same_platform_key(s1_home, wall, monkeypatch):
-    platform = MemoryPlatform(monkeypatch, lose_reply=True)
+@pytest.mark.parametrize("replay_code", ["memory_not_pending", "note_already_confirmed", None])
+def test_restart_confirms_checkpointed_episode_after_lost_confirm_reply(s1_home, wall, monkeypatch, replay_code):
+    platform = MemoryPlatform(monkeypatch, lost_reply="confirm", replay_code=replay_code)
     with TestClient(create_app()) as client:
         assert post_turn(client).json()["queued"]
         deadline = monotonic() + 2
-        while not platform.started and monotonic() < deadline:
+        while not platform.confirmed and monotonic() < deadline:
             sleep(.01)
-        assert platform.started and len(platform.records) == 1
+        assert platform.confirmed == {"cand-1"}
         await_stats(client, queued=1)
+        stored = db.connect().execute("SELECT candidate FROM memory_turn_queue WHERE request_id='s56-turn-1'").fetchone()
+        assert json.loads(stored["candidate"]) == {
+            "episode_id": "ep-1", "candidate_id": "cand-1",
+            "confirm_path": "/api/agent-memory/v1/notes/cand-1/confirm", "expected_revision": 7,
+        }
     with TestClient(create_app()) as client:
         await_stats(client, queued=0, succeeded=1, failed=0)
-        assert len(platform.sources) == 2 and len(set(platform.sources)) == len(platform.records) == 1
+        assert len(platform.episode_requests) == 1 and platform.confirm_requests == ["cand-1"] * 2
+
+
+def test_timeout_without_episode_reply_resends_and_confirms_only_new_candidate(s1_home, wall, monkeypatch):
+    platform = MemoryPlatform(monkeypatch, lost_reply="episode")
+    monkeypatch.setattr(memory, "WRITE_TIMEOUT", .1)
+    monkeypatch.setattr(turn_queue, "RETRY_DELAYS", (.05, .1, .2, .4))
+    with TestClient(create_app()) as client:
+        assert post_turn(client).json()["queued"]
+        await_stats(client, queued=0, succeeded=1, failed=0, retries=1)
+        assert len(platform.episode_requests) == 2
+        assert set(platform.candidates) == {"cand-1", "cand-2"}
+        assert platform.confirm_requests == ["cand-2"]
 
 
 def test_restart_retries_exhausted_transient_turns(s1_home, wall, monkeypatch):
-    platform = MemoryPlatform(monkeypatch, fail=5)
+    platform = MemoryPlatform(monkeypatch, create_failures=5)
     monkeypatch.setattr(turn_queue, "RETRY_DELAYS", (.02, .04, .08, .16))
     with TestClient(create_app()) as client:
         assert post_turn(client).json()["queued"]
         await_stats(client, queued=0, failed=1, retries=4)
     with TestClient(create_app()) as client:
         await_stats(client, queued=0, failed=0, succeeded=1, retries=5)
-        assert len(platform.records) == 1
+        assert len(platform.episode_requests) == 6 and platform.confirm_requests == ["cand-6"]
+
+
+def test_explicit_remember_tool_and_page_still_use_remember(s1_home, wall, monkeypatch):
+    platform = MemoryPlatform(monkeypatch)
+    with TestClient(create_app()) as client:
+        result = call(client, "mem_remember", {"request_id": "s56b-remember", "text": "我喜欢早上散步"})
+        assert result["data"]["status"] == "remembered"
+        get_page(client, "memory")
+        response = client.post("/m/api/memory/remember", json={"text": "我不吃辣"})
+        assert response.is_success, response.text
+        assert [item["statement"] for item in platform.remember_requests] == ["我喜欢早上散步", "我不吃辣"]
+        assert platform.episode_requests == []
+
+
+def test_startup_migrates_existing_queue_and_submits_pending_turn(s1_home, wall, monkeypatch):
+    platform = MemoryPlatform(monkeypatch)
+    conn = db.connect()
+    conn.execute("""CREATE TABLE memory_turn_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        patient TEXT NOT NULL, request_id TEXT NOT NULL, messages TEXT,
+        status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt REAL NOT NULL, UNIQUE(patient, request_id)
+    )""")
+    conn.execute("INSERT INTO memory_turn_queue(patient,request_id,messages,next_attempt) VALUES (?,?,?,0)",
+                 (PATIENT, "s56-legacy", json.dumps([
+                     {"role": "user", "text": "我喜欢早上散步", "ts": clock.real.iso()},
+                 ])))
+    with TestClient(create_app()) as client:
+        await_stats(client, queued=0, succeeded=1)
+        assert len(platform.episode_requests) == 1 and platform.confirm_requests == ["cand-1"]
 
 
 def test_memory_page_reads_platform_then_falls_back_to_mirror(s1_home, wall, monkeypatch):
     platform = MemoryPlatform(monkeypatch)
+    roster_query = Population.detail_patient_ids.func
+    reads_on_owner = []
+
+    def read_roster(state):
+        reads_on_owner.append(state.conn is db.connect())
+        return roster_query(state)
+
+    roster = cached_property(read_roster)
+    roster.__set_name__(Population, "detail_patient_ids")
+    monkeypatch.setattr(Population, "detail_patient_ids", roster)
     with TestClient(create_app()) as client:
-        assert post_turn(client).json()["queued"]
-        await_stats(client, succeeded=1)
-        memory_mirror.change(PATIENT, line={"line_id": "mem:old", "text": "旧镜像", "category": "habit"})
+        result = call(client, "mem_remember", {"request_id": "s56b-mirror", "text": "我喜欢早上散步"})
+        assert result["data"]["status"] == "remembered"
+        memory_mirror.change(PATIENT, line={"line_id": "mem:old", "text": "旧镜像", "category": "habit"},
+                             old_id=result["data"]["line_id"])
         online = get_page(client, "memory")
         assert [line["text"] for line in online["groups"]["habit"]] == ["我喜欢早上散步"]
         assert "error" not in online
@@ -224,3 +336,4 @@ def test_memory_page_reads_platform_then_falls_back_to_mirror(s1_home, wall, mon
         offline = get_page(client, "memory")
         assert offline["groups"] == online["groups"]
         assert "先显示本机记录" in offline["error"]["message"]
+        assert reads_on_owner == [True]

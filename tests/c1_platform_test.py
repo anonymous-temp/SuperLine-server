@@ -99,7 +99,7 @@ class FakePlatform:
         if (m, path) == ("POST", "/episodes"):
             self.last_episode = body
             return ok({"episodeId": "ep1", "candidateId": "cand1", "state": "pending_confirmation",
-                       "confirm": {"path": "p", "expectedRevision": 7}}, 202)
+                       "confirm": {"path": "/api/agent-memory/v1/notes/cand1/confirm", "expectedRevision": 7}}, 202)
         if (m, path) == ("POST", "/notes/cand1/confirm"):
             self.last_confirm = body
             return ok({"id": "cand1", "revision": 8, "admission": {"state": "queued"}})

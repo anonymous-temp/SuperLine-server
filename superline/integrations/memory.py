@@ -20,7 +20,9 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -48,6 +50,25 @@ CALLER_ERRORS = {
     "agent_memory_payload_invalid", "memory_content_refused", "memory_conflict",
     "capsule_not_found", "note_not_found",
 }
+# The platform can accept confirmation before its engine finishes extracting memories.
+CONFIRMED_EPISODE_STATES = {
+    "queued", "submitting", "pending", "completed", "skipped", "already_confirmed", "not_pending",
+}
+CONFIRMED_EPISODE_CODES = {
+    "memory_already_confirmed", "note_already_confirmed", "candidate_already_confirmed", "already_confirmed",
+    "memory_not_pending", "note_not_pending", "candidate_not_pending", "not_pending",
+}
+CONFIRMED_EPISODE_MESSAGE = re.compile(
+    r"(?:(?:the )?(?:note|candidate) (?:is )?)?(?:already confirmed|(?:not|no longer) pending(?: confirmation)?)"
+)
+
+
+@dataclass(frozen=True)
+class EpisodeCandidate:
+    episode_id: str
+    candidate_id: str
+    confirm_path: str
+    expected_revision: int
 
 
 class MemoryRejected(Exception):
@@ -335,13 +356,13 @@ class PlatformAdapter:
             self._client = None
 
     async def _request(self, method: str, path: str, subject: str, *, json_body=None, params=None,
-                       ok404=False, expected=dict):
+                       ok404=False, expected=dict, retry=True, ok_confirmed=False):
         if not subject or not str(subject).strip():
             raise MemoryRejected("subject_required", "memory calls need a subject", 400)
         client = self._ensure_client()
         headers = {"Authorization": f"Bearer {self._key}", "X-Subject": subject,
                    "X-Request-Id": "sl-" + uuid.uuid4().hex[:20]}
-        attempts = len(self._backoff) + 1
+        attempts = len(self._backoff) + 1 if retry else 1
         last: str = "unknown"
         for i in range(attempts):
             try:
@@ -372,6 +393,10 @@ class PlatformAdapter:
                 raise Unavailable(f"platform answered {last}")
             if status == 404 and ok404 and code == "memory_not_found":
                 return None
+            if status == 409 and ok_confirmed:
+                if code in CONFIRMED_EPISODE_CODES or CONFIRMED_EPISODE_MESSAGE.fullmatch(
+                        (message or "").strip().rstrip(".").casefold()):
+                    return None
             record_missing = code == "memory_not_found" and path.startswith("/records/")
             if status in (400, 404, 409) and (code in CALLER_ERRORS or record_missing):
                 raise MemoryRejected(code, message or f"platform answered {status}", status)
@@ -553,28 +578,46 @@ class PlatformAdapter:
         lines = [_line_from_record(subject, r) for r in records]
         return {"groups": _group(lines), "forgotten": [_forgotten_line(f) for f in forgotten]}
 
-    async def submit_turn(self, subject: str, turn: list[dict], *, request_id: str | None = None) -> dict:
-        if request_id is not None:
-            return await _submit_idempotent(self, subject, turn, request_id)
-        kept = patient_words(turn)
-        if not kept:
+    async def submit_turn(self, subject: str, turn: list[dict], *,
+                          candidate: EpisodeCandidate | None = None,
+                          save_candidate: Callable[[EpisodeCandidate], None] | None = None) -> dict:
+        messages = patient_messages(turn)
+        if not messages:
             return {"accepted": False, "reason": "no_patient_words"}
-        await self._ensure_subject(subject)
-        said = turn[0].get("ts") if turn and turn[0].get("ts") else now_iso()
-        data = await self._request("POST", "/episodes", subject, json_body={
-            "sessionId": _session_id(subject, str(said)),
-            "messages": [{"role": "user", "text": t[:12000]} for t in kept[:200]]})
-        cand = _fields(data, {"candidateId": str})["candidateId"]
-        rev = _fields(data.get("confirm"), {"expectedRevision": int})["expectedRevision"]
-        done = await self._request("POST", f"/notes/{cand}/confirm", subject, json_body={"expectedRevision": rev})
-        adm = _fields(done.get("admission"), {"state": str})
-        return {"accepted": True, "job_id": cand, "state": adm["state"], "kept": len(kept),
-                "revision": _fields(done, {}, {"revision": int}).get("revision", rev)}
+        queued = save_candidate is not None or candidate is not None
+        if candidate is None:
+            await self._ensure_subject(subject)
+            said = messages[0].get("ts") or now_iso()
+            data = await self._request("POST", "/episodes", subject, retry=not queued, json_body={
+                "sessionId": _session_id(subject, str(said)),
+                "messages": [{"role": "user", "text": message["text"].strip()[:12000]}
+                             for message in messages[:200]],
+            })
+            _fields(data, {"episodeId": str, "candidateId": str})
+            confirm = _fields(data.get("confirm"), {"path": str, "expectedRevision": int})
+            candidate = EpisodeCandidate(data["episodeId"], data["candidateId"],
+                                         confirm["path"], confirm["expectedRevision"])
+            if save_candidate is not None:
+                save_candidate(candidate)
+        path = candidate.confirm_path.removeprefix(self.BASE_PATH)
+        if not re.fullmatch(r"/notes/(?!\.{1,2}/)[A-Za-z0-9_.:~-]+/confirm", path):
+            raise Unavailable("memory platform returned an invalid confirmation path")
+        state, revision = await self._confirm_turn(subject, path, candidate.expected_revision, retry=not queued)
+        return {"accepted": True, "job_id": candidate.candidate_id, "state": state, "kept": len(messages),
+                "confirmed": state in CONFIRMED_EPISODE_STATES, "revision": revision}
+
+    async def _confirm_turn(self, subject, path, revision, *, retry=True):
+        data = await self._request("POST", path, subject, retry=retry, ok_confirmed=True,
+                                   json_body={"expectedRevision": revision})
+        if data is None:
+            return "already_confirmed", revision
+        state = _fields(data.get("admission"), {"state": str})["state"]
+        return state, _fields(data, {}, {"revision": int}).get("revision", revision)
 
     async def turn_state(self, subject: str, job_id: str, revision: int | None = None) -> str | None:
         """Re-confirming is idempotent and reports progress (admission.state)."""
-        data = await self._request("POST", f"/notes/{job_id}/confirm", subject, json_body={"expectedRevision": revision})
-        return _fields(data.get("admission"), {"state": str})["state"]
+        state, _ = await self._confirm_turn(subject, f"/notes/{job_id}/confirm", revision)
+        return state
 
     async def overview(self, subject: str) -> dict:
         records, dash = await asyncio.gather(self._records(subject), self._request("GET", "/dashboard", subject))
@@ -601,27 +644,6 @@ def patient_messages(turn: list[dict]) -> list[dict]:
             and (text := (message.get("text") or "").strip()) and not looks_like_ledger_fact(text)]
 
 
-def patient_words(turn: list[dict]) -> list[str]:
-    return [message["text"].strip() for message in patient_messages(turn)]
-
-
-async def _submit_idempotent(adapter, subject, turn, request_id):
-    """Use the platform's documented replay key for each retained patient statement."""
-    messages = patient_messages(turn)
-    completed = True
-    for index, message in enumerate(messages):
-        text = message["text"].strip()
-        for offset in range(0, len(text), 2000):
-            statement = text[offset:offset + 2000].strip()
-            if not statement:
-                continue
-            key = hashlib.sha256(f"turn:{request_id}:{index}:{offset}".encode()).hexdigest()
-            result = await adapter.remember(subject, statement, None, statement,
-                                            request_id=key, said_at=message["ts"])
-            completed = completed and result["state"] == "completed"
-    return {"accepted": bool(messages), "state": "completed" if completed else "pending"}
-
-
 # --------------------------------------------------------------------------- fake adapter
 
 class FakeAdapter:
@@ -635,7 +657,6 @@ class FakeAdapter:
         self._seq = 0
         self._lines: dict[str, dict[str, dict]] = {}      # patient -> id -> line
         self._seen: dict[str, dict[str, dict]] = {}       # patient -> message_id -> {state info}
-        self._turns: dict[str, dict] = {}
         self.calls: list[tuple] = []
 
     def tick(self, seconds: float) -> None:
@@ -776,17 +797,19 @@ class FakeAdapter:
 
     async def submit_turn(self, subject: str, turn: list[dict], *, request_id: str | None = None) -> dict:
         self._need(subject)
-        if request_id is not None:
-            return await _submit_idempotent(self, subject, turn, request_id)
-        kept = patient_words(turn)
-        if not kept:
+        messages = patient_messages(turn)
+        if not messages:
             return {"accepted": False, "reason": "no_patient_words"}
-        job = f"fakejob{self._new_id()}"
-        self._turns[job] = {"ready_at": self._t + self.delay_s, "texts": kept}
-        for i, t in enumerate(kept):          # the fake "extracts" each patient sentence as a line
-            await self.remember(subject, t, None, t, request_id=f"{job}-{i}")
-        return {"accepted": True, "job_id": job, "state": "completed" if self.delay_s == 0 else "pending",
-                "kept": len(kept)}
+        job = request_id or f"fakejob{self._new_id()}"
+        completed = True
+        for i, message in enumerate(messages):
+            text = message["text"].strip()
+            key = hashlib.sha256(f"turn:{job}:{i}:0".encode()).hexdigest()
+            said_at = message.get("ts") if request_id is not None else None
+            result = await self.remember(subject, text, None, text, request_id=key, said_at=said_at)
+            completed = completed and result["state"] == "completed"
+        return {"accepted": True, "job_id": job, "state": "completed" if completed else "pending",
+                "kept": len(messages)}
 
     async def overview(self, subject: str) -> dict:
         self._need(subject)

@@ -4,12 +4,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from dataclasses import asdict
 from datetime import datetime
 from time import time
 
 from .. import clock, db, ledger
 from ..integrations.base import Unavailable
-from ..integrations.memory import MemoryRejected, patient_messages
+from ..integrations.memory import EpisodeCandidate, MemoryRejected, patient_messages
 from . import memory, memory_mirror
 
 RETRY_DELAYS = (5.0, 10.0, 20.0, 40.0)
@@ -20,12 +21,14 @@ _wake: asyncio.Event | None = None
 def _table(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS memory_turn_queue (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        patient TEXT NOT NULL, request_id TEXT NOT NULL, messages TEXT,
+        patient TEXT NOT NULL, request_id TEXT NOT NULL, messages TEXT, candidate TEXT,
         status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
         next_attempt REAL NOT NULL, UNIQUE(patient, request_id)
     )""")
     conn.execute("""CREATE INDEX IF NOT EXISTS memory_turn_queue_ready
                     ON memory_turn_queue(next_attempt) WHERE status='queued'""")
+    if not any(column["name"] == "candidate" for column in conn.execute("PRAGMA table_info(memory_turn_queue)")):
+        conn.execute("ALTER TABLE memory_turn_queue ADD COLUMN candidate TEXT")
     return conn
 
 
@@ -86,9 +89,21 @@ async def _submit(conn, row):
     patient, request_id = row["patient"], row["request_id"]
     attempts = row["attempts"] + 1
     status = "queued"
+    candidate_json = row["candidate"]
+
+    def save_candidate(candidate):
+        nonlocal candidate_json
+        candidate_json = json.dumps(asdict(candidate))
+        updated = conn.execute("UPDATE memory_turn_queue SET candidate=? WHERE id=?",
+                               (candidate_json, row["id"]))
+        if not updated.rowcount:
+            raise Unavailable("queued memory turn was cleared before confirmation")
+
     try:
-        result = await memory.submit_turn_for(patient, json.loads(row["messages"]), request_id=request_id)
-        if result.get("state") == "completed":
+        candidate = EpisodeCandidate(**json.loads(candidate_json)) if candidate_json else None
+        result = await memory.submit_turn_for(patient, json.loads(row["messages"]), request_id=request_id,
+                                              candidate=candidate, save_candidate=save_candidate)
+        if memory.turn_confirmed(result):
             status = "succeeded"
         elif not result.get("accepted"):
             status = "skipped"
@@ -103,12 +118,12 @@ async def _submit(conn, row):
     if status == "queued" and delay_index == len(RETRY_DELAYS):
         status = "failed"
     next_attempt = time() + (RETRY_DELAYS[delay_index] if status == "queued" else 0)
-    # A patient reset can delete the row while an upstream call is in flight.
+    # Retain the receipt if the earlier checkpoint write failed. A reset may already have deleted the row.
     conn.execute(
-        """UPDATE memory_turn_queue SET status=?, attempts=?, next_attempt=?, messages=?
+        """UPDATE memory_turn_queue SET status=?, attempts=?, next_attempt=?, messages=?, candidate=?
            WHERE id=?""",
         (status, attempts, next_attempt, row["messages"] if status in {"queued", "failed"} else None,
-         row["id"]),
+         candidate_json, row["id"]),
     )
 
 
