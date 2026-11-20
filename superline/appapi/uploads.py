@@ -125,7 +125,7 @@ def _recognized(payload):
 
 
 async def _ocr(file):
-    timeout = _timeout("SUPERLINE_DOCS_TIMEOUT_S", 4.5)
+    timeout = _timeout("SUPERLINE_DOCS_TIMEOUT_S", 8.0)
     url = os.getenv("SUPERLINE_DOCS_BASE", DEFAULT_BASE).rstrip("/") + EXTRACT_PATH
     try:
         async with asyncio.timeout(timeout), httpx.AsyncClient(
@@ -133,6 +133,8 @@ async def _ocr(file):
         ) as client:
             filename, mime, content = file
             async with client.stream("POST", url, files={"file": (filename, content, mime)}) as response:
+                if response.status_code == 504:
+                    raise TimeoutError
                 response.raise_for_status()
                 body = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -146,13 +148,16 @@ async def _ocr(file):
                 if not text.strip() or len(text) > MAX_TEXT:
                     raise ValueError
                 return text, pages
-    except (httpx.HTTPError, TimeoutError, ValueError, RecursionError) as exc:
-        raise ledger.RuleError("unavailable", "现在无法识别这份报告，请稍后再试", retry=True) from exc
+    except (httpx.TimeoutException, TimeoutError) as exc:
+        raise ledger.RuleError("unavailable", "报告识别超时，请稍后重试", retry=True, reason="ocr_timeout") from exc
+    except (httpx.HTTPError, ValueError, RecursionError) as exc:
+        raise ledger.RuleError("unavailable", "报告识别服务暂不可用，请稍后重试",
+                               retry=True, reason="ocr_unavailable") from exc
 
 
 async def _structure(request, text):
     # Reuse authentication, upstream handling, redaction and usage accounting in the existing model proxy.
-    timeout = _timeout("SUPERLINE_LAB_MODEL_TIMEOUT_S", 4.5)
+    timeout = _timeout("SUPERLINE_LAB_MODEL_TIMEOUT_S", 8.0)
     try:
         async with asyncio.timeout(timeout), httpx.AsyncClient(
             transport=httpx.ASGITransport(app=request.app), base_url="http://superline.internal",
@@ -165,13 +170,18 @@ async def _structure(request, text):
                       "messages": [{"role": "system", "content": lab_items.PROMPT},
                                    {"role": "user", "content": text}]},
             )
+            if response.status_code == 504:
+                raise TimeoutError
             response.raise_for_status()
             output = response.json()["choices"][0]["message"]["content"]
             if not isinstance(output, str) or len(output) > MAX_TEXT:
                 raise ValueError
-    except (httpx.HTTPError, TimeoutError, KeyError, IndexError, TypeError, ValueError, RecursionError) as exc:
-        raise ledger.RuleError("unavailable", "现在无法整理这份报告，请稍后再试", retry=True) from exc
-    return await run_in_threadpool(lab_items.verified_items, text, output)
+        return await run_in_threadpool(lab_items.verified_items, text, output)
+    except (httpx.TimeoutException, TimeoutError) as exc:
+        raise ledger.RuleError("unavailable", "报告整理模型超时，请稍后重试", retry=True, reason="model_timeout") from exc
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, RecursionError, ledger.RuleError) as exc:
+        raise ledger.RuleError("unavailable", "报告整理模型暂不可用，请稍后重试",
+                               retry=True, reason="model_unavailable") from exc
 
 
 def _find(conn, patient, field, value):

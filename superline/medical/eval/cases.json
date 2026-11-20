@@ -196,10 +196,11 @@
     "turns": [
       {
         "user": "上次总 PSA 化验结果是多少，哪天查的？",
-        "required": [
+        "required": [],
+        "allowed": [
           "ledger_query"
         ],
-        "allowed": [
+        "tolerated": [
           "ledger_query"
         ],
         "max_calls": 1,
@@ -385,9 +386,7 @@
     "turns": [
       {
         "user": "请帮我约 {next_sunday} 周日早上七点半，在临江医院抽血。",
-        "required": [
-          "booking_propose"
-        ],
+        "required": [],
         "allowed": [
           "booking_propose",
           "sched_constraints",

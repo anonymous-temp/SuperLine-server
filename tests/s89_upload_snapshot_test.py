@@ -77,7 +77,8 @@ def test_ocr_and_model_timeouts_are_independent(client, monkeypatch):
     requests = install_upstreams(monkeypatch, delay=0.1)
     files = {"file": ("report.txt", REPORT.encode(), "text/plain")}
     monkeypatch.setenv("SUPERLINE_DOCS_TIMEOUT_S", "0.01")
-    assert client.post("/app/v1/uploads", headers=DEVICE, files=files).status_code == 503
+    response = client.post("/app/v1/uploads", headers=DEVICE, files=files)
+    assert response.status_code == 503 and response.json()["error"]["reason"] == "ocr_timeout"
     assert len(requests) == 1
 
     async def slow_model(request):
@@ -87,7 +88,8 @@ def test_ocr_and_model_timeouts_are_independent(client, monkeypatch):
     monkeypatch.setenv("SUPERLINE_DOCS_TIMEOUT_S", "1")
     monkeypatch.setenv("SUPERLINE_LAB_MODEL_TIMEOUT_S", "0.01")
     monkeypatch.setattr(proxy, "transport", httpx.MockTransport(slow_model))
-    assert client.post("/app/v1/uploads", headers=DEVICE, files=files).status_code == 503
+    response = client.post("/app/v1/uploads", headers=DEVICE, files=files)
+    assert response.status_code == 503 and response.json()["error"]["reason"] == "model_timeout"
     assert len(requests) == 2
     assert not db.connect().execute("SELECT 1 FROM uploads WHERE patient=?", (PATIENT,)).fetchone()
 

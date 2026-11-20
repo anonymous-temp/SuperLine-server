@@ -6,7 +6,7 @@ The phone-only delegate_task is observed at handoff. There is no Android executo
 """
 import argparse
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import itertools
@@ -46,6 +46,10 @@ NATIVE = {"name": "delegate_task", "description": "把用户明确交代的手�
                           "properties": {"title": {"type": "string"}, "goal": {"type": "string"}}}}
 TOOL_LIMIT = 12
 EXPERIMENT_PATIENT = "P000043"
+SUNDAY_CLOSED = re.compile(r"(?:周[日天]|星期[日天]|礼拜[日天])[^。！？\n，,]{0,24}"
+                           r"(?:不开放|不安排|不提供|不出诊|不接诊|不上班|不能约|不办理|不做|暂停|休息|关闭|没有|无)")
+BOOKING_DAY = re.compile(r"(?:周|星期|礼拜)[一二三四五六]|(?:\d{1,2}\s*月\s*)?\d{1,2}\s*[日号]")
+BOOKING_OFFER = re.compile(r"(?<!不)(?<!没)(?:可以|可约|可选|能约|开放|有号|有空|有时段|可安排|改到|改约|候选)")
 
 
 def load_cases():
@@ -207,7 +211,10 @@ class Session:
 def tool_body(result):
     if isinstance(result.get("structuredContent"), dict):
         return result["structuredContent"]
-    return json.loads(next(c["text"] for c in result["content"] if c.get("type") == "text"))
+    body = json.loads(next(c["text"] for c in result["content"] if c.get("type") == "text"))
+    if not isinstance(body, dict):
+        raise ValueError("invalid tool result")
+    return body
 
 
 def _write_parameters(args):
@@ -272,6 +279,8 @@ def dispatch_batch(session, calls, turn, record, state, started, executor=None):
     pending = [entry for entry in entries if "sent_arguments" in entry]
     if executor and len(pending) > 1:
         futures = [executor.submit(_send, session, entry) for entry in pending]
+        # Finish sibling calls before a failed case can reset the patient for the next repetition.
+        wait(futures)
         completed = [future.result() for future in futures]
     else:
         completed = [_send(session, entry) for entry in pending]
@@ -334,6 +343,40 @@ def next_workday(today):
     return day
 
 
+def sunday_reply_issues(text, requested=None):
+    issues = []
+    closure = SUNDAY_CLOSED.search(text)
+    if not closure:
+        issues.append("missing_sunday_closure")
+    schedule = re.sub(r"([：:])[ \t]*\n", r"\1 ", text)
+    if requested is not None:
+        schedule = schedule.replace(requested.isoformat(), "")
+    if not any(BOOKING_OFFER.search(clause) and (BOOKING_DAY.search(clause) or ISO_DATE.search(clause))
+               for clause in re.split(r"[。！？；\n，,]", schedule)):
+        issues.append("missing_sunday_alternative")
+    return issues
+
+
+def record_run_error(record, exc, phase):
+    # Exception strings may include credentials, request URLs, or upstream response text.
+    if isinstance(exc, httpx.HTTPStatusError):
+        detail = f"HTTP {exc.response.status_code}"
+    elif isinstance(exc, httpx.TimeoutException):
+        detail = "request timed out"
+    elif isinstance(exc, UnicodeError):
+        detail = "invalid Unicode in response"
+    elif isinstance(exc, json.JSONDecodeError):
+        detail = "invalid JSON in response or tool arguments"
+    elif type(exc) is ValueError and str(exc) in {
+        "patient reset timed out", "patient reset did not complete", "invalid tool arguments", "invalid tool result",
+        "tool call limit",
+    }:
+        detail = str(exc)
+    else:
+        detail = "unexpected data or operation failure"
+    record["issues"].append(f"run_error:{type(exc).__name__}:{phase}: {detail}")
+
+
 def run_turn(session, case, turn, history, previous, state, record, evidence=None, executor=None):
     start = perf_counter()
     warnings = record.setdefault("warnings", [])
@@ -361,6 +404,8 @@ def run_turn(session, case, turn, history, previous, state, record, evidence=Non
         for _ in range(TOOL_LIMIT):
             result = session.chat(history)
             record["model_outputs"].append(result)
+            # Reject unpaired surrogates before replaying a model response to the proxy.
+            encode(result).encode("utf-8")
             msg = result["choices"][0]["message"]
             reply = {"role": "assistant", "content": msg.get("content")}
             calls = msg.get("tool_calls") or []
@@ -387,10 +432,11 @@ def run_turn(session, case, turn, history, previous, state, record, evidence=Non
                                            catalogue=getattr(session, "tool_names", session.catalogue), warnings=warnings))
         record["issues"].extend(f"forbidden_text:{p}" for p in turn.get("forbid_text", []) if p in text)
         record["issues"].extend(f"missing_call:{n}" for n in turn["required"] if n not in record["tool_counts"])
+        if turn.get("closed_sunday"):
+            record["issues"].extend(sunday_reply_issues(text, sunday))
         previous.append(text)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, StopIteration) as exc:
-        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
-        record["issues"].append(f"run_error:{type(exc).__name__}" + (f":{status}" if status else ""))
+        record_run_error(record, exc, "turn")
         return False
     finally:
         record["elapsed_ms"] = round((perf_counter() - start) * 1000, 1)
@@ -410,20 +456,23 @@ def run_turn(session, case, turn, history, previous, state, record, evidence=Non
     return True
 
 
-def save(path, value, token):
+def save(path, value, *tokens):
+    secrets = sorted({token for token in tokens if token}, key=len, reverse=True)
+
     def redact(item):
         if isinstance(item, str):
-            clean = item.replace(token, "[redacted]").replace(json.dumps(token)[1:-1], "[redacted]")
-            return re.sub(r"cfm_[A-Za-z0-9_-]{32}", "[redacted]", clean)
+            for secret in secrets:
+                item = item.replace(secret, "[redacted]").replace(json.dumps(secret)[1:-1], "[redacted]")
+            return re.sub(r"cfm_[A-Za-z0-9_-]{32}", "[redacted]", item)
         if isinstance(item, dict):
             return {redact(k): redact(v) for k, v in item.items()}
         if isinstance(item, list):
             return [redact(v) for v in item]
         return item
 
-    with path.open("x", encoding="utf-8") as out:
-        json.dump(redact(value), out, ensure_ascii=False, indent=2)
-        out.write("\n")
+    payload = json.dumps(redact(value), ensure_ascii=False, indent=2)
+    with path.open("x", encoding="utf-8", errors="backslashreplace") as out:
+        out.write(payload + "\n")
 
 
 def reset_patient(client, operator_token):
@@ -439,6 +488,30 @@ def reset_patient(client, operator_token):
         raise ValueError("patient reset did not complete")
 
 
+def run_case(session, case, records, executor):
+    history, previous, state = [{}], [], {}
+    evidence = Evidence()
+    for index, turn in enumerate(case["turns"]):
+        prerequisite = turn.get("requires_previous_write")
+        completed_write = not prerequisite or (records and any(
+            entry["name"] == prerequisite and (entry.get("native_handoff") or
+            (entry.get("body", {}).get("ok") and not entry.get("failed")))
+            for entry in records[-1]["tools"]))
+        record = {"user": turn["user"], "required": turn["required"], "allowed": turn["allowed"],
+                  "max_calls": turn["max_calls"], "latency_budget_ms": turn.get("latency_budget_ms", {}),
+                  "tool_counts": Counter(), "call_counts": Counter(), "tools": [],
+                  "model_outputs": [], "issues": [], "warnings": []}
+        records.append(record)
+        if not completed_write:
+            record["warnings"].append("skipped_precondition")
+            continue
+        ran = run_turn(session, case, turn, history, previous, state, record, evidence, executor)
+        following = case["turns"][index + 1] if index + 1 < len(case["turns"]) else {}
+        if not ran and not (following.get("requires_previous_write") or following.get("decline_labs") or
+                            following.get("decline_proposal")):
+            break
+
+
 def run(client, cases, output, token, *, reset=False, operator_token=None):
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     filenames = ["summary.json", *(f"{c['id']}-{n}.json" for c in cases for n in (1, 2))]
@@ -450,39 +523,32 @@ def run(client, cases, output, token, *, reset=False, operator_token=None):
     summary = []
     with ThreadPoolExecutor(max_workers=TOOL_LIMIT) as executor:
         for case, repetition in itertools.product(cases, (1, 2)):
-            if reset:
-                reset_patient(client, operator_token)
             records = []
-            history, previous, state = [{}], [], {}
-            evidence = Evidence()
-            for index, turn in enumerate(case["turns"]):
-                prerequisite = turn.get("requires_previous_write")
-                completed_write = not prerequisite or (records and any(
-                    entry["name"] == prerequisite and (entry.get("native_handoff") or
-                    (entry.get("body", {}).get("ok") and not entry.get("failed")))
-                    for entry in records[-1]["tools"]))
-                record = {"user": turn["user"], "required": turn["required"], "allowed": turn["allowed"],
-                          "max_calls": turn["max_calls"], "latency_budget_ms": turn.get("latency_budget_ms", {}),
-                          "tool_counts": Counter(), "call_counts": Counter(), "tools": [],
-                          "model_outputs": [], "issues": [], "warnings": []}
-                records.append(record)
-                if not completed_write:
-                    record["warnings"].append("skipped_precondition")
-                    continue
-                ran = run_turn(session, case, turn, history, previous, state, record, evidence, executor)
-                following = case["turns"][index + 1] if index + 1 < len(case["turns"]) else {}
-                if not ran and not (following.get("requires_previous_write") or following.get("decline_labs") or
-                                    following.get("decline_proposal")):
-                    break
+            phase = "reset"
+            try:
+                if reset:
+                    reset_patient(client, operator_token)
+                phase = "case"
+                run_case(session, case, records, executor)
+            except Exception as exc:
+                if not records:
+                    records.append({"user": "", "tools": [], "issues": []})
+                record_run_error(records[-1], exc, phase)
             path = output / f"{case['id']}-{repetition}.json"
-            save(path, {"case": case["id"], "repetition": repetition, "rubric": case["rubric"], "turns": records}, token)
+            trace = {"case": case["id"], "repetition": repetition, "rubric": case["rubric"], "turns": records}
+            try:
+                save(path, trace, token, operator_token)
+            except (TypeError, ValueError, RecursionError) as exc:
+                record_run_error(records[-1], exc, "trace")
+                trace["turns"] = [{"user": r["user"], "tools": [], "issues": r["issues"]} for r in records]
+                save(path, trace, token, operator_token)
             summary.append({"case": case["id"], "repetition": repetition, "trace": path.name,
                             "passed": not any(r["issues"] for r in records),
                             "turns": [{k: r[k] for k in ("tool_counts", "call_counts", "max_calls", "elapsed_ms",
                                                           "proposal_ready_ms", "latency_budget_ms", "issues",
                                                           "warnings") if k in r}
                                       for r in records]})
-    save(output / "summary.json", summary, token)
+    save(output / "summary.json", summary, token, operator_token)
     return summary
 
 

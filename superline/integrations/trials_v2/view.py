@@ -1,9 +1,10 @@
 """Patient card and list projections for the trial catalogue."""
 from datetime import date
+import re
 
 from ... import ids
 from . import screening
-from .records import DISPLAY_FIELDS, EXTRAS, missing_fields, title
+from .records import DISPLAY_FIELDS, EXTRAS, missing_fields, strings, title
 
 FIT = {"possible": "可能符合", "unknown": "还不确定", "ineligible": "初筛有不符合项"}
 RECRUIT_RANK = {value: n for n, value in enumerate(
@@ -12,6 +13,24 @@ FIT_RANK = {value: n for n, value in enumerate(FIT)}
 STUDY_TYPES = {"INTERVENTIONAL": "干预性研究", "OBSERVATIONAL": "观察性研究",
                "EXPANDED_ACCESS": "扩展用药研究"}
 NOT_PROVIDED = "初筛没给出"
+PROSTATE_DISEASE = re.compile(
+    r"\bprostat(?:e|ic) (?:cancers?|carcinomas?|adenocarcinomas?|neoplasms?|and bladder cancers?)\b|"
+    r"\b(?:m?CRPC|m?HSPC|m?CSPC)\b|\bPSA progression\b|前列腺(?:癌|腺癌|肿瘤)", re.I,
+)
+PROSTATE_SURGERY = re.compile(r"\b(?:post-?)?prostatectomy\b|前列腺根治术|(?<!膀胱)前列腺切除", re.I)
+CANCER_CONDITION = re.compile(r"\b(?:cancers?|carcinomas?|neoplasms?|tumou?rs?|sarcomas?)\b|癌|瘤", re.I)
+NEEDS_PREFIX = re.compile(r"^(?:(?:还|仍)?需(?:要)?(?:补充|确认|核对|提供)[\s：:，,]*)+")
+
+
+def concerns_prostate_cancer(row):
+    # Registry conditions and titles identify study populations. Keywords and criteria can mention a different disease.
+    raw = row.get("conditions")
+    conditions = [raw] if isinstance(raw, str) else strings(raw)
+    titles = [row.get(key) or "" for key in ("title_zh", "title_en", "brief_title_en")]
+    if any(PROSTATE_DISEASE.search(field) for field in conditions + titles):
+        return True
+    return (not any(CANCER_CONDITION.search(condition) for condition in conditions)
+            and any(PROSTATE_SURGERY.search(field) for field in conditions + titles))
 
 
 def sort_key(card):
@@ -50,8 +69,14 @@ def _state(row, result):
         needs.append("缺登记库完整入排标准")
     status = "ineligible" if blocks else ("unknown" if needs else "possible")
     fit = {"ineligible": "初筛有不符合项", "unknown": "能否参加还需确认", "possible": "按已登记标准初筛可能符合"}[status]
-    missing = f"还需确认{needs[0].rstrip('。')}" if needs else "入组资格由研究医生确认"
-    return status, "已初筛", f"{description}。{fit}，{missing}。", blocks or passed, needs
+    if needs:
+        detail = needs[0].strip().rstrip(" 。！？")
+        detail = NEEDS_PREFIX.sub("", detail) or detail
+        missing = detail if detail.startswith("缺") else f"需补充{detail}"
+        plain = f"{description}。{fit}。{missing}。"
+    else:
+        plain = f"{description}。{fit}，入组资格由研究医生确认。"
+    return status, "已初筛", plain, blocks or passed, needs
 
 
 def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None):

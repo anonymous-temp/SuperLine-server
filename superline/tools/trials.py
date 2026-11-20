@@ -202,7 +202,7 @@ def _fit_size(data: dict, key: str) -> dict:
 
 async def trial_prescreen(ctx, args: dict) -> dict:
     limit = max(1, min(10, int(args.get("limit") or 5)))
-    res = trials_view(ctx.patient, with_match=False)
+    res = trials_view(ctx.patient, with_match=False, prostate_only=False)
     fits = [card for card in res["trials"] if card["fit_status"] != "ineligible"]
     shown = fits[:limit]
     data = {"trials": [v2.summary(card) for card in shown], "counts": res["counts"], "total_trials": len(res["trials"]),
@@ -366,7 +366,7 @@ def _latest_runs(patient: str) -> dict[str, dict]:
     return {j["trial_id"]: j for j in store.for_patient(patient, latest_only=True)} if store is not None else {}
 
 
-def trials_view(patient: str = ids.ZHOU, *, with_match=True) -> dict:
+def trials_view(patient: str = ids.ZHOU, *, with_match=True, prostate_only=True) -> dict:
     """Return uncapped trial v2 cards in patient screening order."""
     store = v2.catalogue()
     runs = _latest_runs(patient) if with_match else {}
@@ -378,6 +378,8 @@ def trials_view(patient: str = ids.ZHOU, *, with_match=True) -> dict:
     seen = {row["trial_id"] for row in rows}
     rows.extend(row for tid in runs.keys() - seen if (row := _legacy_record(tid)) is not None)
     for row in rows:
+        if prostate_only and patient == ids.ZHOU and not v2.view.concerns_prostate_cancer(row):
+            continue
         job = runs.get(row["trial_id"])
         if row["relevance_tier"] == "C" and not job:
             continue

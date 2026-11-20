@@ -118,7 +118,10 @@ async def test_translation_and_assessment_cache_validation_and_retry(tmp_db, mon
     store = v2.Store(tmp_db)
     trial = sources.ct_record(study())
     store.upsert([trial])
-    patient_facts = [{"point": "x_tpsa", "value": 0.03, "observed_at": "2026-11-13", "source_ref": "private"}]
+    patient_facts = [
+        {"point": "x_tpsa", "value": 0.03, "observed_at": "2026-11-13", "source_ref": "private"},
+        {"point": "point_182", "value": "根治性前列腺切除术", "observed_at": "2026-08-23"},
+    ]
     monkeypatch.setattr(ledger, "facts", lambda *a, **kw: patient_facts)
     counts = Counter()
     bad = False
@@ -134,8 +137,9 @@ async def test_translation_and_assessment_cache_validation_and_retry(tmp_db, mon
         else:
             counts["screen"] += 1
             assert "private" not in req.content.decode()
-            verdicts = [{"id": 1, "verdict": "met", "reason": "有手术记录", "needs": None},
-                        {"id": 2, "verdict": "not_met", "reason": "检查显示无感染", "needs": None}]
+            surgery = next(f for f in payload["facts"] if f["value"] == "根治性前列腺切除术")
+            verdicts = [{"id": 1, "verdict": "met", "reason": "有手术记录", "needs": None, "fact_ids": [surgery["id"]]},
+                        {"id": 2, "verdict": "uncertain", "reason": "缺少感染记录", "needs": "近期感染评估", "fact_ids": []}]
             result = {"criteria": verdicts, "what": "研究术后训练"}
             if bad or counts["screen"] == 1:
                 result["criteria"] = verdicts[:1]
@@ -146,9 +150,9 @@ async def test_translation_and_assessment_cache_validation_and_retry(tmp_db, mon
         report = await screening.enrich(store, model)
         assert report["translated"] == report["assessed"] == 1
         card = v2.make_card(store.get(NCT), store=store, patient=ids.ZHOU)
-        assert card["fit_status"] == "possible"
+        assert card["fit_status"] == "unknown"
         assert [(a["kind"], a["verdict"], a["effect"]) for a in card["assessment"]] == [
-            ("inclusion", "met", "pass"), ("exclusion", "not_met", "pass")]
+            ("inclusion", "met", "pass"), ("exclusion", "uncertain", "unknown")]
         assert counts == {"title": 1, "screen": 2}
         await screening.enrich(store, model)
         assert counts == {"title": 1, "screen": 2}
@@ -182,7 +186,7 @@ def test_foryou_mcp_detail_and_push_use_v2(client):
     url = urlsplit(client.get("/app/v1/page-link", params={"page": "foryou"}, headers=DEVICE).json()["url"])
     assert client.get(f"{url.path}?{url.query}").is_success
     cards = client.get("/m/api/foryou").json()["trials"]
-    assert len(cards) == 138
+    assert len(cards) == 135
     for card in cards:
         validator("trial.v2").validate(card)
     card = next(c for c in cards if c["trial_id"] == "NCT04972669")
@@ -250,13 +254,17 @@ async def test_scheduled_refresh_once_per_slot_and_manual_trigger(tmp_db, s1_hom
 def test_assessment_effect_drives_card(verdict, needs, effect, status, tmp_db, monkeypatch):
     row = sources.ct_record(study())
     store = v2.Store(tmp_db)
-    monkeypatch.setattr(screening, "facts_for", lambda _: [])
+    facts = [{"value": "根治性前列腺切除术"}]
+    if verdict != "uncertain":
+        facts.append({"value": "有活动性感染" if verdict == "met" else "无活动性感染"})
+    monkeypatch.setattr(screening, "facts_for", lambda _: facts)
     criteria = screening.criteria_for(row)
     data = {"what": "研究术后训练", "criteria": [
-        {"id": 2, "verdict": verdict, "reason": "按近期感染评估判定", "needs": needs},
-        {"id": 1, "verdict": "met", "reason": "有手术记录", "needs": None}]}
-    result = screening.validate_screen(data, criteria)
-    key = screening.assessment_key(row, criteria, records.digest([]))
+        {"id": 2, "verdict": verdict, "reason": "按近期感染评估判定", "needs": needs,
+         "fact_ids": [] if verdict == "uncertain" else [2]},
+        {"id": 1, "verdict": "met", "reason": "有手术记录", "needs": None, "fact_ids": [1]}]}
+    result = screening.validate_screen(data, criteria, facts)
+    key = screening.assessment_key(row, criteria, records.digest(facts))
     store.save_assessment(ids.ZHOU, NCT, key, result)
     card = v2.make_card(row, store=store)
     assert card["fit_status"] == status and card["assessment"][1]["effect"] == effect
@@ -266,7 +274,7 @@ def test_assessment_effect_drives_card(verdict, needs, effect, status, tmp_db, m
     assert v2.make_card(changed, store=store)["assessment"] is None
     data["criteria"][0]["id"] = 1
     with pytest.raises(ValueError):
-        screening.validate_screen(data, criteria)
+        screening.validate_screen(data, criteria, facts)
 
 
 async def test_evimed_nct_discovery_uses_full_china_registry_record(tmp_db):
