@@ -41,7 +41,9 @@ QUIET_END = (7, 30)
 LESS_DAYS = 14
 POLL_INTERVAL = 30 * 60
 FEED_DAYS = 30
-SEARCH_TIMEOUT = 8.0
+SEARCH_TIMEOUT = 2.65
+MODEL_TIMEOUT = 8.0
+SEARCH_CONCURRENCY = 5
 INTEREST_TIMEOUT = 2.0
 
 # --------------------------------------------------------------------------- normalisation
@@ -312,7 +314,7 @@ async def llm_chat(messages: list[dict], max_tokens: int = 400) -> str:
     _llm_calls += 1
     body = {"model": "deepseek-flash", "messages": messages, "temperature": 0.2, "max_tokens": max_tokens, "stream": False}
     try:
-        async with asyncio.timeout(SEARCH_TIMEOUT), httpx.AsyncClient(transport=_llm_transport, timeout=SEARCH_TIMEOUT) as c:
+        async with asyncio.timeout(MODEL_TIMEOUT), httpx.AsyncClient(transport=_llm_transport, timeout=MODEL_TIMEOUT) as c:
             r = await c.post(DEEPSEEK_URL, json=body, headers={"Authorization": f"Bearer {key or 'test'}"})
     except (TimeoutError, httpx.HTTPError) as e:
         raise Unavailable(f"model unreachable: {type(e).__name__}") from e
@@ -562,8 +564,8 @@ async def llm_check(item: dict, prof: dict, interests: list[str]) -> dict:
     sim = re.search(r'"similar"\s*:\s*"?(true|false)', out, re.I)
     verdict = {"yes": m.group(1).lower() == "true", "similar": bool(sim and sim.group(1).lower() == "true"),
                "why": (why.group(1) if why else "")[:80]}
-    cache[key] = verdict
-    _save_col(item["item_id"], "relevance_json", cache)
+    cache = _json_col(item["item_id"], "relevance_json")
+    _save_col(item["item_id"], "relevance_json", {**cache, key: verdict})
     return _with_similarity(verdict, item, prof)
 
 
@@ -637,6 +639,7 @@ async def rewrite(item: dict, similar: bool = False) -> dict | None:
         sents, reason = validate_rewrite(await llm_chat(msgs, 2000), similar)
         if sents:
             rec = {"sentences": sents, "made_at": clock.real.iso()}
+            cached = _json_col(item["item_id"], "rewrite_json")
             if similar:
                 cached["similar"] = rec
                 _save_col(item["item_id"], "rewrite_json", cached)
@@ -885,61 +888,172 @@ def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
     return out
 
 
-async def search_for(patient: str, query: str | None, limit: int = 3) -> list[dict]:
-    """Serve checked local items first and use one deadline for upstream work."""
+SEARCH_TOPICS = {
+    "continence": [*TERMS["continence"], "尿控", "pfmt", "urinary leakage"],
+    "medication": [*TERMS["interest_topics"]["用药"], *TERMS["topics"]["hormone_therapy"],
+                   *(term for drug in TERMS["drugs"] for term in drug["terms"])],
+    "hormone_therapy": [*TERMS["topics"]["hormone_therapy"], *TERMS["classes"]["ar_inhibitor"]],
+    "exercise": [*TERMS["topics"]["recovery_exercise"], *TERMS["interest_topics"]["运动"]],
+    "followup": [*TERMS["topics"]["imaging_followup"], *TERMS["interest_topics"]["复查"]],
+    "safety": TERMS["topics"]["safety"],
+    "nutrition": TERMS["interest_topics"]["饮食"],
+    "sexual_function": TERMS["interest_topics"]["性功能"],
+}
+SEARCH_CONTEXT = (TERMS["disease"], TERMS["population_scope"]["postoperative"])
+
+
+def _query_topics(query: str):
+    query = query.casefold()
+    groups = {key: words for key, words in SEARCH_TOPICS.items() if _hits(query, words)}
+    named_drugs = [drug["terms"] for drug in TERMS["drugs"] if _hits(query, drug["terms"])]
+    if named_drugs:
+        # Exact drug names take precedence over the class they imply.
+        groups.pop("hormone_therapy", None)
+    if named_drugs or "hormone_therapy" in groups or "safety" in groups:
+        groups.pop("medication", None)
+    if "continence" in groups:
+        groups.pop("exercise", None)
+    if groups or named_drugs:
+        return [*groups.values(), *named_drugs]
+    if _hits(query, TERMS["topics"]["surgery"]) and not _hits(query, TERMS["population_scope"]["postoperative"]):
+        return [TERMS["topics"]["surgery"]]
+    # Keep unrecognized phrases literal. Known context alone is useful for a broad query.
+    context = [words for words in SEARCH_CONTEXT if _hits(query, words)]
+    residual = query
+    for term in sorted((term for words in context for term in words), key=len, reverse=True):
+        residual = residual.replace(term, " ")
+    if context and not re.sub(r"[\W_]+", "", residual):
+        return context
+    return [(query,)]
+
+
+async def _search_rewrite(item, prof, interests, key):
+    """Overlap the profile check with the query-independent rewrite."""
+    planned_similar = similar_drug(item, prof)
+    cached = _json_col(item["item_id"], "relevance_json").get(key)
+    if cached is not None:
+        verdict = _with_similarity(cached, item, prof)
+        return await rewrite(item, verdict["similar"]) if verdict["yes"] else None
+
+    async def draft():
+        try:
+            return await rewrite(item, planned_similar)
+        except Unavailable as exc:
+            return exc
+
+    async with asyncio.TaskGroup() as tasks:
+        draft_task = tasks.create_task(draft())
+        try:
+            verdict = await llm_check(item, prof, interests)
+        except Unavailable as exc:
+            verdict = None
+            check_error = exc
+        if not verdict or not verdict["yes"] or verdict["similar"] != planned_similar:
+            draft_task.cancel()
+    if verdict is None:
+        raise check_error
+    if not verdict["yes"]:
+        return None
+    if verdict["similar"] != planned_similar:
+        return await rewrite(item, verdict["similar"])
+    result = draft_task.result()
+    if isinstance(result, Unavailable):
+        raise result
+    return result
+
+
+async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[list[dict], bool]:
+    """Return ranked items and whether the search deadline omitted work."""
+    deadline = asyncio.get_running_loop().time() + SEARCH_TIMEOUT
     prof = profile_for(patient)
     interests = _cached_interests(patient) or []
     key = _relevance_key(prof, interests)
-    terms = query.casefold().split() if query else []
-    local = [item for item in stored_items(30 if query else 8)
-             if not terms or any(term in _hay(item) for term in terms)]
-    out = []
+    literal = query.casefold() if query else ""
+    groups = _query_topics(literal) if literal else []
+    context = [words for words in SEARCH_CONTEXT if _hits(literal, words)]
+    days = FEED_DAYS if query else 8
+    matches = {}
     seen = set()
+    unavailable = False
+    timed_out = False
 
     def ranked(items):
-        scored = [(item, score_item(item, prof, interests)) for item in items if item["item_id"] not in seen]
-        return sorted((pair for pair in scored if pair[1]["relevant"]), key=lambda pair: pair[1]["score"], reverse=True)
+        candidates = []
+        for item in _dedupe(items):
+            if item["item_id"] in seen:
+                continue
+            hay = _hay(item)
+            hits = [_hits(hay, words) for words in groups]
+            if not all(hits):
+                continue
+            score = score_item(item, prof, interests)
+            if query or score["relevant"]:
+                title = (item.get("title") or "").casefold()
+                rank = (bool(literal and literal in hay),
+                        sum(bool(_hits(title, words)) for words in groups),
+                        sum(bool(_hits(hay, words)) for words in context),
+                        sum(len(words) for words in hits), score["score"])
+                candidates.append((rank, item, score))
+        return sorted(candidates, key=lambda candidate: candidate[0], reverse=True)
+
+    def pick_cached(candidates):
+        pending = []
+        for rank, item, score in candidates:
+            item_id = item["item_id"]
+            verdict = _json_col(item_id, "relevance_json").get(key)
+            if verdict is None:
+                pending.append((rank, item, score))
+                continue
+            if not verdict["yes"]:
+                seen.add(item_id)
+                continue
+            similar = _with_similarity(verdict, item, prof)["similar"]
+            if rw := _rewrite_variant(_json_col(item_id, "rewrite_json"), similar):
+                matches[item_id] = (rank, _card_item(item, rw, score))
+                seen.add(item_id)
+                if len(matches) >= limit:
+                    break
+            else:
+                pending.append((rank, item, score))
+        return pending
+
+    async def resolve(rank, item, score):
+        nonlocal unavailable
+        seen.add(item["item_id"])
+        try:
+            if rw := await _search_rewrite(item, prof, interests, key):
+                matches[item["item_id"]] = (rank, _card_item(item, rw, score))
+        except Unavailable:
+            unavailable = True
 
     async def complete(candidates):
-        for item, score in candidates[:max(limit * 2, 4)]:
-            if len(out) >= limit:
+        candidates = pick_cached(candidates)[:max(limit * 2, SEARCH_CONCURRENCY)]
+        for offset in range(0, len(candidates), SEARCH_CONCURRENCY):
+            if len(matches) >= limit:
                 break
-            seen.add(item["item_id"])
-            verdict = await llm_check(item, prof, interests)
-            if verdict["yes"] and (rw := await rewrite(item, verdict.get("similar", False))):
-                out.append(_card_item(item, rw, score))
-
-    candidates = ranked(_dedupe(local))
-    for item, score in candidates:
-        item_id = item["item_id"]
-        verdict = _json_col(item_id, "relevance_json").get(key)
-        if verdict is None:
-            continue
-        if not verdict["yes"]:
-            seen.add(item_id)
-            continue
-        similar = _with_similarity(verdict, item, prof)["similar"]
-        if rw := _rewrite_variant(_json_col(item_id, "rewrite_json"), similar):
-            out.append(_card_item(item, rw, score))
-            seen.add(item_id)
-            if len(out) >= limit:
-                return out
+            async with asyncio.TaskGroup() as tasks:
+                for rank, item, score in candidates[offset:offset + SEARCH_CONCURRENCY]:
+                    tasks.create_task(resolve(rank, item, score))
 
     try:
-        async with asyncio.timeout(SEARCH_TIMEOUT):
-            await complete([(item, score) for item, score in candidates if item["item_id"] not in seen])
-            if len(out) < limit:
+        async with asyncio.timeout_at(deadline):
+            await complete(ranked(stored_items(days)))
+            if len(matches) < limit:
                 if query:
                     found = await adapter().search(query, 30)
                 else:
-                    found = await adapter().recent(clock.real.now() - timedelta(days=8), 30)
-                found = _dedupe(_in_window(found, clock.real.now(), FEED_DAYS if query else 8))
+                    found = await adapter().recent(clock.real.now() - timedelta(days=days), 30)
+                found = _in_window(found, clock.real.now(), days)
                 upsert_items(found)
                 await complete(ranked(found))
-    except (TimeoutError, Unavailable):
-        if not out:
-            raise Unavailable("frontier search or rewrite unavailable") from None
-    return out
+    except TimeoutError:
+        timed_out = True
+    except Unavailable:
+        unavailable = True
+    if unavailable and not (matches or timed_out):
+        raise Unavailable("frontier search or rewrite unavailable")
+    ordered = sorted(matches.values(), key=lambda match: match[0], reverse=True)
+    return [item for _, item in ordered[:limit]], timed_out
 
 
 def todays_pushes(patient: str) -> list[dict]:

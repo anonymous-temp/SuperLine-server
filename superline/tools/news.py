@@ -21,12 +21,18 @@ async def news_search(ctx, args: dict) -> dict:
     query = (args.get("query") or "").strip() or None
     limit = int(args.get("limit") or 3)
     try:
-        items = await frontier.search_for(ctx.patient, query, limit)
+        items, timed_out = await frontier.search_for(ctx.patient, query, limit)
     except Unavailable as e:
         log.info("news_search unavailable: %s", e)
         raise _unavailable()
-    say = NOT_ADVICE if items else "没有找到和他的病情、用药直接相关的新进展。"
-    return {"data": {"items": items, "disclaimer": frontier.DISCLAIMER}, "say": say, "as_of": clock.real.iso()}
+    if timed_out:
+        say = "前沿检索超时，只列出已核对的进展。" if items else "前沿检索超时，暂时没有可返回的已核对进展。"
+    elif items:
+        say = NOT_ADVICE
+    else:
+        say = "没有找到符合这个话题的新进展。" if query else "没有找到和您的病情、用药直接相关的新进展。"
+    return {"data": {"items": items, "disclaimer": frontier.DISCLAIMER, "timed_out": timed_out},
+            "say": say, "as_of": clock.real.iso()}
 
 
 async def news_for_me(ctx, args: dict) -> dict:

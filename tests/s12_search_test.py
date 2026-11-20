@@ -1,0 +1,182 @@
+import asyncio
+import json
+from time import monotonic
+
+import httpx
+import pytest
+
+from superline.config import CONFIG
+from superline.integrations import frontier
+from superline.tools import knowledge, news
+from superline.tools.registry import ToolContext
+
+
+CTX = ToolContext("P000043", None, None)
+REWRITE = "研究记录了术后的恢复情况。研究人员比较了不同时间的记录。还需要更多研究来确认结果。"
+
+
+@pytest.fixture
+def feed(tmp_path, monkeypatch):
+    from superline.ledger.seed import seed
+
+    monkeypatch.setattr(CONFIG, "home", tmp_path)
+    monkeypatch.setattr(CONFIG, "secret", lambda name: None)
+    monkeypatch.setattr(frontier, "_interest_cache", {})
+    seed()
+    fake = frontier.FakeAdapter()
+    monkeypatch.setattr(frontier, "_adapter_override", fake)
+    return {row["item_id"]: row for row in fake._items()}
+
+
+def model(monkeypatch, *, check_delay=0, rewrite_delay=0):
+    calls = []
+    active = peak = 0
+
+    async def respond(request):
+        nonlocal active, peak
+        system, prompt, *_ = json.loads(request.content)["messages"]
+        check = "JSON" in system["content"]
+        calls.append((check, prompt["content"]))
+        active += 1
+        peak = max(active, peak)
+        try:
+            await asyncio.sleep(check_delay if check else rewrite_delay)
+            content = '{"yes":true,"why":"涉及控尿恢复"}' if check else REWRITE
+            return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(frontier, "_llm_transport", httpx.MockTransport(respond))
+    return calls, lambda: peak
+
+
+async def test_news_topic_filter_before_model(feed, monkeypatch):
+    continence = {**feed["fr:a03"], "title": "前列腺癌根治术后恢复", "summary": "恢复情况比较",
+                  "topics": [], "tags": ["urinary-incontinence"]}
+    rows = [feed["fr:a01"], continence, feed["fr:a06"]]
+
+    class Search:
+        async def search(self, query, limit):
+            return rows
+
+    monkeypatch.setattr(frontier, "_adapter_override", Search())
+    calls, _ = model(monkeypatch)
+    result = await news.news_search(CTX, {"query": "术后控尿"})
+    assert {item["item_id"] for item in result["data"]["items"]} == {"fr:a03", "fr:a06"}
+    assert calls and all("瑞维鲁胺" not in prompt.split("资讯标题：")[-1].split("标题：")[-1]
+                         for _, prompt in calls)
+    assert result["data"]["timed_out"] is False
+
+
+async def test_news_five_slow_candidates_and_warm_cache(feed, monkeypatch):
+    items = [{**feed["fr:a06"], "item_id": f"fr:slow-{i}", "url": f"https://example.test/{i}",
+              "title": f"前列腺癌术后控尿恢复研究 {i}"} for i in range(5)]
+    frontier.upsert_items(items)
+    calls, peak = model(monkeypatch, check_delay=2, rewrite_delay=2)
+    args = {"query": "术后控尿", "limit": 5}
+    start = monotonic()
+    cold = await news.news_search(CTX, args)
+    cold_elapsed = monotonic() - start
+    calls_before_warm = len(calls)
+    start = monotonic()
+    warm = await news.news_search(CTX, args)
+    warm_elapsed = monotonic() - start
+    print(f"news cold={cold_elapsed:.3f}s ({len(cold['data']['items'])} rows), "
+          f"warm={warm_elapsed:.3f}s ({len(warm['data']['items'])} rows), peak={peak()}")
+    assert cold_elapsed < 3 and len(cold["data"]["items"]) == 5 and peak() == 10
+    assert cold["data"]["timed_out"] is False
+    assert warm_elapsed < 1 and warm == cold and len(calls) == calls_before_warm
+
+
+async def test_news_empty_skips_model(feed, monkeypatch):
+    frontier.upsert_items([feed["fr:a01"], feed["fr:a02"]])
+    calls, _ = model(monkeypatch, check_delay=10, rewrite_delay=10)
+    start = monotonic()
+    result = await news.news_search(CTX, {"query": "支气管哮喘"})
+    elapsed = monotonic() - start
+    print(f"news empty={elapsed:.3f}s")
+    assert elapsed < 1 and not calls and result["data"]["items"] == []
+    assert result["data"]["timed_out"] is False and "话题" in result["say"]
+
+
+@pytest.mark.parametrize("cached", [False, True])
+async def test_news_deadline_returns_partial_and_cancels(feed, monkeypatch, cached):
+    item = feed["fr:a03"]
+    frontier.upsert_items([item, feed["fr:a06"]])
+    if cached:
+        model(monkeypatch)
+        await frontier.llm_check(item, frontier.profile_for(CTX.patient), [])
+        await frontier.rewrite(item)
+    model(monkeypatch, check_delay=10, rewrite_delay=10)
+    monkeypatch.setattr(frontier, "SEARCH_TIMEOUT", .08)
+    result = await asyncio.wait_for(news.news_search(CTX, {"query": "盆底"}), .5)
+    assert [item["item_id"] for item in result["data"]["items"]] == (["fr:a03"] if cached else [])
+    assert result["data"]["timed_out"] and "超时" in result["say"]
+
+
+def evimed(monkeypatch, response, delay=0, *, timeout=None):
+    monkeypatch.setattr(knowledge, "_settings", lambda: ("https://evidence.test", "mock-key"))
+
+    async def respond(request):
+        assert request.url.path.startswith("/review/api/")
+        if timeout is not None:
+            assert set(request.extensions["timeout"].values()) == {timeout}
+        await asyncio.sleep(delay)
+        return httpx.Response(200, json={"code": 200, "data": response})
+
+    monkeypatch.setattr(knowledge, "transport", httpx.MockTransport(respond))
+
+
+def size(value):
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
+@pytest.mark.parametrize(
+    "handler, args, field",
+    [(knowledge.guideline, {"query": "盆底训练", "limit": 10}, "text"),
+     (knowledge.literature, {"query": "盆底训练", "limit": 10}, "text"),
+     (knowledge.label, {"drug": "测试药物", "section": "indication"}, "indication")])
+async def test_kb_dedupes_and_bounds_ranked_excerpts(monkeypatch, handler, args, field):
+    noise = "这是与检索无关的说明。" * 120
+    matching = "盆底训练是研究考察的项目" if handler != knowledge.label else "测试药物的适应症记录"
+    rows = []
+    for i in range(10):
+        row = {"title": f"出处标题{i}", "journal": "出处", "publisher": "出处",
+               "year": 2024, "url": {"official": f"https://evidence.test/{i}"},
+               "genericNames": ["测试药物"], "enterpriseName": "测试机构", "updatedAt": "2024-01-01"}
+        doc_key = "guideId" if handler == knowledge.guideline else "id"
+        source_field = "abstract" if handler == knowledge.literature else field
+        rows += [{**row, doc_key: i, source_field: noise, "ocrRaw": noise},
+                 {**row, doc_key: i, source_field: noise + "\n\n" + matching + "甲" * 340 + "。", "ocrRaw": noise}]
+    response = {"nmpa": {"list": rows}} if handler == knowledge.label else {"list": rows, "total": 20}
+    expected_timeout = {knowledge.guideline: 6.5, knowledge.literature: 5.5, knowledge.label: 3.5}
+    evimed(monkeypatch, response, delay=.05, timeout=expected_timeout[handler])
+    start = monotonic()
+    result = await handler(CTX.patient, args)
+    data = result["data"]
+    documents = data["results"] if handler == knowledge.label else data["results"]["list"]
+    print(f"{handler.__name__} elapsed={monotonic() - start:.3f}s rows={len(documents)} chars={size(documents)}")
+    assert 1 < len(documents) < 10
+    assert len({doc["url"] for doc in documents}) == len(documents)
+    assert size(documents) <= 1500 and all(size(doc) <= 400 for doc in documents)
+    assert all(set(doc) == {"title", "source", "date", "url", field} for doc in documents)
+    assert all(matching in doc[field] and "ocrRaw" not in doc for doc in documents)
+    assert all(len(doc[field].split("\n\n")) <= 2 for doc in documents)
+    assert data["truncated"]
+
+
+@pytest.mark.parametrize("handler, args", [
+    (knowledge.literature, {"query": "盆底训练"}),
+    (knowledge.guideline, {"query": "盆底训练"}),
+    (knowledge.label, {"drug": "测试药物"}),
+])
+async def test_kb_deadline_reports_timeout(monkeypatch, handler, args):
+    monkeypatch.setattr(knowledge, "SEARCH_TIMEOUT", .08)
+    evimed(monkeypatch, [], delay=10, timeout=.08)
+    start = monotonic()
+    with pytest.raises(knowledge.RuleError) as error:
+        await asyncio.wait_for(handler(CTX.patient, args), .5)
+    elapsed = monotonic() - start
+    print(f"{handler.__name__} timeout={elapsed:.3f}s")
+    assert elapsed < .5 and error.value.code == "unavailable" and error.value.retry
+    assert "超时" in str(error.value)
