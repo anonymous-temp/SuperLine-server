@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 from .. import bus, clock, db, ids, points, population
 
-SOURCES = {"seed", "sim", "checkin", "scale", "lab", "doc", "booking", "medication", "correction"}
+SOURCES = {"seed", "sim", "checkin", "scale", "lab", "doc", "booking", "medication", "correction", "patient_report", "sim_hospital"}
 GROUPS = {
     "continence": {"continence", "pad", "iciq", "epic", "pfmt"},
     "labs": {"lab", "labs"},
@@ -21,9 +21,10 @@ FORECAST_GROUPS = {"continence", "pad", "iciq", "epic", "pfmt", "ssrs"}
 LEVEL_POINTS = {"x_pads", "x_leak_g", "point_637", "point_639"}
 CHECKIN_POINTS = {"x_pads", "x_nocturia", "x_pfmt_sets", "x_symptom"}
 LAB_GROUPS = {"lab", "labs"}
-LAB_POINTS = {"x_leak_g", "point_637", "point_638"} | {
+LAB_POINTS = {"x_leak_g", "point_409", "point_637", "point_638"} | {
     key for key, point in points.ALL.items() if point.group in LAB_GROUPS
 }
+SOURCE_LABELS = {"patient_report": "自述", "lab": "报告", "sim_hospital": "模拟医院"}
 RELATIVE_DAYS = {"今天": 0, "今早": 0, "昨晚": -1, "昨天": -1, "昨早": -1, "昨日": -1, "前天": -2}
 SPOKEN_DAY = re.compile(r"^\s*(?:我\s*)?(\d{4}-\d{2}-\d{2}|今天|今早|昨晚|昨天|昨早|昨日|前天)")
 log = logging.getLogger(__name__)
@@ -67,6 +68,9 @@ def observation_date(value, source_text=None):
 def dated_result(data):
     day = data["observed_at"][5:10]
     say = f"{day} 已有记录，可用更正功能修改。" if data.get("status") == "already_recorded" else f"已记为 {day}。"
+    fact = data.get("fact") or data.get("existing") or {}
+    if fact.get("source_kind") == "patient_report":
+        say = f"{day} 已有自述记录，可用更正功能修改。" if data.get("status") == "already_recorded" else f"已记为 {day} 自述。"
     return {"data": data, "say": say}
 
 
@@ -99,6 +103,8 @@ def fact_from_row(row):
     fact["value"] = json.loads(fact.pop("value_json"))
     point = points.ALL.get(fact["point"])
     fact["name"] = point.name if point else {"x_age": "年龄"}.get(fact["point"], fact["point"])
+    if label := SOURCE_LABELS.get(fact["source_kind"]):
+        fact["source_label"] = label
     return fact
 
 
@@ -116,7 +122,7 @@ def _date_filters(clauses, values, since, until, column="observed_at"):
         values.append(end)
 
 
-def facts(patient, point=None, since=None, until=None, status="active", *, group=None, limit=None):
+def facts(patient, point=None, since=None, until=None, status="active", *, group=None, limit=None, as_of=None):
     clauses, values = ["patient=?"], [patient]
     if point is not None:
         clauses.append("point=?")
@@ -127,10 +133,11 @@ def facts(patient, point=None, since=None, until=None, status="active", *, group
     if group and group != "all":
         if group not in GROUPS:
             raise RuleError("invalid_argument", "找不到这个点位分组")
-        keys = [key for key, info in points.ALL.items() if info.group in GROUPS[group]]
+        keys = sorted(LAB_POINTS) if group == "labs" else [key for key, info in points.ALL.items() if info.group in GROUPS[group]]
         clauses.append(f"point IN ({','.join('?' for _ in keys)})")
         values.extend(keys)
     _date_filters(clauses, values, since, until)
+    _date_filters(clauses, values, None, as_of)
     sql = "SELECT * FROM facts WHERE " + " AND ".join(clauses) + " ORDER BY observed_at DESC, id DESC"
     if limit is not None:
         sql += " LIMIT ?"
@@ -138,13 +145,17 @@ def facts(patient, point=None, since=None, until=None, status="active", *, group
     return [fact_from_row(row) for row in db.connect().execute(sql, values)]
 
 
+def patient_facts(patient, *args, now=None, **kwargs):
+    return facts(patient, *args, as_of=(now or clock.real.now()).isoformat(), **kwargs)
+
+
 def latest(patient, point):
     return next(iter(facts(patient, point, limit=1)), None)
 
 
-def timeline(patient, since=None, until=None, *, limit=None):
+def timeline(patient, since=None, until=None, *, limit=None, as_of=None):
     result = [{"kind": "fact", "at": f["observed_at"], "data": f}
-              for f in facts(patient, since=since, until=until, limit=limit)]
+              for f in facts(patient, since=since, until=until, limit=limit, as_of=as_of)]
     for kind, table, column, extra in (
         ("booking", "bookings", "date", []),
         ("message", "inbox", "created_at", ["created_at IS NOT NULL"]),
@@ -152,6 +163,8 @@ def timeline(patient, since=None, until=None, *, limit=None):
         clauses = ["patient=?", *extra]
         params = [patient]
         _date_filters(clauses, params, since, until, column)
+        if kind == "message":
+            _date_filters(clauses, params, None, as_of, column)
         fields = ("id, patient, service, dept, date, time, status, proposal_id" if kind == "booking"
                   else "id, kind, speak, prompt_hint, card, priority, created_at")
         sql = f"SELECT {fields} FROM {table} WHERE " + " AND ".join(clauses)
@@ -186,7 +199,16 @@ def replay(conn, patient, request_id, tool, args_hash):
         return None
     if row["tool"] != tool or row["args_hash"] != args_hash:
         raise RuleError("invalid_argument", "请求编号已用于另一项操作")
-    return {**json.loads(row["result_json"]), "duplicate": True}
+    result = json.loads(row["result_json"])
+    if tool in {"ledger_add", "ledger_correct"}:
+        data = result["data"]
+        fact = data.get("fact") or data.get("existing") or {}
+        source = conn.execute("SELECT source_kind FROM facts WHERE patient=? AND id=?",
+                              (patient, fact.get("id"))).fetchone()
+        if source and source[0] in SOURCE_LABELS and fact.get("source_kind") != source[0]:
+            fact.update(source_kind=source[0], source_label=SOURCE_LABELS[source[0]])
+            result.update(dated_result(data))
+    return {**result, "duplicate": True}
 
 
 def remember(conn, patient, request_id, tool, args_hash, result):
@@ -257,7 +279,7 @@ def _natural(conn, patient, point, day, source_kind, exclude=None):
         sources = ("checkin", "seed")
     elif point in LAB_POINTS and source_kind in {"lab", "doc"}:
         sources = ("lab", "doc")
-    elif source_kind not in {"checkin", "scale", "lab"}:
+    elif source_kind not in {"checkin", "scale", "lab", "patient_report"}:
         return None
     return conn.execute(
         f"""WITH RECURSIVE related(id, parent, source, root) AS (
@@ -267,6 +289,7 @@ def _natural(conn, patient, point, day, source_kind, exclude=None):
              SELECT f.id, f.supersedes, f.source_kind, r.root FROM facts f JOIN related r ON f.id=r.parent
            ) SELECT facts.* FROM related JOIN facts ON facts.id=related.root
               WHERE related.source IN ({','.join('?' for _ in sources)}) AND related.root IS NOT ?
+                AND (facts.source_kind='correction' OR related.id=related.root)
               ORDER BY facts.observed_at DESC, facts.id DESC LIMIT 1""",
         (patient, point, day, *sources, exclude),
     ).fetchone()
@@ -283,7 +306,7 @@ def checkin_items(conn, patient, day):
 
 
 def _original_source(conn, old):
-    while old["supersedes"] is not None:
+    while old["source_kind"] == "correction" and old["supersedes"] is not None:
         old = conn.execute("SELECT * FROM facts WHERE id=?", (old["supersedes"],)).fetchone()
     return old["source_kind"]
 
@@ -353,16 +376,17 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
     if not isinstance(patient, str) or not ids.PATIENT_RE.fullmatch(patient):
         raise RuleError("invalid_argument", "就诊人编号有误")
     when = observed(when)
-    if source_kind not in SOURCES or (source_kind == "correction") != (old is not None):
+    if (source_kind not in SOURCES or (source_kind == "correction" and old is None)
+            or (old is not None and source_kind not in {"correction", "patient_report"})):
         raise RuleError("invalid_argument", "事实来源或更正对象有误")
     if not entries:
         raise RuleError("invalid_argument", "请至少填写一项")
     if source_text is not None and (not isinstance(source_text, str) or len(source_text) > 200):
         raise RuleError("invalid_argument", "来源原话最多 200 字")
-    original = _original_source(conn, old) if old is not None else source_kind
+    original = _original_source(conn, old) if source_kind == "correction" else source_kind
     for point, value in entries.items():
         validate(point, value)
-    if source_kind == "lab":
+    if old is None and source_kind in SOURCE_LABELS:
         entries = _lab_points(entries)
     for point in entries:
         existing = _natural(conn, patient, point, when[:10], original, old["id"] if old else None)
@@ -389,14 +413,17 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
 
 def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel, level_before, when, event_data, event_extra):
     first = len(effects)
-    if source == "lab":
+    if source in SOURCE_LABELS:
         items = event_data or [{"point": k, "value": v, "unit": points.ALL[k].unit, "flag": ""}
                                for k, v in entries.items()]
         deltas_flat = [delta for group in deltas for delta in group]
         for start in range(0, len(items), 6):
             group = items[start:start + 6]
             keys = {item["point"] for item in group}
-            effects.append(patient_event(patient, "lab", {"panel": panel, "items": group}, "一份检验结果已入账。",
+            label = SOURCE_LABELS[source]
+            effects.append(patient_event(patient, "lab", {"panel": panel, "items": group,
+                                                          "source_kind": source, "source_label": label},
+                                         f"{when[:10]} {label}的检验结果已入账。",
                                          counts=[delta for delta in deltas_flat if delta["point"] in keys]))
     elif source == "scale":
         if scale is None:
@@ -471,11 +498,16 @@ def correct(conn, effects, patient, args):
     value = args.get("value", json.loads(old["value_json"]))
     when = args.get("observed_at", old["observed_at"])
     why = args.get("reason", old["source_text"])
-    result = store_batch(conn, effects, patient, {old["point"]: value}, when, "correction", source_ref=old["source_ref"],
+    original = _original_source(conn, old)
+    lab = old["point"] in LAB_POINTS or original in SOURCE_LABELS
+    source = "patient_report" if lab else "correction"
+    # Only linked facts share this reference. Give direct writes their own correction chain.
+    ref = old["source_ref"] or (f"fact:{old['id']}" if lab else None)
+    result = store_batch(conn, effects, patient, {old["point"]: value}, when, source, source_ref=ref,
                          source_text=why, request_id=args["request_id"], old=old)
     if "facts" not in result:
         return result
-    if old["source_ref"] and _original_source(conn, old) == "lab":
+    if lab and old["source_ref"]:
         mirrors = _lab_points({old["point"]: value})
         mirrors.pop(old["point"])
         for point, adjusted in mirrors.items():
@@ -485,8 +517,8 @@ def correct(conn, effects, patient, args):
                 (patient, point, old["source_ref"], old["observed_at"]),
             ).fetchone()
             if previous is not None:
-                mirrored = store_batch(conn, effects, patient, {point: adjusted}, when, "correction",
-                                       source_ref=old["source_ref"], source_text=why, old=previous)
+                mirrored = store_batch(conn, effects, patient, {point: adjusted}, when, source,
+                                       source_ref=ref, source_text=why, old=previous)
                 if mirrored.get("status") == "already_recorded":
                     raise RuleError("invalid_argument", "所选日期已有对应的检验记录")
     return {"fact": result["facts"][0], "observed_at": result["observed_at"]}
@@ -497,6 +529,25 @@ def init():
     conn = db.connect()
     if "args_hash" not in {row["name"] for row in conn.execute("PRAGMA table_info(write_results)")}:
         conn.execute("ALTER TABLE write_results ADD COLUMN args_hash TEXT")
+    conn.execute("""UPDATE facts SET source_kind='patient_report'
+                    WHERE source_kind IN ('lab','correction') AND source_ref GLOB 'tool:*'""")
+    conn.execute(f"""UPDATE facts SET source_kind='patient_report'
+                     WHERE source_kind='correction' AND point IN ({','.join('?' for _ in LAB_POINTS)})
+                     AND EXISTS (SELECT 1 FROM write_results WHERE patient=facts.patient
+                                 AND request_id=facts.request_id AND tool='ledger_correct')""",
+                 tuple(LAB_POINTS))
+    # Older mapped corrections had no request ID. Match them to the explicitly identified tool correction.
+    conn.execute("""UPDATE facts AS mirror SET source_kind='patient_report'
+                    WHERE mirror.source_kind='correction' AND mirror.request_id IS NULL
+                    AND mirror.point IN ('point_409','point_637','point_638') AND EXISTS (
+                        SELECT 1 FROM facts AS main
+                        JOIN facts AS previous ON previous.id=main.supersedes
+                        JOIN facts AS previous_mirror ON previous_mirror.id=mirror.supersedes
+                        WHERE main.patient=mirror.patient AND main.source_kind='patient_report'
+                        AND main.point=CASE mirror.point WHEN 'point_409' THEN 'x_glucose' ELSE 'x_leak_g' END
+                        AND main.source_ref=mirror.source_ref AND main.observed_at=mirror.observed_at
+                        AND main.source_text IS mirror.source_text AND previous.observed_at=previous_mirror.observed_at
+                    )""")
     seed()
 
 

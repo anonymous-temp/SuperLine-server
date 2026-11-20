@@ -50,7 +50,8 @@ function renderTasks(tasks) {
     const item = element("li", "", `task-item${task.done ? " done" : ""}`);
     item.append(element("span", task.done ? "✓" : "", "task-check"));
     const body = element("div");
-    body.append(element("p", `${task.label}${task.done ? " · 已办好" : " · 要办"}`, "task-name"));
+    const status = task.status === "pending_confirmation" ? " · 待确认" : task.done ? " · 已办好" : " · 要办";
+    body.append(element("p", task.label + status, "task-name"));
     const when = `${day(task.date)}${task.time ? ` ${task.time}` : ""}`;
     body.append(element("p", `${when} · ${task.detail || "临江医院"}`, "quiet"));
     item.append(body);
@@ -95,6 +96,9 @@ function renderSummary(name) {
   const box = element("div", "", "summary-box");
   box.dataset.scenario = name;
   box.append(element("strong", `${forecast.label} · 估计`));
+  if (forecast.labInput) {
+    box.append(element("p", `漏尿量：${day(forecast.labInput.observed_at)} · ${forecast.labInput.source_label}`, "quiet"));
+  }
   box.append(element("span", goalSentence(goal, HORIZON_WEEKS)));
   summary.append(box);
 }
@@ -103,7 +107,9 @@ async function loadForecast(name) {
   try {
     await readLines(`/m/api/forecast?scenario=${name}&weeks=${HORIZON_WEEKS}&n=1000`, line => {
       if (line.error) throw new Error(line.error?.message || "现在取不到恢复推演。");
-      if (line.type === "paths") {
+      if (line.type === "meta") {
+        forecasts[name].labInput = line.start?.lab_input;
+      } else if (line.type === "paths") {
         forecasts[name].paths.push(...line.paths);
         queueForecastRedraw();
       } else if (line.type === "summary") {

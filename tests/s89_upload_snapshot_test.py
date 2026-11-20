@@ -1,5 +1,6 @@
 """Device and MCP acceptance tests with in-process upstreams."""
 import asyncio
+import re
 import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +22,7 @@ def test_upload_png_uses_ocr_model_and_returns_confirm_card(client, monkeypatch)
     assert (time.perf_counter() - start) < 10
     assert 0 <= result["elapsed_ms"] <= 10000
     outbound = requests[0].content
-    assert b"application/pdf" in outbound and b'filename="report.pdf"' in outbound
+    assert b"application/pdf" in outbound and re.search(rb'filename="report-[0-9a-f]{32}\.pdf"', outbound)
     assert b"/Count 1" in outbound and b"/SMask" in outbound and b"/Width 2 /Height 1" in outbound
     assert [entry["value"] for entry in result["items"]] == ["0.040", "12.5", "<0.3", "6.30"]
     assert [entry["value"] for entry in result["unmatched"]] == ["0.04", "0.3", "99.3"]
@@ -56,10 +57,10 @@ def test_lab_decision_is_patient_bound_terminal_and_replayable(client, monkeypat
     assert again["proposal_id"] == result["proposal_id"] and len(requests) == 2
     assert decide(client, again).json()["receipt"] == first["receipt"]
     distinct = upload(client, content=REPORT.encode() + b"\n")
-    assert decide(client, distinct).json()["receipt"] == {"written": 0, "fact_ids": []}
+    assert decide(client, distinct).json()["receipt"] == {"written": 0, "written_items": 0, "derived_facts": 0, "fact_ids": []}
 
     declined = upload(client, content=REPORT.encode() + b"\n\n")
-    assert decide(client, declined, "decline").json()["receipt"] == {"written": 0, "fact_ids": []}
+    assert decide(client, declined, "decline").json()["receipt"] == {"written": 0, "written_items": 0, "derived_facts": 0, "fact_ids": []}
     assert decide(client, declined).status_code == 403
     assert not [f for f in ledger.facts(PATIENT) if f["source_ref"] == declined["doc_id"]]
 
@@ -168,7 +169,7 @@ def test_lab_expiry_and_multi_day_natural_conflict_are_atomic(client, monkeypatc
     ledger.add_fact(PATIENT, "x_tpsa", 0.11, DATE, "lab")
     reply = decide(client, proposal).json()
     assert reply["status"] == "already_recorded"
-    assert reply["receipt"] == {"written": 0, "fact_ids": []}
+    assert reply["receipt"] == {"written": 0, "written_items": 0, "derived_facts": 0, "fact_ids": []}
     assert not [row for row in ledger.facts(PATIENT, "x_tpsa") if row["source_ref"] == proposal["doc_id"]]
 
 
@@ -178,7 +179,9 @@ def test_labs_with_a_borrowed_value_or_incompatible_unit_are_display_only(client
                                                     item("睾酮", "0.3", "nmol/L")])
     proposal = upload(client, content=text.encode())
     assert all(entry["reason"] == "source_row_mismatch" for entry in proposal["items"])
-    assert decide(client, proposal).json()["receipt"] == {"written": 0, "fact_ids": []}
+    assert proposal["writable_count"] == 0
+    response = decide(client, proposal)
+    assert response.status_code == 400 and response.json()["error"]["code"] == "invalid_argument"
 
 
 def test_docx_is_forwarded_unchanged_and_jpeg_is_wrapped(client, monkeypatch):

@@ -59,7 +59,7 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
     stamp = clock.real.now()
     run_id = store.start_run(clock.real.iso(stamp), operation, slot)
     report = {"added": 0, "updated": 0, "translated": 0, "assessed": 0, "failed": 0, "errors": {},
-              "model_calls": {}, "model_tokens": {}, "facts_hash": screening.digest(facts)}
+              "model_calls": {}, "model_tokens": {}, "sources": {}, "facts_hash": screening.digest(facts)}
     errors = Counter()
     try:
         if registry is not None:
@@ -72,7 +72,12 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
             extra, detail_errors = await registry.ct_details(sorted(
                 tid for tid in evimed if tid.startswith("NCT") and tid not in known and tid not in ct))
             ct.update((row["trial_id"], row) for row in extra)
-            errors.update(ct_errors + ev_errors + detail_errors)
+            status = report["sources"]
+            for source, failures, records in (("ctgov", ct_errors + detail_errors, ct), ("evimed", ev_errors, evimed)):
+                state = ("succeeded" if not failures else "not_configured"
+                         if all(key.endswith(":missing_key") for key in failures) else "failed")
+                status[source] = {"status": state, "records": len(records), "errors": dict(failures)}
+                errors.update(failures)
             supported = [row for tid, row in evimed.items() if tid.startswith("ChiCTR") or tid in ct or tid in known]
             report["added"], report["updated"] = store.upsert(
                 [*ct.values(), *supported], watermark=stamp.date().isoformat() if not ct_errors else None)

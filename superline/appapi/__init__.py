@@ -176,6 +176,11 @@ async def ack(request):
 @device_required
 async def card(request):
     data = store.get_card(request.state.patient, request.path_params["card_id"])
+    if data and data["type"] == "confirm.labs":
+        uploads.enrich_card(request.state.patient, data, request.state.device_token)
+    elif data and data["type"] == "push.trial":
+        from ..tools import trials
+        data["data"] = trials.refresh_stored_review(request.state.patient, data["data"])
     return respond(data) if data else respond({"error": "找不到这张卡片"}, 404)
 
 

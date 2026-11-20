@@ -184,7 +184,9 @@ def normalize(raw):
     row["enrollment"] = count if type(count) is int and count >= 0 else None
 
     original = raw.get("eligibility_text_en")
-    criteria = criteria_text(original) if string(original) else raw.get("eligibility")
+    criteria = raw.get("eligibility")
+    if not isinstance(criteria, dict) and string(original):
+        criteria = criteria_text(original)
     row["eligibility"] = None
     if isinstance(criteria, dict):
         sections = {key: strings(criteria[key]) if isinstance(criteria.get(key), list) else None
@@ -208,8 +210,10 @@ def normalize(raw):
 
 
 def merge(previous, incoming, *, seed=False):
+    removed = set(incoming.get("removed_fields", ()))
+    incoming = {key: value for key, value in incoming.items() if key != "removed_fields"}
     if previous is None:
-        return incoming
+        return normalize({**incoming, **dict.fromkeys(removed)}) if removed else incoming
     is_ct = "ctgov_api_v2" in incoming["sources"]
     was_ct = "ctgov_api_v2" in previous["sources"]
     old_date, new_date = previous["last_update"] or "", incoming["last_update"] or ""
@@ -217,10 +221,17 @@ def merge(previous, incoming, *, seed=False):
         # A seed or a thinner duplicate can supply gaps in titles/link, plus provenance.
         merged = {**previous, **{k: incoming[k] for k in (*TITLES, "url") if previous[k] is None and incoming[k]}}
     else:
-        # A current registry snapshot may explicitly remove criteria, contacts, or sites.
-        merged = {**previous, **incoming}
-        for key in ("title_zh", "title_en", "url"):
-            merged[key] = incoming[key] or previous[key]
+        merged = dict(previous)
+        for key, value in incoming.items():
+            if value is None or value in ("", []):
+                continue
+            if isinstance(value, dict) and isinstance(previous.get(key), dict):
+                value = {**previous[key], **{field: entry for field, entry in value.items() if entry is not None}}
+            merged[key] = value
+        merged.update(dict.fromkeys(removed))
+        if ("eligibility" in removed or (merged["eligibility"] != previous["eligibility"]
+                and not incoming.get("eligibility_text_en"))):
+            merged["eligibility_text_en"] = None
     merged["sources"] = sorted(set(previous["sources"] + incoming["sources"]))
     return normalize(merged)
 

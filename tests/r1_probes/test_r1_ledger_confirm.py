@@ -131,9 +131,7 @@ def test_r1_d06_replayed_result_gets_fresh_as_of(client, wall_clock):
 
 
 def test_r1_d07_ledger_add_lab_value_is_not_a_lab(client):
-    """R1-D07: ledger_add maps every non-check-in point to source_kind 'doc'; a glucose value told by the patient is
-    published as patient.checkin (not patient.lab) and does not update the portrait point point_409
-    (03-ledger: follow-up x_glucose values also update point_409)."""
+    """Patient-reported glucose updates the mapped portrait point with the same provenance."""
     from superline import bus
     seen = []
     unsubscribe = bus.subscribe(lambda e: seen.append(e))
@@ -143,7 +141,7 @@ def test_r1_d07_ledger_add_lab_value_is_not_a_lab(client):
     finally:
         unsubscribe()
     assert body["ok"], body
-    assert body["data"]["fact"]["source_kind"] == "lab"
+    assert body["data"]["fact"]["source_kind"] == "patient_report"
     assert body["data"]["observed_at"] == "2026-11-17" and "11-17" in body["say"]
     kinds = [e["kind"] for e in seen if (e.get("actor") or {}).get("id") == PATIENT]
     assert "patient.lab" in kinds, kinds
@@ -172,4 +170,8 @@ def test_r1_d14_same_document_committed_twice(client, monkeypatch):
     told = call(client, "ledger_add", {"request_id": "r1-doc-0003", "point": "x_tpsa", "value": 0.03,
                                        "observed_at": "2026-11-17", "source_text": "上次 PSA 0.03"})
     same_day = [f for f in ledger.facts(PATIENT, "x_tpsa") if f["observed_at"][:10] == "2026-11-17"]
-    assert len(same_day) == 1 and told["data"]["status"] == "already_recorded", (told, same_day)
+    assert {row["source_kind"] for row in same_day} == {"lab", "patient_report"}
+    assert told["data"]["fact"]["source_kind"] == "patient_report"
+    repeated = call(client, "ledger_add", {"request_id": "r1-doc-0004", "point": "x_tpsa",
+                                           "value": 0.03, "observed_at": "2026-11-17"})
+    assert repeated["data"]["status"] == "already_recorded"

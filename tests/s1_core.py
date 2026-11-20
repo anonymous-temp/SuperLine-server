@@ -104,7 +104,8 @@ def test_confirmation_failures_and_hospital_gate(client, monkeypatch):
         return call(client, "booking_submit", args)
 
     assert submit("missing-token")["error"]["code"] == "confirm_required"
-    other = client.post("/admin/confirm", headers=OPERATOR, json={"patient": "P000044", "kind": "proposal", "ref": ref}).json()["confirm_token"]
+    with db.tx() as conn:
+        other = confirmations.mint(conn, "P000044", "proposal", ref)
     assert submit("foreign-token", other)["error"]["code"] == "confirm_invalid"
     wrong_ref = confirm(client, "NCT04972669", "trial").json()["confirm_token"]
     assert submit("wrong-reference", wrong_ref)["error"]["code"] == "confirm_invalid"

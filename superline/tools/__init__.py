@@ -200,13 +200,16 @@ async def run_handler(request, name, args, spec, reason=None):
         return await result if inspect.isawaitable(result) else result
 
     req = args.get("request_id")
-    if not isinstance(req, str) or not ids.REQUEST_RE.fullmatch(req):
+    if not _safe_request_id(req, request.state.device_token):
         raise ledger.RuleError("invalid_argument", "请求编号格式有误")
     args_hash = ledger.request_hash(args)
     async with request_lock(request, patient, req):
         conn = db.connect()
         cached = ledger.replay(conn, patient, req, name, args_hash)
         if cached is not None:
+            if name == "trial_match_start":
+                from .trials import refresh_start_replay
+                return refresh_start_replay(patient, cached)
             return cached
         if spec["annotations"].get("x-superline-confirm") and "confirm_token" in args and not isinstance(args["confirm_token"], str):
             raise ledger.RuleError("confirm_invalid", "确认凭证无效")
@@ -229,7 +232,12 @@ def redact_reason(reason, device_token):
         return None
     if device_token:
         reason = reason.replace(device_token, "[凭证]")
-    return re.sub(r"cfm_[A-Za-z0-9_-]{32}", "[凭证]", reason)[:300]
+    return confirmations.TOKEN.sub("[凭证]", reason)[:300]
+
+
+def _safe_request_id(value, device_token):
+    return (isinstance(value, str) and ids.REQUEST_RE.fullmatch(value)
+            and (not device_token or device_token not in value) and "cfm_" not in value)
 
 
 def _record(request, name, request_id, reason, ok, started):
@@ -237,7 +245,7 @@ def _record(request, name, request_id, reason, ok, started):
     reason = redact_reason(reason, token)
     if token in name or "cfm_" in name:
         name = "[tool]"
-    if not isinstance(request_id, str) or not ids.REQUEST_RE.fullmatch(request_id) or token in request_id or request_id.startswith("cfm_"):
+    if not _safe_request_id(request_id, token):
         request_id = None
     fields = {
         "patient": request.state.patient, "tool": name[:64], "request_id": request_id,

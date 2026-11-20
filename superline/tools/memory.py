@@ -526,6 +526,20 @@ def turn_confirmed(result):
     return result.get("confirmed") or result.get("state") == "completed"
 
 
+async def verify_turn_for(patient, record_ids, candidate, save_ids):
+    epoch = _read_epoch(patient)
+    adapter = _adapter()
+    if not record_ids and candidate and isinstance(adapter, PlatformAdapter):
+        record_ids = await _platform(adapter.turn_record_ids(patient, candidate))
+        if record_ids:
+            save_ids(record_ids)
+    verify = getattr(adapter, "turn_readable", None)
+    readable = bool(record_ids and verify and await _platform(verify(patient, record_ids)))
+    if _read_epoch(patient) != epoch:
+        raise Unavailable("memory reset during turn readback")
+    return readable
+
+
 async def memory_view(patient: str) -> dict:
     """What 我的记忆 shows: groups about/habit/doing, each line
     {line_id, text, category, date, original, status: active|forgotten, restorable}."""

@@ -8,7 +8,8 @@ from ..integrations import trials_catalogue
 from ..integrations.memory import opening_from_groups
 from . import care, memory_mirror
 
-INDICATORS = {"pads": ("x_pads", "point_639"), "psa": ("x_tpsa",), "testosterone": ("x_testosterone",)}
+INDICATORS = {"pads": ("x_pads", "point_639"), "psa": ("x_tpsa",), "testosterone": ("x_testosterone",),
+              "glucose": ("x_glucose", "point_409")}
 SCALE_NAMES = {"ICIQ": "ICIQ-SF", "EPIC26": "EPIC-26", "SSRS": "SSRS", "PFMT": "PFMT"}
 SCALE_TREND_POINTS = {"ICIQ": "point_631", "EPIC26": "point_643", "SSRS": "point_683", "PFMT": "point_716"}
 BOOKING_NAMES = {"lab": "抽血", "clinic": "复诊", "inject": "注射"}
@@ -29,12 +30,21 @@ def _compact(value, maximum=80):
 
 
 def _rows(patient, keys, now, *, limit=1, since=None):
-    facts = [row for key in keys for row in ledger.facts(patient, key, since=since, until=now.isoformat(), limit=limit)]
-    return sorted(facts, key=lambda row: (row["observed_at"], row["id"]), reverse=True)[:limit]
+    facts = [row for key in keys for row in ledger.patient_facts(patient, key, since=since, now=now, limit=limit)]
+    facts.sort(key=lambda row: (row["observed_at"], row["id"]), reverse=True)
+    if len(keys) == 2 and keys == INDICATORS["glucose"]:
+        unique = {}
+        for row in facts:
+            identity = (row["source_ref"], row["observed_at"], row["value"]) if row["source_ref"] else row["id"]
+            unique.setdefault(identity, row)
+        facts = list(unique.values())
+    return facts[:limit]
 
 
 def _reading(fact, *, unit=True):
     item = {"value": _compact(fact["value"]), "date": fact["observed_at"][:10], "source": fact["source_kind"]}
+    if "source_label" in fact:
+        item["source_label"] = fact["source_label"]
     if unit and (symbol := points.ALL[fact["point"]].unit):
         item["unit"] = symbol
     return item
@@ -64,13 +74,15 @@ def _scales_due(patient, now):
 
 def _checks(patient, now, maximum):
     rows = db.connect().execute(
-        """SELECT trial_id,status,started_at,finished_at,
+        """SELECT job_id,trial_id,status,started_at,finished_at,
                   CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.verdict') END AS verdict
              FROM (SELECT *, row_number() OVER (PARTITION BY trial_id ORDER BY started_at DESC,rowid DESC) AS rank
                      FROM trial_runs WHERE patient=? AND coalesce(finished_at,started_at)<=?)
             WHERE rank=1 ORDER BY coalesce(finished_at,started_at) DESC,job_id DESC LIMIT ?""",
         (patient, now.isoformat(), maximum),
     )
+    from ..integrations import matching
+    from .trials import _current
     result = []
     for row in rows:
         trial = trials_catalogue.get(row["trial_id"]) or {}
@@ -78,6 +90,8 @@ def _checks(patient, now, maximum):
         label = {"running": "核对中", "failed": "核对未完成"}.get(status)
         if status == "done":
             label = TRIAL_LABELS.get(row["verdict"])
+            if not _current(matching.JobStore().get(row["job_id"]), trial=trial):
+                status, label = "historical", f"历史核对（{label or '已完成'}）"
         result.append({"trial_id": row["trial_id"], "title": _compact(trial.get("title_zh"), 64), "status": status,
                        "label": label, "date": (row["finished_at"] or row["started_at"])[:10]})
     return result
@@ -108,9 +122,10 @@ def _memory(patient, maximum):
 
 def _summary(data):
     phrases = []
-    for key, label in (("pads", "垫片"), ("psa", "总PSA"), ("testosterone", "睾酮")):
+    for key, label in (("pads", "垫片"), ("psa", "总PSA"), ("testosterone", "睾酮"), ("glucose", "空腹血糖")):
         if item := data[key]:
-            phrases.append(f"{item['date']} {label} {item['value']} {item.get('unit', '')}".strip())
+            source = f"（{item['source_label']}）" if item.get("source_label") else ""
+            phrases.append(f"{item['date']} {label}{source} {item['value']} {item.get('unit', '')}".strip())
     if item := data["next_injection"]:
         drug = f"（{item['drug']}）" if item["drug"] else ""
         label = "已约注射" if item["source"] == "booking" else "按周期计算的注射日"
@@ -176,7 +191,7 @@ def health_overview(patient, *, now=None):
     trends = {name: [_reading(row) for row in _rows(patient, keys, now, limit=3, since=since)] or None
               for name, keys in INDICATORS.items()}
     trends["scales"] = _scale_trends(patient, now, since)
-    symptoms = ledger.facts(patient, "x_symptom", since=since, until=now.isoformat())
+    symptoms = ledger.patient_facts(patient, "x_symptom", since=since, now=now)
     trends["side_effects"] = [
         _reading(row, unit=False) for row in symptoms
         if any(term in row["value"] for term in SIDE_EFFECT_CONTEXT)

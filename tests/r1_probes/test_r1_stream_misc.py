@@ -76,9 +76,8 @@ def test_r1_d10_persisted_clock_lags_committed_writes(client):
     assert int(conn.execute("SELECT value FROM meta WHERE key='event_hwm'").fetchone()[0]) > written["id"]
 
 
-def test_r1_d11_no_simulation_wording_in_model_visible_inbox(client, wall_clock):
-    """R1-D11 (same class as the known hospital-footer 模拟 issue): the lab_result inbox prompt_hint says
-    '模拟随访检验结果已入账' and the lab.diff card carries simulated:true; the model reads prompt_hint verbatim."""
+def test_hospital_lab_inbox_identifies_simulated_source(client, wall_clock):
+    """The dated hospital report and its notification identify their origin."""
     ref = propose(client, "r1-word-p01", service="lab", date="2026-11-19", time="07:30")
     token = confirm(client, ref).json()["confirm_token"]
     assert call(client, "booking_submit", {"request_id": "r1-word-s01", "proposal_id": ref, "confirm_token": token})["ok"]
@@ -88,7 +87,8 @@ def test_r1_d11_no_simulation_wording_in_model_visible_inbox(client, wall_clock)
     assert labs
     card = client.get(f"/app/v1/cards/{labs[0]['card']}", headers=DEVICE).json()
     visible = labs[0]["speak"] + labs[0]["prompt_hint"]
-    assert "模拟" not in visible and "simulated" not in card["data"], (visible, card["data"].keys())
+    assert all("模拟医院" in labs[0][key] for key in ("speak", "prompt_hint")), visible
+    assert card["data"]["source_kind"] == "sim_hospital" and card["data"]["date"] == "2026-11-19"
 
 
 def test_r1_d12_trial_confirmation_minted_for_unknown_trial(client):

@@ -5,7 +5,7 @@ import json
 
 from ... import db
 from ...config import ROOT
-from .records import dump, merge, normalize, trial_id
+from .records import DISPLAY_FIELDS, EXTRAS, dump, merge, normalize, trial_id
 
 SEED = ROOT / "data" / "trials.v2.json"
 
@@ -69,6 +69,9 @@ class Store:
         before, combined = {}, {}
         for item in items:
             row = normalize(item)
+            removed = item.get("removed_fields")
+            if isinstance(removed, (list, tuple)):
+                row["removed_fields"] = [key for key in (*DISPLAY_FIELDS[3:], *EXTRAS) if key in removed]
             tid = row["trial_id"]
             if tid not in combined:
                 before[tid] = combined[tid] = self.get(tid)
@@ -135,8 +138,10 @@ class Store:
 
     def last_daily_slot(self):
         row = self.conn.execute("""SELECT max(daily_slot) FROM trial_v2_runs
-                               WHERE finished_at IS NOT NULL AND json_extract(result, '$.errors.interrupted') IS NULL
-                               AND json_extract(result, '$.errors.internal') IS NULL""").fetchone()
+                               WHERE finished_at IS NOT NULL AND NOT EXISTS (
+                                   SELECT 1 FROM json_each(result, '$.errors') AS failure
+                                   WHERE failure.key NOT LIKE '%:missing_key'
+                               )""").fetchone()
         return row[0]
 
     def status(self):

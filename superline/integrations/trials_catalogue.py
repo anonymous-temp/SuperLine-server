@@ -142,7 +142,7 @@ def star_list() -> list[dict]:
 
 def _facts(patient: str) -> list[dict]:
     from .. import ledger
-    return list(ledger.facts(patient) or [])
+    return list(ledger.facts(patient, until=clock.real.iso()) or [])
 
 
 def _by_point(facts: list[dict]) -> dict[str, list[dict]]:
@@ -401,6 +401,11 @@ def consent_summary(trial_id: str, store=None) -> dict:
 SUMMARY_MAX = 2000
 
 
+def _lab_evidence(row):
+    label = row.get("source_label")
+    return f"{row['observed_at'][:10]}{f'（{label}）' if label else ''}"
+
+
 def patient_summary(patient: str = ids.ZHOU, today: date | None = None) -> str:
     """Plain-Chinese case summary for the platform: no name, no ids; only what the ledger holds."""
     a = patient_attributes(patient, today)
@@ -426,10 +431,14 @@ def patient_summary(patient: str = ids.ZHOU, today: date | None = None) -> str:
         drugs = "、".join(f"{d}（{day} 起）" for d, day in a["regimen_rows"])
         freq = "；给药频率：" + "、".join(a["regimen_frequency"]) if a["regimen_frequency"] else ""
         parts.append(f"术后辅助治疗：{drugs}{freq}。")
-    if a["psa_series"]:
-        parts.append("PSA（ng/mL）：" + "；".join(f"{d} {v:g}" for d, v in a["psa_series"]) + "。")
+    by_point = _by_point(_facts(patient))
+    psa = [f"{_lab_evidence(row)} {value:g}" for row in by_point.get("x_tpsa", [])
+           if (value := _num(row["value"])) is not None]
+    if psa:
+        parts.append("PSA（ng/mL）：" + "；".join(psa) + "。")
     if a["testosterone"] is not None:
-        parts.append(f"睾酮 {a['testosterone']:g} nmol/L。")
+        evidence = _lab_evidence(by_point["x_testosterone"][-1])
+        parts.append(f"{evidence} 睾酮 {a['testosterone']:g} nmol/L。")
     parts.append(f"ECOG 体力状态 {a['ecog']}。" if a["ecog"] is not None else "ECOG 体力状态未评估。")
     com = list(a["comorbidities"])
     if a["diabetes"] is False:
@@ -439,7 +448,8 @@ def patient_summary(patient: str = ids.ZHOU, today: date | None = None) -> str:
     if a["pads_per_day"] is not None:
         cont.append(f"每天用尿垫约 {a['pads_per_day']:g} 片")
     if a["leak_g"] is not None:
-        cont.append(f"1 小时尿垫试验漏尿 {a['leak_g']:g} g")
+        observations = by_point.get("x_leak_g") or by_point["point_637"]
+        cont.append(f"{_lab_evidence(observations[-1])} 1 小时尿垫试验漏尿 {a['leak_g']:g} g")
     if a["urgency_incontinence"] is False:
         cont.append("漏尿多在咳嗽、活动时（压力性）")
     parts.append("术后尿控：" + "，".join(cont) + "，仍在恢复中。" if cont else "术后尿控：无记录。")

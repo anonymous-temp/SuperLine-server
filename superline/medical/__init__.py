@@ -13,8 +13,7 @@ QUICK_ACTIONS = [
     {"id": "news", "label": "新进展", "action": "send", "text": "最近有什么和我有关的新进展？"},
     {"id": "trials", "label": "找试验", "action": "send", "text": "有没有适合我的临床试验？"},
 ]
-ACCEPT = ["image/jpeg", "image/png", "image/webp", "application/pdf",
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]
+
 
 
 @cache
@@ -43,6 +42,7 @@ def _tool_groups():
 
 def bootstrap_fields(base):
     from ..appapi.auth import PAGES
+    from ..appapi.uploads import ACCEPT
 
     voice = urlsplit(os.environ.get("SUPERLINE_VOICE_BASE", "http://43.248.117.249:8454"))
     if (voice.scheme not in {"https", "http"} or not voice.hostname or voice.username is not None
