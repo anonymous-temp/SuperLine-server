@@ -28,7 +28,12 @@ def test_hospital_and_patient_pages_have_no_demo_wording(client):  # noqa: F811
         assert_clean(path, client.get(path, params={"t": token}).text)
         client.cookies.clear()
     for path in ("/m/api/trajectory", "/m/api/foryou", "/m/api/memory"):
-        assert_clean(path, json.dumps(client.get(path, params={"t": token}).json(), ensure_ascii=False))
+        data = client.get(path, params={"t": token}).json()
+        if path == "/m/api/foryou":
+            # Registry records contain verbatim medical text. Check the generated patient copy.
+            data["trials"] = [{key: row[key] for key in ("plain", "fit", "next_step", "assessment_status")}
+                              for row in data["trials"]]
+        assert_clean(path, json.dumps(data, ensure_ascii=False))
     for asset in ("api.js", "chart.js", "trajectory.js", "foryou.js", "memory.js"):
         assert_clean(asset, client.get(f"/static/m/{asset}").text)
     assert_clean("inbox", json.dumps(client.get("/app/v1/inbox?wait=0", headers=DEVICE).json(), ensure_ascii=False))

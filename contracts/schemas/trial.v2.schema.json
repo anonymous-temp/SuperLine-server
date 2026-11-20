@@ -1,0 +1,477 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "trial.v2.schema.json",
+  "type": "object",
+  "required": [
+    "trial_id",
+    "registry",
+    "url",
+    "title_zh",
+    "title_en",
+    "phase",
+    "design",
+    "arms",
+    "primary_endpoints",
+    "secondary_endpoints",
+    "enrollment",
+    "start_date",
+    "completion_date",
+    "last_update",
+    "sites",
+    "sponsor",
+    "pi",
+    "contacts",
+    "recruiting",
+    "eligibility",
+    "assessment",
+    "plain",
+    "fit_status",
+    "missing_fields",
+    "match"
+  ],
+  "properties": {
+    "trial_id": {
+      "type": "string",
+      "pattern": "^(NCT[0-9]{8}|ChiCTR[0-9]{10}|SLT-[0-9]{4})$"
+    },
+    "registry": {
+      "enum": [
+        "clinicaltrials.gov",
+        "chictr",
+        "superline"
+      ]
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "title_zh": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "title_en": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "phase": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "design": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "randomized",
+        "multicenter",
+        "masking"
+      ],
+      "properties": {
+        "randomized": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "multicenter": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "masking": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "arms": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "role",
+          "intervention"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "enum": [
+              "experimental",
+              "control",
+              null
+            ]
+          },
+          "intervention": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "primary_endpoints": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "secondary_endpoints": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "enrollment": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "start_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$"
+    },
+    "completion_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$"
+    },
+    "last_update": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$"
+    },
+    "sites": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "city"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "sponsor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pi": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "contacts": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "phone",
+          "email"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "recruiting": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "eligibility": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "inclusion",
+        "exclusion"
+      ],
+      "properties": {
+        "inclusion": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "exclusion": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "assessment": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "text",
+          "verdict",
+          "effect",
+          "reason",
+          "needs"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "inclusion",
+              "exclusion"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "met",
+              "not_met",
+              "uncertain"
+            ]
+          },
+          "effect": {
+            "enum": [
+              "pass",
+              "blocks",
+              "unknown"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "needs": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "uncertain"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "effect": {
+                  "const": "unknown"
+                },
+                "needs": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "met"
+                },
+                "kind": {
+                  "const": "inclusion"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "effect": {
+                  "const": "pass"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "not_met"
+                },
+                "kind": {
+                  "const": "inclusion"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "effect": {
+                  "const": "blocks"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "met"
+                },
+                "kind": {
+                  "const": "exclusion"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "effect": {
+                  "const": "blocks"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "not_met"
+                },
+                "kind": {
+                  "const": "exclusion"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "effect": {
+                  "const": "pass"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "minItems": 1
+    },
+    "plain": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n]+$"
+    },
+    "fit_status": {
+      "enum": [
+        "possible",
+        "ineligible",
+        "unknown"
+      ]
+    },
+    "missing_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "match": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "assessment_status": {
+      "enum": [
+        "待判定",
+        "已初筛"
+      ]
+    },
+    "relevance_tier": {
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ]
+    }
+  }
+}

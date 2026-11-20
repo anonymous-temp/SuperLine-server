@@ -48,8 +48,8 @@ def validate(doc: dict) -> list[str]:
     bad: list[str] = []
     seen: set[str] = set()
     trials = doc.get("trials")
-    if not isinstance(trials, list) or not 10 <= len(trials) <= 20:
-        bad.append("trials: need a list of 10-20 entries")
+    if not isinstance(trials, list) or not trials:
+        bad.append("trials: need a non-empty list")
         return bad
     for t in trials:
         tid = t.get("trial_id", "?")
@@ -97,11 +97,36 @@ def all_trials() -> list[dict]:
     return load()["trials"]
 
 
+def get_legacy(trial_id: str) -> dict | None:
+    try:
+        return next((trial for trial in all_trials() if trial["trial_id"] == trial_id), None)
+    except FileNotFoundError:
+        return None
+
+
 def get(trial_id: str) -> dict | None:
-    for t in all_trials():
-        if t["trial_id"] == trial_id:
-            return t
-    return None
+    """Registry lookup for consent and matching, with legacy structured checks for old callers."""
+    from . import trials_v2
+
+    store = trials_v2.catalogue()
+    row = store.get(trial_id)
+    if row is None:
+        return get_legacy(trial_id)
+    tid = row["trial_id"]
+    old = get_legacy(tid)
+    display = row["title_zh"]
+    if not display and row["title_en"]:
+        from .trials_v2.screening import title_key
+        display = store.translated(tid, title_key(row))
+    display = display or trials_v2.title(row)
+    defaults = {
+        "checks": [], "unresolved": [{"kind": "inclusion", "text_zh": "需逐条核对登记标准",
+                                     "source": "Registration criteria require verification",
+                                     "needs_zh": "由研究团队核对完整的入选和排除标准"}],
+        "criteria": {}, "criteria_source": "title_only",
+    }
+    return {**(old or defaults), "trial_id": tid, "title": row["title_en"] or display,
+            "title_zh": display, "registry": row["registry"], "url": row["url"], "phase": row["phase"]}
 
 
 def brief(t: dict) -> dict:
@@ -331,7 +356,7 @@ def prescreen_patient(patient: str = ids.ZHOU, today: date | None = None) -> dic
 def prescreen_population(trial_id: str, publish: bool = True) -> dict:
     """Run the trial's structured criteria through the population kernel; publish `trial.prescreen`."""
     from .. import population
-    t = get(trial_id)
+    t = get_legacy(trial_id)
     if t is None:
         raise KeyError(trial_id)
     criteria = t["criteria"] or {}

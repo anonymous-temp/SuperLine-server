@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 from .. import bus, clock, ids
-from ..integrations import base, matching
+from ..integrations import base, matching, trials_v2 as v2
+from ..integrations.trials_v2 import screening
 from ..integrations import trials_catalogue as cat
 from ..integrations.base import Unavailable
 
@@ -76,6 +78,27 @@ def _count_text(counts: dict) -> str:
         return f"{total} 条都没发现问题"
     text = f"{total} 条里 {blocks} 条不符合"
     return f"{text}、{unknown} 条待确认" if unknown else text
+
+
+def _legacy_record(tid):
+    row = cat.get_legacy(tid)
+    if row is None:
+        return None
+    return v2.normalize({
+        "trial_id": tid, "title_zh": row["title_zh"], "title_en": row["title"] if tid.startswith("NCT") else None,
+        "url": row["url"], "phase": row["phase"], "recruiting": row["status_zh"],
+        "relevance_tier": "B", "sources": ["legacy_catalogue"],
+    })
+
+
+def _card_for(patient, tid, *, store=None, match=None):
+    store = v2.catalogue() if store is None else store
+    row = store.get(tid) or _legacy_record(tid)
+    if row is None:
+        return None
+    card = v2.make_card(row, store=store, patient=patient, match=match)
+    card["next_step"] = _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
+    return card
 
 
 def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10, *, for_page=False) -> dict:
@@ -154,7 +177,6 @@ def _match_say(title: str, result: dict) -> str:
 
 def _fit_size(data: dict, key: str) -> dict:
     """Shed the least important detail until the JSON fits MAX_BODY (the transport would cut it mid-way)."""
-    import json
     for _ in range(60):
         if len(json.dumps(data, ensure_ascii=False)) <= MAX_BODY:
             break
@@ -180,23 +202,15 @@ def _fit_size(data: dict, key: str) -> dict:
 
 async def trial_prescreen(ctx, args: dict) -> dict:
     limit = max(1, min(10, int(args.get("limit") or 5)))
-    res = cat.prescreen_patient(ctx.patient)
-    fits = [r for r in res["trials"] if r["status"] in ("eligible", "uncertain")]
+    res = trials_view(ctx.patient, with_match=False)
+    fits = [card for card in res["trials"] if card["fit_status"] != "ineligible"]
     shown = fits[:limit]
-    items = [_fit_item(r) for r in shown]
-    card = None
-    if shown:
-        top = shown[0]
-        card = _make_card(ctx.patient, "push.trial", items[0]["title"],
-                          {"trial_id": top["trial_id"], "title": items[0]["title"], "why": items[0]["why"],
-                           "unknown": items[0]["unknown"], "next_step": _next_step(top["status"])})
-    data = {"trials": items, "counts": res["counts"], "total_trials": len(res["trials"]),
+    data = {"trials": [v2.summary(card) for card in shown], "counts": res["counts"], "total_trials": len(res["trials"]),
             "notice": f"这只是初筛，不代表能入组。{NOTICE}。"}
-    data = _fit_size(data, "trials")
-    say = (f"按现有资料初筛，有 {len(fits)} 个试验您可能适合或还要确认，其余 {res['counts']['ineligible']} 个看起来不符合。" if fits
-           else "按现有资料初筛，目前没有您可能适合的试验。") + f"这只是初筛，{NOTICE}。"
-    out = {"data": data, "say": say, "as_of": clock.real.iso()}
-    if card:
+    say = (f"按现有资料初筛，有 {len(fits)} 个试验您可能适合或还要确认。" if fits
+           else "按现有资料初筛，目前没有您可能适合的试验。") + f"{NOTICE}。"
+    out = {"data": _fit_size(data, "trials"), "say": say, "as_of": clock.real.iso()}
+    if shown and (card := _make_card(ctx.patient, "push.trial", shown[0]["title"], shown[0])):
         out["card"] = card
     return out
 
@@ -207,6 +221,7 @@ async def trial_match_start(ctx, args: dict) -> dict:
     if trial is None:
         raise ToolError("not_found", "没有找到这个试验")
     confirmations.consume(ctx.patient, "trial", trial_id, args.get("confirm_token"))
+    trial_id = trial["trial_id"]
     ad = adapter()
     store = _store(ad)
     minutes = (store or matching.JobStore()).duration_estimate()
@@ -239,13 +254,33 @@ async def trial_match_start(ctx, args: dict) -> dict:
 
 async def trial_match_result(ctx, args: dict) -> dict:
     trial_id = args.get("trial_id") or None
-    ad = adapter()
-    store = _store(ad)
+    catalogue = v2.catalogue()
+    row = catalogue.get(trial_id)
+    if row:
+        trial_id = row["trial_id"]
+    store = _store(adapter())
     jobs = store.for_patient(ctx.patient, trial_id, latest_only=True) if store is not None else []
-    if not jobs:
-        return {"data": {"runs": [], "notice": NOTICE},
-                "say": "还没有做过逐条核对。您可以先看看初筛结果。", "as_of": clock.real.iso()}
     runs = [_run_summary(j, with_criteria=(i < 2)) for i, j in enumerate(jobs[:5])]
+    data = {"runs": runs, "notice": NOTICE}
+    out = {"data": data, "as_of": clock.real.iso()}
+    if trial_id:
+        match = _run_summary(jobs[0], max_criteria=None, for_page=True) if jobs else None
+        trial = _card_for(ctx.patient, trial_id, store=catalogue, match=match)
+        if trial is None:
+            raise ToolError("not_found", "没有找到这个试验")
+        card = _make_card(ctx.patient, "push.trial", trial["title"], trial)
+        if card:
+            out["card"] = card
+        data["trial"] = v2.summary(trial)
+        if not runs and len(json.dumps(trial, ensure_ascii=False)) <= 2500:
+            data["trial"] = trial
+    for run in runs:
+        if trial := _card_for(ctx.patient, run["trial_id"], store=catalogue):
+            run.update({key: trial[key] for key in ("registry", "title_zh", "title_en", "fit_status", "assessment_status", "plain")})
+    if not runs:
+        out["say"] = trial["plain"] + "还没有做过平台逐条核对。" if trial_id else "还没有做过逐条核对。您可以先看看初筛结果。"
+        return out
+
     head = runs[0]
     if head["status"] in ("queued", "running"):
         minutes = store.duration_estimate()
@@ -255,8 +290,8 @@ async def trial_match_result(ctx, args: dict) -> dict:
         say = f"《{head['title']}》{head['error']['message']}"
     else:
         say = _match_say(head["title"], matching.public_result(jobs[0]))
-    data = _fit_size({"runs": runs, "notice": NOTICE}, "runs")
-    return {"data": data, "say": say, "as_of": clock.real.iso()}
+    out.update(data=_fit_size(data, "runs"), say=say)
+    return out
 
 
 def _store(ad):
@@ -281,20 +316,23 @@ def notify_done(job: dict) -> None:
     if job["status"] == "done":
         verdict = res.get("verdict", "uncertain")
         counts = res["counts"]
-        crit = res.get("criteria") or []
-        why = [_short(x.get("evidence") or x["text"], 60) for x in crit if x["effect"] == "pass"][:4]
-        unknown = [_short(str(x["needs"]), 40) for x in crit if x["effect"] == "unknown" and x.get("needs")][:4] \
-            or [_short(str(q), 40) for q in (res.get("open_questions") or [])][:4]
-        blockers = [f"{CRIT_ZH[x['kind']]['blocks']}：{_short(x.get('evidence') or x['text'], 50)}"
-                    for x in crit if x["effect"] == "blocks"][:3]
         step = {"eligible": f"可以联系研究团队了解入组流程。{NOTICE}。",
                 "ineligible": f"目前有不符合的条目，可以问问研究医生是否有例外。{NOTICE}。"}.get(
             verdict, f"把还缺的检查结果告诉研究医生，由医生判断。{NOTICE}。")
         count_text = _count_text(counts) if counts["total"] else ""
         if count_text:
             step = f"{count_text}。{step}"
-        card = _make_card(patient, "push.trial", title,
-                          {"trial_id": tid, "title": title, "why": blockers or why, "unknown": unknown, "next_step": step})
+        match = _run_summary(job, max_criteria=None, for_page=True)
+        trial = _card_for(patient, tid, match=match)
+        card = None
+        if trial:
+            # Preserve the preview used by existing clients for match notifications.
+            why = [f"{item['label']}：{item['reason']}" for item in match["blocks"][:3]]
+            if not why:
+                why = [_short(item.get("evidence") or item["text"], 60) for item in res["criteria"]
+                       if item["effect"] == "pass"][:3]
+            card = _make_card(patient, "push.trial", title,
+                              {**trial, "why": why, "unknown": match["open_questions"][:4], "next_step": step})
         summary = f"核对完了：{VERDICT_ZH[verdict]}。"
         if count_text:
             summary += f"{count_text}。"
@@ -324,22 +362,29 @@ def _latest_runs(patient: str) -> dict[str, dict]:
     return {j["trial_id"]: j for j in store.for_patient(patient, latest_only=True)} if store is not None else {}
 
 
-def trials_view(patient: str = ids.ZHOU, limit: int = 6) -> dict:
-    """Data for 给你看看: trials he may fit, each with its match state; plain Chinese, no back-office terms."""
-    res = cat.prescreen_patient(patient)
-    runs = _latest_runs(patient)
-    items, extra = [], 0
-    for r in res["trials"]:
-        has_run = r["trial_id"] in runs
-        if r["status"] == "ineligible" and not has_run:
+def trials_view(patient: str = ids.ZHOU, *, with_match=True) -> dict:
+    """Return uncapped trial v2 cards in patient screening order."""
+    store = v2.catalogue()
+    runs = _latest_runs(patient) if with_match else {}
+    facts_hash = screening.digest(screening.facts_for(patient))
+    items = []
+    rows = store.rows()
+    if not rows:
+        rows = [_legacy_record(t["trial_id"]) for t in cat.all_trials()]
+    seen = {row["trial_id"] for row in rows}
+    rows.extend(row for tid in runs.keys() - seen if (row := _legacy_record(tid)) is not None)
+    for row in rows:
+        job = runs.get(row["trial_id"])
+        if row["relevance_tier"] == "C" and not job:
             continue
-        if extra >= limit and not has_run:          # the cap applies to suggestions; trials he asked about always show
-            continue
-        items.append({**_fit_item(r), "fit_status": r["status"], "next_step": _next_step(r["status"]),
-                      "match": _run_summary(runs[r["trial_id"]], max_criteria=None, for_page=True) if has_run else None})
-        extra += 0 if has_run else 1
-    return {"patient": patient, "trials": items, "counts": res["counts"], "notice": f"{NOTICE}。",
-            "as_of": clock.real.iso()}
+        match = _run_summary(job, max_criteria=None, for_page=True) if job else None
+        card = v2.make_card(row, store=store, patient=patient, facts_hash=facts_hash, match=match)
+        card["next_step"] = _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
+        items.append(card)
+    items.sort(key=v2.sort_key)
+    return {"patient": patient, "trials": items,
+            "counts": {status: sum(card["fit_status"] == status for card in items) for status in ("possible", "unknown", "ineligible")},
+            "notice": f"{NOTICE}。", "as_of": clock.real.iso()}
 
 
 def orbit_trials(patient: str = ids.ZHOU, limit: int = 8) -> list[dict]:

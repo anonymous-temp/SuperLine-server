@@ -1,0 +1,147 @@
+[
+  {
+    "trial_id": "NCT09000001",
+    "registry": "clinicaltrials.gov",
+    "url": "https://clinicaltrials.gov/study/NCT09000001",
+    "title_zh": "根治术后训练研究",
+    "title_en": "Exercise after radical prostatectomy",
+    "phase": null,
+    "sponsor": "临江医院",
+    "pi": null,
+    "recruiting": "招募中",
+    "start_date": null,
+    "completion_date": null,
+    "last_update": "2026-11-18",
+    "design": null,
+    "arms": null,
+    "primary_endpoints": null,
+    "secondary_endpoints": null,
+    "enrollment": 48,
+    "sites": [
+      {
+        "name": "临江医院",
+        "city": "临江"
+      }
+    ],
+    "contacts": null,
+    "eligibility": {
+      "inclusion": [
+        "Prior prostatectomy"
+      ],
+      "exclusion": [
+        "Active infection"
+      ]
+    },
+    "registered": null,
+    "assessment": null,
+    "assessment_status": "待判定",
+    "plain": "根治术后训练研究。初筛待判定，还需核对病历和入排标准。",
+    "fit_status": "unknown",
+    "missing_fields": [
+      "arms",
+      "completion_date",
+      "contacts",
+      "design",
+      "phase",
+      "pi",
+      "primary_endpoints",
+      "secondary_endpoints",
+      "start_date"
+    ],
+    "match": null,
+    "relevance_tier": "A",
+    "topic_tags": [
+      "radical_prostatectomy"
+    ],
+    "sources": [
+      "ctgov_api_v2"
+    ],
+    "title": "根治术后训练研究",
+    "fit": "还不确定",
+    "why": [],
+    "unknown": [
+      "还需核对病历和入排标准"
+    ]
+  },
+  {
+    "trial_id": "NCT09000001",
+    "registry": "clinicaltrials.gov",
+    "url": "https://clinicaltrials.gov/study/NCT09000001",
+    "title_zh": "根治术后训练研究",
+    "title_en": "Exercise after radical prostatectomy",
+    "phase": null,
+    "sponsor": "临江医院",
+    "pi": null,
+    "recruiting": "招募中",
+    "start_date": null,
+    "completion_date": null,
+    "last_update": "2026-11-18",
+    "design": null,
+    "arms": null,
+    "primary_endpoints": null,
+    "secondary_endpoints": null,
+    "enrollment": 48,
+    "sites": [
+      {
+        "name": "临江医院",
+        "city": "临江"
+      }
+    ],
+    "contacts": null,
+    "eligibility": {
+      "inclusion": [
+        "Prior prostatectomy"
+      ],
+      "exclusion": [
+        "Active infection"
+      ]
+    },
+    "registered": null,
+    "assessment": [
+      {
+        "kind": "inclusion",
+        "text": "Prior prostatectomy",
+        "verdict": "met",
+        "effect": "pass",
+        "reason": "病程记录有前列腺切除手术。",
+        "needs": null
+      },
+      {
+        "kind": "exclusion",
+        "text": "Active infection",
+        "verdict": "uncertain",
+        "effect": "unknown",
+        "reason": "病程记录没有近期感染评估。",
+        "needs": "近期感染评估"
+      }
+    ],
+    "assessment_status": "已初筛",
+    "plain": "研究术后训练。初筛还需确认，缺近期感染评估。",
+    "fit_status": "unknown",
+    "missing_fields": [
+      "arms",
+      "completion_date",
+      "contacts",
+      "design",
+      "phase",
+      "pi",
+      "primary_endpoints",
+      "secondary_endpoints",
+      "start_date"
+    ],
+    "match": null,
+    "relevance_tier": "A",
+    "topic_tags": [
+      "radical_prostatectomy"
+    ],
+    "sources": [
+      "ctgov_api_v2"
+    ],
+    "title": "根治术后训练研究",
+    "fit": "还不确定",
+    "why": [],
+    "unknown": [
+      "还需核对病历和入排标准"
+    ]
+  }
+]

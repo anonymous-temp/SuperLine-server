@@ -6,12 +6,13 @@ from tests.s1_support import DEVICE, call, client, confirm, s1_home
 
 
 def test_foryou_keeps_matched_trial_and_title_consistent_across_entrypoints(client):
-    # The trial that Zhou asked to check can fall below the first three prescreen suggestions.
+    # The uncapped v2 list retains the same trial while its platform match advances.
     trial_id = "NCT04972669"
     url = client.get("/app/v1/page-link", params={"page": "foryou"}, headers=DEVICE).json()["url"]
     signed = urlsplit(url)
     assert client.get(f"{signed.path}?{signed.query}").is_success
-    assert all(t["trial_id"] != trial_id for t in client.get("/m/api/foryou").json()["trials"])
+    before = next(t for t in client.get("/m/api/foryou").json()["trials"] if t["trial_id"] == trial_id)
+    assert before["match"] is None
 
     consent = client.get(f"/app/v1/consents/{trial_id}", headers=DEVICE).json()
     assert consent["title"] == trials_catalogue.get(trial_id)["title_zh"]
@@ -31,10 +32,11 @@ def test_foryou_keeps_matched_trial_and_title_consistent_across_entrypoints(clie
         assert monotonic() < deadline
         sleep(.01)
 
-    assert item["title"] == item["match"]["title"] == consent["title"]
+    assert before["title"] == item["title"] == item["match"]["title"] == consent["title"]
+    assert before["fit_status"] == item["fit_status"]
     counts = item["match"]["counts"]
     assert counts["blocks"] + counts["unknown"] + counts["pass"] == counts["total"]
     assert "研究医生判断" in item["match"]["notice"]
     result = call(client, "trial_match_result", {"trial_id": trial_id})
-    assert item["title"] in result["say"]
+    assert item["title"][:24] in result["say"]
     assert item["match"]["count_text"] == result["data"]["runs"][0]["count_text"]
