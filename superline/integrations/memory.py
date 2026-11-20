@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import re
+from urllib.parse import unquote
 import uuid
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -315,6 +316,15 @@ def recall_from_lines(lines: list[dict], query: str, limit: int) -> list[dict]:
 
 # --------------------------------------------------------------------------- platform adapter
 
+def _confirm_path(raw: str, base_path: str) -> str:
+    """The platform returns the confirm path URL-encoded (`runtime-note%3A…`). Decode before validating, or every
+    candidate is refused as invalid and no conversation turn is ever confirmed (lab 2026-11-20: 0 % success)."""
+    path = unquote(raw).removeprefix(base_path)
+    if not re.fullmatch(r"/notes/(?!\.{1,2}/)[A-Za-z0-9_.:~-]+/confirm", path):
+        raise Unavailable("memory platform returned an invalid confirmation path")
+    return path
+
+
 class PlatformAdapter:
     """Real HTTP adapter. `base`/`key` default to the lab secrets; tests inject a MockTransport."""
 
@@ -599,9 +609,7 @@ class PlatformAdapter:
                                          confirm["path"], confirm["expectedRevision"])
             if save_candidate is not None:
                 save_candidate(candidate)
-        path = candidate.confirm_path.removeprefix(self.BASE_PATH)
-        if not re.fullmatch(r"/notes/(?!\.{1,2}/)[A-Za-z0-9_.:~-]+/confirm", path):
-            raise Unavailable("memory platform returned an invalid confirmation path")
+        path = _confirm_path(candidate.confirm_path, self.BASE_PATH)
         state, revision, record_ids = await self._confirm_turn(subject, path, candidate.expected_revision, retry=not queued)
         return {"accepted": True, "job_id": candidate.candidate_id, "state": state, "kept": len(messages),
                 "confirmed": state in CONFIRMED_EPISODE_STATES, "revision": revision, "record_ids": record_ids}
@@ -621,9 +629,7 @@ class PlatformAdapter:
         return state
 
     async def turn_record_ids(self, subject, candidate):
-        path = candidate.confirm_path.removeprefix(self.BASE_PATH)
-        if not re.fullmatch(r"/notes/(?!\.{1,2}/)[A-Za-z0-9_.:~-]+/confirm", path):
-            raise Unavailable("memory platform returned an invalid confirmation path")
+        path = _confirm_path(candidate.confirm_path, self.BASE_PATH)
         _, _, record_ids = await self._confirm_turn(subject, path, candidate.expected_revision, retry=False)
         return record_ids
 
