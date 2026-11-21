@@ -164,5 +164,7 @@ def test_lab_receipt_counts_source_items_in_system_wording(client, monkeypatch):
     response = decide(client, proposal, request_id="s15-labs-receipt").json()
     assert response["receipt"]["written_items"] == 2 and response["receipt"]["written"] == 3
     assert response["receipt"]["message"] == "已写入 2 项化验结果"
-    assert response["say"] == response["receipt"]["message"]
-    assert decide(client, proposal, request_id="s15-labs-receipt").json()["say"] == response["say"]
+    assert response["status"] == "partial" and response["say"] == "已写入 2 项化验结果，其余项目未写入。"
+    replay = decide(client, proposal, request_id="s15-labs-receipt").json()
+    assert replay["status"] == "already_recorded" and replay["receipt"] == response["receipt"]
+    assert replay["say"] == "这份化验单已处理，原来已写入 2 项化验结果。"

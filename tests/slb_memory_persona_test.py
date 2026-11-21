@@ -320,7 +320,7 @@ async def test_persona_uses_one_native_confirmation(setup):
     client, _ = setup
     response = await client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer slb-phone"})
     persona = response.json()["assistant"]["persona_prompt"]
-    assert "信息够了就直接调用 booking_propose 或 trial_match_start" in persona
+    assert "信息够了就调用本轮的预约工具或核对工具" in persona
     assert "聊天里不要再问" in persona and "确认卡" in persona
     assert "只问一次具体缺什么" in persona
     assert "绝不替他提交" in persona

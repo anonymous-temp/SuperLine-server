@@ -69,15 +69,20 @@ def reminder(patient, args):
         # Natural-key guard: the same reminder (same time, same text once whitespace is ignored) is set only once,
         # even when the model retries with a new request id.
         norm = "".join(args["text"].split())
-        for row in conn.execute("SELECT id, text FROM reminders WHERE patient=? AND at=? AND fired_at IS NULL", (patient, when)):
-            if "".join(str(row[1]).split()) == norm:
-                return {"data": {"id": row[0], "at": when, "text": row[1], "status": "already_set"},
+        for row in conn.execute(
+            "SELECT id, at, text, created_at FROM reminders WHERE patient=? AND at=? AND fired_at IS NULL",
+            (patient, when),
+        ):
+            if "".join(row["text"].split()) == norm:
+                return {"data": {**dict(row), "status": "already_set"},
                         "say": "这个提醒已经设过了，不用再设。"}
+        created_at = clock.real.iso(now)
         reminder_id = conn.execute(
             "INSERT INTO reminders(patient,at,text,created_at) VALUES (?,?,?,?)",
-            (patient, when, args["text"], clock.real.iso(now)),
+            (patient, when, args["text"], created_at),
         ).lastrowid
-        return {"data": {"id": reminder_id, "at": when, "text": args["text"]}, "say": "提醒已设置。"}
+        return {"data": {"id": reminder_id, "at": when, "text": args["text"], "created_at": created_at},
+                "say": "提醒已设置。"}
 
     return ledger.write(patient, args["request_id"], "reminder_set", operation, arguments=args)
 

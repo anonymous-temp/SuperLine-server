@@ -282,12 +282,50 @@ async def call_tool(request, params):
             warnings.append(f"其余忽略参数共 {len(extra) - 9} 项")
         with activity.tool_call(request.state.patient):
             result = await run_handler(request, name, args, spec, reason)
+        if isinstance(result, dict) and result.get("duplicate"):
+            if name == "reminder_set":
+                data = result["data"]
+                if "created_at" not in data:
+                    row = db.connect().execute(
+                        "SELECT created_at FROM reminders WHERE patient=? AND id=?",
+                        (request.state.patient, data.get("id")),
+                    ).fetchone()
+                    if row:
+                        data["created_at"] = row["created_at"]
+                result["say"] = "这个提醒已经设过了，不用再设。"
+            elif name == "mem_remember":
+                stage = result.get("data", {}).get("save_stage")
+                if stage == "saving":
+                    result["say"] = "已收到过这条保存请求，当时仍在保存。"
+                elif stage == "local_accepted":
+                    result["say"] = "已接收过这条记忆，请查看同步结果。"
+                elif stage == "platform_readable":
+                    result["say"] = "这句话已记过。"
+            elif name == "booking_submit":
+                result["say"] = "这份预约已提交过，请查看已有预约。"
+            elif name == "booking_propose":
+                from ..hospital import bookings
+
+                proposal = bookings.proposal(request.state.patient, result["data"]["proposal_id"])
+                status = proposal["status"]
+                if status == "held":
+                    result["say"] = "已有这份预约方案，仍在等待您确认。"
+                else:
+                    result.pop("card", None)
+                    result.pop("cards", None)
+                    result["data"].update(status=status, booking_ids=proposal["booking_ids"])
+                    result["say"] = {"declined": "好，那先不约了。", "expired": "这份预约方案已过期。",
+                                     "submitted": "这份预约已提交过，请查看已有预约。"}[status]
         stamp = datetime.fromisoformat(result["as_of"]) if name in overview.HANDLERS else None
         body = _envelope(result, warnings, stamp=stamp)
         _json(body)
     except ledger.RuleError as exc:
         result = {"error": exc.error}
-        if exc.error["code"].startswith("confirm_"):
+        if name == "mem_remember" and exc.error.get("stage") == "unavailable":
+            result["say"] = "记忆服务暂时不可用，这次还无法确认保存结果。"
+        elif exc.error.get("stage") in {"unknown", "unavailable"} or exc.error.get("closed_reason"):
+            result["say"] = exc.message
+        elif exc.error["code"].startswith("confirm_"):
             result["say"] = confirmations.PROMPT
         body = _envelope(result, warnings)
     except (Unavailable, NotImplementedError):

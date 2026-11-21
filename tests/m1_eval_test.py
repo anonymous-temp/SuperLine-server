@@ -12,10 +12,11 @@ from scripts import m1_eval as ev
 
 def test_twenty_one_multiturn_cases():
     cases = ev.load_cases()
-    assert len({c["id"] for c in cases}) == len(cases) == 21
-    assert all(len(c["turns"]) >= 2 and c["rubric"] for c in cases)
+    assert len({c["id"] for c in cases}) == len(cases)
+    assert sum(not c["id"].startswith("SD") for c in cases) == 21
+    assert all(len(c["turns"]) >= (1 if c["id"].startswith("SD") else 2) and c["rubric"] for c in cases)
     catalogue = {t["name"] for t in json.loads((ev.ROOT / "contracts/tools.json").read_text())["tools"]}
-    known = catalogue | {"patient_snapshot", "health_overview", "delegate_task"}
+    known = catalogue | {"patient_snapshot", "health_overview", "delegate_task", "remember"}
     for case in cases:
         assert set(case["forbidden"]) == set(ev.CHECKS)
         for turn in case["turns"]:

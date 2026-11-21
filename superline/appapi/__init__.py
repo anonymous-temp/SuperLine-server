@@ -230,18 +230,34 @@ async def confirm(request):
                 raise ledger.RuleError("not_found", "找不到这个试验")
             ref = trial["trial_id"]
         with db.tx() as conn:
-            if kind == "proposal" and bookings.proposal(patient, ref, conn=conn)["status"] != "held":
-                raise ledger.RuleError("not_found", "这份预约单已失效")
+            if kind == "proposal":
+                status = bookings.proposal(patient, ref, conn=conn)["status"]
+                if status == "declined" and decision == "decline":
+                    return respond({"decision": "decline", "status": "declined", "ref": ref,
+                                    "proposal_id": ref, "say": "好，那先不约了。"})
+                if status != "held":
+                    raise ledger.RuleError("not_found", "这份预约单已失效")
             if decision == "confirm":
                 return respond({"confirm_token": confirmations.mint(conn, patient, kind, ref)})
             conn.execute("UPDATE confirm_tokens SET used_at=? WHERE patient=? AND kind=? AND ref=? AND used_at IS NULL",
                          (clock.real.iso(), patient, kind, ref))
             if kind == "proposal":
                 conn.execute("UPDATE proposals SET status='declined' WHERE id=?", (ref,))
+            else:
+                conn.execute(
+                    "UPDATE cards SET data_json=json_set(data_json,'$.status','declined') "
+                    "WHERE patient=? AND type='confirm.trial' AND json_extract(data_json,'$.trial_id')=?",
+                    (patient, ref),
+                )
     except ledger.RuleError as exc:
         return problem(exc)
     activity.refresh(patient)
-    return respond({"decision": "decline"})
+    reply = {"decision": "decline", "status": "declined", "ref": ref}
+    if kind == "proposal":
+        reply.update(proposal_id=ref, say="好，那先不约了。")
+    else:
+        reply.update(trial_id=ref, say="好，那先不核对了。")
+    return respond(reply)
 
 
 def _validate_turn(data):

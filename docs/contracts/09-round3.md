@@ -137,3 +137,31 @@ outside quiet hours.
 | A8 | voice protocol adapter for the company service |
 
 Round 3 final additions: the snapshot `text` starts with the current Shanghai date-time and weekday ("现在是 2026-11-20 17:24（星期五）"); `reminder_set` takes `in_minutes` (1–1440) or `at`; `mem_remember` answers `saving` within about 3 s and finishes in the background; lab cards show a neutral display name for machine file names; frontier items group repeated reports (`also_count`) and hide basic/animal/cell research; trial matching tolerates about 5 minutes of polling outages before failing.
+
+## 9. Action receipts
+
+- `reminder_set` returns `id`, `at`, `text`, and `created_at` from the reminder row. For relative requests
+  `at - created_at` is the requested interval on a new reminder. Existing or replayed reminders retain their
+  original creation time. Legacy cache entries are backfilled from the row when available.
+- `mem_remember` retains `status`, `pending`, and `line_id` where applicable. Use `data.save_stage` for
+  `saving` (background write), `local_accepted` (the server mirror accepted the statement), or
+  `platform_readable` (the mirror has a read-backed platform record, identified by `readable_line_id`).
+  An adapter reporting completion can still precede a readable record. A policy refusal such as a ledger fact
+  has `save_stage: "not_remembered"`; a capability failure has `ok: false` and
+  `error.code: "unavailable"` with `error.stage: "unavailable"`. A cached receipt describes its original
+  stage. Obtain a fresh read to check later visibility.
+- `booking_propose` answers `awaiting_confirmation` with `proposal_id` and a card reference. A proposal
+  replay reflects a later decline, expiry, or submission without reopening the card. `booking_submit`
+  reports `submitted`, the same `proposal_id` and the committed `booking_ids`. Booking is atomic.
+  If a submission response is lost, inspect the existing proposal through `GET /app/v1/proposals/{id}`
+  before issuing another write. Successful confirmation API declines report `status: "declined"`,
+  the reference and a corresponding `say`.
+- Trial start receipts identify the `trial_id`, and carry `job_id` only when a job exists. Read
+  `status`, `already` and `historical` together. A failed-to-confirm upstream submission has
+  `error.stage: "unknown"` and `error.trial_id`; check current progress before requesting a new job.
+  Replaying a declined trial card with the same request ID reports the decline without returning the card.
+  Booking and trial cards still need explicit native confirmation.
+- Lab confirmation returns its `proposal_id` and `receipt.written_items` / `receipt.fact_ids`.
+  The response distinguishes a decline, a partial write, a complete write and an already recorded result.
+  `say` describes the observed business outcome. Consumers should derive spoken text from the structured
+  evidence for each item. `ok` retains its MCP envelope meaning and `duplicate` identifies request replay.

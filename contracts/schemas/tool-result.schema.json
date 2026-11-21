@@ -22,13 +22,50 @@
    "type": "string",
    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\+08:00$"
   },
-  "data": {},
+  "data": {
+   "description": "Tool-specific result. Receipt fields are additive and old results may omit them.",
+   "properties": {
+    "save_stage": {
+     "enum": ["saving", "local_accepted", "platform_readable", "not_remembered"]
+    },
+    "readable_line_id": {
+     "type": "string",
+     "pattern": "^mem:(?!pending-).+"
+    }
+   },
+   "allOf": [
+    {
+     "if": {"type": "object", "required": ["id", "at", "text"]},
+     "then": {"properties": {"created_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\+08:00$"
+     }}}
+    },
+    {
+     "if": {"type": "object", "required": ["save_stage"], "properties": {"save_stage": {"const": "platform_readable"}}},
+     "then": {"required": ["readable_line_id"]}
+    },
+    {
+     "if": {"type": "object", "required": ["trial_id", "status"]},
+     "then": {"properties": {"already": {"type": "boolean"}, "historical": {"type": "boolean"},
+                              "job_id": {"type": "string"}}}
+    },
+    {
+     "if": {"type": "object", "required": ["proposal_id"]},
+     "then": {"properties": {"booking_ids": {"type": "array", "items": {"type": "string"}}}}
+    }
+   ]
+  },
   "say": {
    "type": "string"
   },
   "card": {
    "type": "string",
    "pattern": "^card_[0-9a-f]{12}$"
+  },
+  "cards": {
+   "type": "array",
+   "items": {"type": "string", "pattern": "^card_[0-9a-f]{12}$"}
   },
   "warnings": {
    "type": "array",
@@ -66,6 +103,10 @@
     },
     "retry": {
      "type": "boolean"
+    },
+    "stage": {
+     "description": "Business evidence for an unavailable capability or an unconfirmed submission.",
+     "enum": ["unavailable", "unknown"]
     }
    }
   }

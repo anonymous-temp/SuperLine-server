@@ -46,7 +46,7 @@ def test_tool_groups_cover_catalogue_once():
 
 def test_persona_priorities_and_card_rules():
     assert PERSONA.index("手机") < PERSONA.index("病程")
-    for term in ("上网", "文件", "提醒", "屏幕", "health_overview", "状态快照", "估计", "确认卡"):
+    for term in ("上网", "文件", "提醒", "屏幕", "健康总览工具", "状态快照", "估计", "确认卡"):
         assert term in PERSONA
     assert not re.search(r"superline-card|card_[a-z0-9]|卡片标记|每句.{0,8}(周叔|称呼)", PERSONA)
 

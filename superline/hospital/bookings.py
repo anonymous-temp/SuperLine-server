@@ -144,7 +144,7 @@ def propose(patient, args):
         expires = clock.real.iso(now + timedelta(minutes=HOLD_MINUTES))
         conn.execute("INSERT INTO proposals(id,patient,items_json,status,created_at,expires_at) VALUES (?,?,?,'held',?,?)",
                      (ref, patient, json.dumps(items, ensure_ascii=False), clock.real.iso(now), expires))
-        data = {"proposal_id": ref, "items": items, "expires_at": expires,
+        data = {"proposal_id": ref, "status": "awaiting_confirmation", "items": items, "expires_at": expires,
                 "total_on_site_min_est": capacity.simulate(items)["minutes_median"],
                 "what_happens": "确认后预约生效，请按时到院。"}
         card = store.create_card(patient, "confirm.booking", "请确认预约", data, conn=conn)

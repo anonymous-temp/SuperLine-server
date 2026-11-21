@@ -18,6 +18,7 @@ log = logging.getLogger("superline.trials")
 
 from ..appapi import confirmations, cards as cards_mod
 from ..appapi import inbox as inbox_mod
+from ..appapi.store import get_card
 from .registry import ToolError
 
 NOTICE = cat.NOTICE
@@ -262,7 +263,7 @@ async def trial_match_start(ctx, args: dict) -> dict:
     if "confirm_token" not in args:
         summary = cat.consent_summary(trial_id, store, trial=trial)
         card = cards_mod.create(ctx.patient, "confirm.trial", summary["title"], summary)
-        return {"data": {"status": "awaiting_confirmation", "trial_id": trial_id},
+        return {"data": {"status": "awaiting_confirmation", "trial_id": trial_id, "already": False, "historical": False},
                 "card": card, "cards": [card], "say": "请在确认卡上选择是否开始逐条核对。"}
     confirmations.consume(ctx.patient, "trial", trial_id, args["confirm_token"])
     minutes = cat.match_duration(trial, store)
@@ -273,25 +274,33 @@ async def trial_match_start(ctx, args: dict) -> dict:
             if not _current(j, trial=trial):
                 continue
             if j["status"] in ("queued", "running"):
-                return {"data": {**_run_summary(j), "already": True, "duration_min_est": minutes},
-                        "say": f"《{title}》的核对已安排，开始后{eta}出结果，我会告诉您。{NOTICE}。",
+                progress = "已在排队" if j["status"] == "queued" else "正在逐条核对"
+                return {"data": {**_run_summary(j), "already": True, "historical": False, "duration_min_est": minutes},
+                        "say": f"《{title}》的核对{progress}，沿用原来的任务。{NOTICE}。",
                         "as_of": clock.real.iso()}
             if j["status"] == "done":
                 s = _run_summary(j)
-                return {"data": {**s, "already": True}, "say": f"《{title}》已经核对过了，{s['verdict_zh']}。{NOTICE}。",
+                return {"data": {**s, "already": True, "historical": False},
+                        "say": f"《{title}》已经核对过了，{s['verdict_zh']}。{NOTICE}。",
                         "as_of": clock.real.iso()}
     summary = cat.patient_summary(ctx.patient)
     try:
         async with asyncio.timeout(START_TIMEOUT):
             r = await ad.start(summary, trial, patient=ctx.patient)
-    except (TimeoutError, Unavailable) as e:
-        log.warning("could not start trial matching: %s", type(e).__name__)
-        raise ToolError("unavailable", matching.failure_message("unavailable"), retry=True) from None
+    except TimeoutError:
+        log.warning("timed out waiting for trial submission")
+        raise ToolError("unavailable", "核对请求已尝试提交，现在还无法确认是否受理。请先查看核对进度。",
+                        stage="unknown", trial_id=trial_id) from None
+    except Unavailable:
+        log.warning("trial matching service unavailable")
+        raise ToolError("unavailable", matching.failure_message("unavailable"), retry=True,
+                        stage="unavailable", trial_id=trial_id) from None
     pos = r.get("queue_position", 0)
     data = {"job_id": r["job_id"], "trial_id": trial_id, "title": title, "status": r["status"],
-            "queue_position": pos, "eta_min": [minutes, minutes], "duration_min_est": minutes, "notice": NOTICE}
-    say = (f"《{title}》已安排逐条核对，{eta}出结果，我会告诉您。" if pos == 0 else
-           f"《{title}》正在排队，轮到后{eta}出结果，我会告诉您。") + NOTICE + "。"
+            "queue_position": pos, "eta_min": [minutes, minutes], "duration_min_est": minutes, "notice": NOTICE,
+            "already": False, "historical": False}
+    progress = "正在逐条核对" if r["status"] == "running" else f"已进入核对队列，开始后预计{eta}出结果"
+    say = f"《{title}》{progress}。{NOTICE}。"
     return {"data": data, "say": say, "as_of": clock.real.iso()}
 
 
@@ -305,12 +314,21 @@ def _historical_say(job, title):
 
 
 def refresh_start_replay(patient, result):
-    job_id = result.get("data", {}).get("job_id")
+    data = result.get("data", {})
+    job_id = data.get("job_id")
+    if data.get("status") == "awaiting_confirmation":
+        card = get_card(patient, result["card"]) if result.get("card") else None
+        if card and card["data"].get("status") == "declined":
+            return {key: value for key, value in result.items() if key not in {"card", "cards"}} | {
+                "data": {**data, "status": "declined", "already": True}, "say": "好，那先不核对了。"}
+        return {**result, "data": {**data, "already": True},
+                "say": "已生成这项核对的确认卡，仍需您本人确认。"}
     store = _store(adapter()) if job_id else None
     job = store.get(job_id) if store else None
     if not job or job["patient"] != patient or job["status"] == "failed" or _current(job):
-        return result
-    run = _run_summary(job, historical=True, with_criteria=False)
+        return {**result, "data": {**data, "already": True},
+                "say": "这项核对已经提交过。请查看已有核对进度。"} if job_id else result
+    run = {**_run_summary(job, historical=True, with_criteria=False), "already": True}
     return {**result, "data": run, "say": _historical_say(job, run["title"])}
 
 

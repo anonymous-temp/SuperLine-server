@@ -526,7 +526,7 @@
    "name": "booking_propose",
    "title": "提出预约",
    "group": "schedule",
-   "description": "在临江医院锁定时段并生成待确认的预约方案。不会提交；提交要他在 Super-Line 里点确认。",
+   "description": "在临江医院保留时段并生成待确认的预约方案，回执含 proposal_id 和确认卡。只有他在 Super-Line 里点确认后才提交。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -586,7 +586,7 @@
    "name": "booking_submit",
    "title": "提交预约",
    "group": "schedule",
-   "description": "提交一个已经由他确认过的预约方案。没有确认凭证会被拒绝；不要自己编造凭证。",
+   "description": "提交一个已经由他确认过的预约方案。没有确认凭证会被拒绝；不要自己编造凭证。成功回执含 proposal_id、booking_ids 和 submitted 状态。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -621,7 +621,7 @@
    "name": "reminder_set",
    "title": "设提醒",
    "group": "schedule",
-   "description": "设一个提醒，到点由 Super-Line 提醒他。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。",
+   "description": "设一个提醒，到点由 Super-Line 提醒他。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。回执含 id、at、text 和实际创建时间 created_at。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -682,7 +682,7 @@
    "name": "mem_remember",
    "title": "记住",
    "group": "memory",
-   "description": "他明确要你记住的一件事（习惯、偏好、家里情况、称呼）。病程数据不要记在这里，记进账本。",
+   "description": "他明确要你记住的一件事（习惯、偏好、家里情况、称呼）。病程数据归账本。回执的 save_stage 区分正在保存、服务端接收待同步和平台确认可读；无法保存或未归入记忆时如实说明。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -905,7 +905,7 @@
    "name": "trial_match_start",
    "title": "发起逐条核对",
    "group": "trials",
-   "description": "他同意后，对一个试验逐条核对入选和排除标准（在平台上进行，要几分钟）。需要他在 Super-Line 里确认。",
+   "description": "为一个指定试验发起逐条核对。先生成本人确认卡；他同意后向平台提交。回执保留 trial_id、实际 job_id（如已分配）、status、already 和 historical。",
    "inputSchema": {
     "type": "object",
     "properties": {

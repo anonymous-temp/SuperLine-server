@@ -403,7 +403,7 @@ def decide(patient, ref, decision, request_id):
             raise ledger.RuleError("not_found", "找不到这份化验确认单")
         if row["decision"] is not None:
             if decision == row["decision"]:
-                return {**json.loads(row["result_json"]), "receipt": _receipt(row)}
+                return {**json.loads(row["result_json"]), "receipt": _receipt(row), "already": True}
             raise ledger.RuleError("confirm_invalid", "这份化验确认单已处理")
         if _status(row) == "expired":
             raise ledger.RuleError("confirm_expired", "确认已过期，请重新上传报告")
@@ -428,8 +428,21 @@ def decide(patient, ref, decision, request_id):
         row = _find(db.connect(), patient, "proposal_id", ref)
         if row:
             result["receipt"] = _receipt(row)
-    if count := result["receipt"]["written_items"]:
+    count = result["receipt"]["written_items"]
+    if decision == "decline":
+        result.update(status="declined", say="好，这份化验单没有写入病程。")
+    elif result.get("status") == "already_recorded":
+        result["say"] = "这些日期已有相关化验记录，这次没有重复写入。"
+    elif count:
         message = _written_message(count)
         result["receipt"]["message"] = message
-        result["say"] = message
+        row = _find(db.connect(), patient, "proposal_id", ref)
+        partial = row and any(not item.get("writable") for item in json.loads(row["items_json"]))
+        if result.get("duplicate") or result.get("already"):
+            result.update(status="already_recorded", say=f"这份化验单已处理，原来{message}。")
+        elif partial:
+            result.update(status="partial", say=f"{message}，其余项目未写入。")
+        else:
+            result.update(status="written", say=message)
+    result["proposal_id"] = ref
     return result

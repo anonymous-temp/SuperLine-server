@@ -363,8 +363,9 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
         raise ToolError("invalid_argument", "category 只能是 about、habit、doing。")
 
     def saving():
-        return {"data": {"status": "saving", "category": category or infer_category(source_text or text), "pending": True},
-                "say": "正在记下，写好后可以在“我的记忆”里查看。", "as_of": clock.real.iso()}
+        return {"data": {"status": "saving", "save_stage": "saving",
+                         "category": category or infer_category(source_text or text), "pending": True},
+                "say": "正在保存这件事。", "as_of": clock.real.iso()}
 
     acknowledged = False
     show_pending = None
@@ -396,16 +397,30 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
         task.add_done_callback(confirm)
         return saving()
     except ToolError as exc:
+        if exc.code == "unavailable":
+            raise ToolError("unavailable", exc.message, retry=exc.retry, stage="unavailable") from None
         if exc.error.get("reason") != "ledger_fact":
             raise
-        return {"data": {"status": "not_remembered", "reason": "ledger_fact", "use_tool": "ledger_add"},
+        return {"data": {"status": "not_remembered", "save_stage": "not_remembered",
+                         "reason": "ledger_fact", "use_tool": "ledger_add"},
                 "say": LEDGER_REFUSAL, "as_of": clock.real.iso()}
     if r.get("saving"):
         return saving()
-    return {"data": {"status": "remembered", "line_id": r["line_id"], "category": r["category"],
-                     "pending": bool(r.get("pending", True))},
-            "say": "这句话已记过。" if r.get("already") else "已经记下，可以在“我的记忆”里看到。",
-            "as_of": clock.real.iso()}
+    # A completed platform submission can still lack a readable record.
+    readable = next((line["line_id"] for line in mirror.active(mirror.state(ctx.patient)["snapshot"])
+                     if not line.get("pending") and not line["line_id"].startswith("mem:pending-")
+                     and (line["line_id"] == r["line_id"] or
+                          (r.get("message_id") and line.get("message_id") == r["message_id"]))), None)
+    already = bool(r.get("already"))
+    data = {"status": "remembered", "line_id": r["line_id"], "category": r["category"],
+            "pending": bool(r.get("pending", True)), "already": already,
+            "save_stage": "platform_readable" if readable else "local_accepted"}
+    if readable:
+        data["readable_line_id"] = readable
+        say = "这句话已记过。" if already else "已经记下，可以在“我的记忆”里看到。"
+    else:
+        say = "服务端之前已接收这条记忆，还在同步。" if already else "服务端已接收这条记忆，还在同步。"
+    return {"data": data, "say": say, "as_of": clock.real.iso()}
 
 
 async def mem_recall(ctx: ToolContext, args: dict) -> dict:
@@ -648,7 +663,7 @@ async def _remember_line(patient, text, category, source_text, request_id, epoch
         if key and key in (line.get("remember_key"), _remember_key(line["text"])):
             return {"line_id": line["line_id"], "category": line["category"],
                     "pending": bool(line.get("pending")), "saving": bool(line.get("saving")),
-                    "already": True}
+                    "already": True, "message_id": line.get("message_id")}
     said_at = clock.real.iso()
     provisional = f"mem:pending-{request_id}" if request_id else None
 
