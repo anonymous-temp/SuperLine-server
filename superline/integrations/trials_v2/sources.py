@@ -235,6 +235,8 @@ class RegistryClient:
     async def ct_details(self, ids):
         rows, errors = [], Counter()
         for tid in ids:
+            # EviMed reports ClinicalTrials.gov numbers in lower case ("nct0…"); the registry answers in upper case.
+            tid = str(tid).strip().upper()
             await self.ct_slot()
             try:
                 response = await self.http.get(f"{self.ct_url}/{tid}")
