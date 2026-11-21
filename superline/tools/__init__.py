@@ -307,6 +307,7 @@ async def call_tool(request, params):
                 from ..hospital import bookings
 
                 proposal = bookings.proposal(request.state.patient, result["data"]["proposal_id"])
+                result["data"]["items"] = proposal["items"]
                 status = proposal["status"]
                 if status == "held":
                     result["say"] = "已有这份预约方案，仍在等待您确认。"

@@ -40,6 +40,11 @@ Everything in v1 stays (old apps keep working). New top-level fields:
 
 - `clock.mode` is `real` for the phone patient. The time machine moves only the star-map simulation; it never changes
   what the phone sees (dates in chat, reminders, frontier windows, pages). `/app/v1/today` follows the same clock.
+- Bootstrap adds `clock.date_table`, an array of 14 Chinese display lines beginning on the Shanghai date in
+  `clock.today`. Each line has the form `MM-DD 周X（…）`. The week starts on Monday. The first three entries
+  include 今天, 明天, or 后天 alongside the week label, so a date such as `11-23 周一（后天、下周一）`
+  can be found by either reference. The week label is 本周X, 下周X, or 下下周X. Both existing `today` fields
+  remain ISO date strings.
 - The voice URLs come only from bootstrap (no default in the APK that could fall back to `.129` or `staic.evimed.com`).
   The app connects to the voice service directly (plain `ws://`, cleartext is allowed); the server never proxies audio.
 - The app never calls `documents/extract` itself: uploads go to our server (§5).
@@ -69,6 +74,8 @@ Missing values are `null`, never invented. The app puts `text` into the system c
 (refresh when older than 60 s or after any write tool). MCP tool `health_overview` answers broad questions
 ("最近身体情况怎么样") in one call: snapshot + recent trends per category (pads, PSA, testosterone, scales, side
 effects) + what is due, each with dates and sources.
+The snapshot text inserts all 14 date-table lines immediately after the current Shanghai time, using the same
+format as bootstrap. The persona directs the model to look up dates in this table.
 
 ## 4. Trial card v2
 
@@ -172,6 +179,13 @@ Round 3 final additions: the snapshot `text` starts with the current Shanghai da
   If a submission response is lost, inspect the existing proposal through `GET /app/v1/proposals/{id}`
   before issuing another write. Successful confirmation API declines report `status: "declined"`,
   the reference and a corresponding `say`.
+- `sched_constraints` returns the queried ISO `data.date` and a Chinese `data.weekday` such as `周一`.
+  `booking_propose` returns the ISO `date` and Chinese `weekday` on each item; an unavailable slot
+  identifies the rejected date in `error.date` and `error.weekday`. The date and weekday appear together
+  as `2026-11-23 周一` in the corresponding user-facing text. For the same service and date at the same
+  reservation state and time, rejected-proposal suggestions are a subset of the times in
+  `sched_constraints.data.available_times`. Both use remaining capacity after live holds and confirmed
+  bookings. A named clinic doctor narrows the suggestions to that doctor's slots.
 - Trial start receipts identify the `trial_id`, and carry `job_id` only when a job exists. Read
   `status`, `already` and `historical` together. A failed-to-confirm upstream submission has
   `error.stage: "unknown"` and `error.trial_id`; check current progress before requesting a new job.

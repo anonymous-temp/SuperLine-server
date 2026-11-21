@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta
 
 from .. import clock, db, ledger
+from ..appapi.date_context import weekday
 from ..hospital import bookings, capacity
 from .memory import local_habits
 
@@ -16,7 +17,8 @@ def _preferences(patient):
 
 
 async def constraints(patient, args):
-    when = date.fromisoformat(ledger.observed(args.get("date"), allow_future=True)[:10])
+    now = clock.real.now()
+    when = date.fromisoformat(ledger.observed(args["date"], allow_future=True)[:10]) if "date" in args else now.date()
     services = dict.fromkeys(args.get("services") or capacity.SERVICES)
     hours, times, reasons = {}, {}, {}
     for service in services:
@@ -26,15 +28,18 @@ async def constraints(patient, args):
                           "last_slot": None if reason else spec["times"][-1],
                           "prep": spec["prep"], "place": spec["place"],
                           "open": reason is None, "closed_reason": reason}
-        times[service] = list(dict.fromkeys(item["time"] for item in bookings.slots(service, when))) if not reason else []
+        slots = bookings.slots(service, when, now=now) if reason is None else []
+        times[service] = list(dict.fromkeys(item["time"] for item in slots))
     open_day = any(reason is None for reason in reasons.values())
-    next_injection = bookings.next_injection(patient)
-    return {"data": {"date": when.isoformat(), "services": hours, "open": open_day,
-                     "closed_reason": None if open_day else next(iter(reasons.values())),
-                     "available_times": times, "next_injection": next_injection["date"] if next_injection else None,
-                     "injection_cycle_days": bookings.INJECTION_CYCLE_DAYS
-                     if next_injection and next_injection["source"] == "injection_schedule" else None,
-                     "fasting_hours": 8 if "lab" in services else None, "preferences": _preferences(patient)}}
+    next_injection = bookings.next_injection(patient, now=now)
+    name = weekday(when)
+    data = {"date": when.isoformat(), "weekday": name, "services": hours, "open": open_day,
+            "closed_reason": None if open_day else next(iter(reasons.values())),
+            "available_times": times, "next_injection": next_injection["date"] if next_injection else None,
+            "injection_cycle_days": bookings.INJECTION_CYCLE_DAYS
+            if next_injection and next_injection["source"] == "injection_schedule" else None,
+            "fasting_hours": 8 if "lab" in services else None, "preferences": _preferences(patient)}
+    return {"data": data, "say": f"{data['date']} {name}。"}
 
 
 def rollout(patient, args):

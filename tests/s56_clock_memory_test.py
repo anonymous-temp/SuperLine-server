@@ -41,7 +41,10 @@ def test_time_machine_changes_star_map_and_leaves_patient_clock_and_reminders_al
         today = client.get("/app/v1/today", headers=DEVICE).json()
         assert today == {"server_time": "2026-11-20T09:00:00+08:00", "today": "2026-11-20"}
         boot = client.get("/app/v1/bootstrap", headers=DEVICE).json()
-        assert boot["clock"] == {"mode": "real", "tz": "Asia/Shanghai", **today}
+        phone_clock = boot["clock"]
+        expected_clock = {"mode": "real", "tz": "Asia/Shanghai", **today}
+        assert {key: phone_clock[key] for key in expected_clock} == expected_clock
+        assert phone_clock["date_table"][0] == "11-20 周五（今天、本周五）"
         assert call(client, "today")["data"]["date"] == today["today"]
         assert get_page(client, "foryou")["today"] == today["today"]
         assert not client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]

@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 from .. import clock, db, ids, ledger
 from ..appapi import activity, confirmations, store
+from ..appapi.date_context import weekday
 from . import capacity
 
 HOLD_MINUTES = 30
@@ -27,17 +28,19 @@ def init():
     """)
 
 
-def held(conn):
-    return conn.execute("SELECT id,items_json FROM proposals WHERE status='held' AND expires_at>?", (clock.real.iso(),))
-
-
-def reserved_slots(conn, day):
-    reservations = Counter()
-    for row in conn.execute("SELECT service,date,time,dept FROM bookings WHERE date=? AND status='booked'", (day,)):
-        reservations[(row["service"], row["date"], row["time"], row["dept"] if row["service"] == "clinic" else None)] += 1
-    for row in held(conn):
-        reservations.update(capacity.slot_key(item) for item in json.loads(row["items_json"]) if item["date"] == day)
-    return reservations
+def reserved_slots(conn, day, now):
+    # Read both states in one snapshot so a concurrent submission is counted once.
+    rows = conn.execute(
+        """SELECT service, time, CASE WHEN service='clinic' THEN dept END AS doctor
+             FROM bookings WHERE date=? AND status='booked'
+           UNION ALL
+           SELECT json_extract(item.value, '$.service'), json_extract(item.value, '$.time'),
+                  json_extract(item.value, '$.doctor')
+             FROM proposals, json_each(proposals.items_json) AS item
+            WHERE status='held' AND expires_at>? AND json_extract(item.value, '$.date')=?""",
+        (day, clock.real.iso(now), day),
+    )
+    return Counter((row["service"], day, row["time"], row["doctor"]) for row in rows)
 
 
 def make_item(service, day, time, doctor=None):
@@ -49,23 +52,23 @@ def make_item(service, day, time, doctor=None):
     return item
 
 
-def slots(service, day, *, conn=None):
+def slots(service, day, *, conn=None, now=None):
     conn = conn or db.connect()
+    now = now or clock.real.now()
     day = day.isoformat()
-    taken = reserved_slots(conn, day)
+    taken = reserved_slots(conn, day, now)
     doctors = list(capacity.DOCTORS) if service == "clinic" else [None]
     result = []
     for time in capacity.SERVICES[service]["times"]:
         for doctor in doctors:
             item = make_item(service, day, time, doctor)
-            left = capacity.available(item, taken[capacity.slot_key(item)])
+            left = capacity.available(item, taken[capacity.slot_key(item)], now=now)
             if left:
                 result.append({**item, "remaining": left})
     return result
 
 
-def _slot_error(service, day, time, doctor, options, *, conn):
-    now = clock.real.now()
+def _slot_error(service, day, time, doctor, options, *, conn, now):
     reason = capacity.closed_reason(day, service, doctor)
     if not reason:
         if day < now.date() or (day == now.date() and time <= now.strftime("%H:%M")):
@@ -80,7 +83,7 @@ def _slot_error(service, day, time, doctor, options, *, conn):
     start = max(day, now.date())
     for offset in range(15):
         when = start + timedelta(days=offset)
-        candidates = options if when == day else slots(service, when, conn=conn)
+        candidates = options if when == day else slots(service, when, conn=conn, now=now)
         if when == day and len(time) == 5 and time[2] == ":" and (time[:2] + time[3:]).isdigit():
             requested = int(time[:2]) * 60 + int(time[3:])
             candidates = sorted(candidates, key=lambda item: abs(capacity.minutes(item["time"]) - requested))
@@ -93,9 +96,13 @@ def _slot_error(service, day, time, doctor, options, *, conn):
         if len(alternatives) >= 3:
             break
     alternatives = alternatives[:3]
-    detail = "、".join(f"{item['date']} {item['time']}" for item in alternatives)
-    message = reason + (f"最近可约时段：{detail}。" if detail else "未来两周内没有可约时段。")
-    return ledger.RuleError("invalid_argument", message, closed_reason=reason, available_times=alternatives)
+    detail = "、".join(
+        f"{item['date']} {weekday(date.fromisoformat(item['date']))} {item['time']}" for item in alternatives
+    )
+    message = f"{day.isoformat()} {weekday(day)} {time}，{reason}"
+    message += f"最近可约时段：{detail}。" if detail else "未来两周内没有可约时段。"
+    return ledger.RuleError("invalid_argument", message, closed_reason=reason, available_times=alternatives,
+                            date=day.isoformat(), weekday=weekday(day))
 
 
 def proposal(patient, ref, *, conn=None):
@@ -107,6 +114,9 @@ def proposal(patient, ref, *, conn=None):
     if status == "held" and row["expires_at"] <= clock.real.iso():
         status = "expired"
     items = json.loads(row["items_json"])
+    for item in items:
+        if "weekday" not in item:
+            item["weekday"] = weekday(date.fromisoformat(item["date"]))
     return {"proposal_id": ref, "status": status, "items": items, "expires_at": row["expires_at"],
             "booking_ids": json.loads(row["booking_ids"] or "[]")}
 
@@ -117,30 +127,34 @@ def propose(patient, args):
         if not 1 <= len(requested) <= 6:
             raise ledger.RuleError("invalid_argument", "一次可保留 1 至 6 个时段")
         items, chosen = [], set()
+        now = clock.real.now()
         for req in requested:
             service, day, time = req["service"], req["date"], req["time"]
             if service not in capacity.SERVICES:
                 raise ledger.RuleError("invalid_argument", "预约项目或时段有误")
             when = date.fromisoformat(ledger.observed(day, allow_future=True)[:10])
+            name = weekday(when)
             if (service, day, time) in chosen:
-                raise ledger.RuleError("invalid_argument", "预约单里有重复时段")
-            options = slots(service, when, conn=conn)
+                raise ledger.RuleError("invalid_argument", f"{when.isoformat()} {name} 的预约时段有重复",
+                                       date=when.isoformat(), weekday=name)
+            options = slots(service, when, conn=conn, now=now)
             doctor = None
             if service == "clinic" and req.get("dept") not in (None, "", "泌尿外科", "泌尿外科门诊"):
                 dept = req["dept"]
                 doctor = next((key for key, spec in capacity.DOCTORS.items() if dept in (key, spec["name"])), None)
                 if not doctor:
-                    raise ledger.RuleError("invalid_argument", "没有找到这位门诊医生。")
+                    raise ledger.RuleError("invalid_argument", f"{when.isoformat()} {name}，没有找到这位门诊医生。",
+                                           date=when.isoformat(), weekday=name)
                 options = [item for item in options if item["doctor"] == doctor]
             choices = [item for item in options if item["time"] == time]
             if not choices:
-                raise _slot_error(service, when, time, doctor, options, conn=conn)
+                raise _slot_error(service, when, time, doctor, options, conn=conn, now=now)
             item = choices[0]
             item.pop("remaining")
+            item["weekday"] = name
             items.append(item)
             chosen.add((service, day, time))
         ref = ids.new_proposal()
-        now = clock.real.now()
         expires = clock.real.iso(now + timedelta(minutes=HOLD_MINUTES))
         conn.execute("INSERT INTO proposals(id,patient,items_json,status,created_at,expires_at) VALUES (?,?,?,'held',?,?)",
                      (ref, patient, json.dumps(items, ensure_ascii=False), clock.real.iso(now), expires))
@@ -148,7 +162,8 @@ def propose(patient, args):
                 "total_on_site_min_est": capacity.simulate(items)["minutes_median"],
                 "what_happens": "确认后预约生效，请按时到院。"}
         card = store.create_card(patient, "confirm.booking", "请确认预约", data, conn=conn)
-        return {"data": data, "card": card, "say": "时段已保留，预约方案在确认卡上。"}
+        days = "、".join(dict.fromkeys(f"{item['date']} {item['weekday']}" for item in items))
+        return {"data": data, "card": card, "say": f"{days} 的时段已保留，预约方案在确认卡上。"}
 
     result = ledger.write(patient, args["request_id"], "booking_propose", operation, arguments=args)
     activity.refresh(patient)

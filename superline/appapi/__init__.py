@@ -16,6 +16,7 @@ from ..medical.persona import PERSONA
 from . import activity, audit, confirmations, store, uploads
 from .audit import AuditRoute as Route
 from .auth import PAGES, device_required, respond
+from .date_context import date_table
 from ..auth import mint_page_token
 
 log = logging.getLogger(__name__)
@@ -105,7 +106,7 @@ async def shutdown():
 
 def bootstrap_clock(stamp):
     return {"mode": "real", "server_time": clock.real.iso(stamp), "today": stamp.date().isoformat(),
-            "tz": clock.WALL_TZ.key}
+            "date_table": date_table(stamp.date()), "tz": clock.WALL_TZ.key}
 
 
 @device_required

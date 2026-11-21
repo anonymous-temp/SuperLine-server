@@ -3,6 +3,7 @@ import json
 from datetime import date, datetime, timedelta
 
 from .. import clock, db, ledger, points
+from ..appapi.date_context import WEEKDAYS, date_table
 from ..hospital import bookings
 from ..integrations import trials_catalogue
 from ..integrations.memory import opening_from_groups
@@ -120,10 +121,12 @@ def _memory(patient, maximum):
     return result
 
 
-def _summary(data):
+def _summary(data, maximum=600):
     now = datetime.fromisoformat(data["as_of"]).astimezone(clock.WALL_TZ)
-    weekday = "一二三四五六日"[now.weekday()]
-    phrases = [f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）"]
+    weekday = WEEKDAYS[now.weekday()]
+    context = "\n".join([f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）。", "未来14天日期表",
+                         *date_table(now.date()), ""])
+    phrases = []
     for key, label in (("pads", "垫片"), ("psa", "总PSA"), ("testosterone", "睾酮"), ("glucose", "空腹血糖")):
         if item := data[key]:
             source = f"（{item['source_label']}）" if item.get("source_label") else ""
@@ -151,9 +154,9 @@ def _summary(data):
             line = memory["doing"][0]
             when = f"（{line['date']}）" if line["date"] else ""
             phrases.append(f"在办 {line['text']}{when}")
-    if len(phrases) == 1:
+    if not phrases:
         phrases.append("暂时没有可用的近况记录")
-    return _compact("。".join(phrases) + "。", 600)
+    return context + _compact("。".join(phrases) + "。", maximum - len(context))
 
 
 def patient_snapshot(patient, *, now=None):
@@ -219,7 +222,7 @@ def _fit_overview(data):
     while size() > MCP_DATA_LIMIT:
         longest = max((rows for rows in series if rows and len(rows) > 1), key=len, default=None)
         if longest is None:
-            snapshot["text"] = _compact(snapshot["text"], 250)
+            snapshot["text"] = _summary(snapshot, maximum=250)
             break
         longest.pop()
         snapshot["text"] = _summary(snapshot)
