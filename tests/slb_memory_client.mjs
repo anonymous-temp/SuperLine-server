@@ -36,12 +36,14 @@ test("memory page renders the local list, refreshes after sync and keeps records
   const content = nodes.get("#memory-groups");
   const payloads = [
     response(local, { syncing: true }),
+    ...Array.from({length: 4}, () => response(local, { syncing: true })),
     response(cloud, { syncing: false }),
     response(cloud, { syncing: false }),
     response(cloud, { syncing: true }),
     response(cloud, { syncing: false, error: { message: "云端暂时没连上，先显示本机记录" } }),
   ];
-  const urls = ["/m/api/memory", "/m/api/memory?poll=1", "/m/api/memory", "/m/api/memory", "/m/api/memory?poll=1"];
+  const urls = ["/m/api/memory", ...Array(5).fill("/m/api/memory?poll=1"),
+    "/m/api/memory", "/m/api/memory", "/m/api/memory?poll=1"];
   const original = { document: globalThis.document, fetch: globalThis.fetch,
     setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
   let poll = null;
@@ -73,6 +75,12 @@ test("memory page renders the local list, refreshes after sync and keeps records
       "- 喜欢听京剧。 - 周末喜欢去公园走走。\n每天散步一会儿。\n- 喜欢喝温水。");
     assert.equal(habits.children.filter(el => el.className === "card-actions").length, 1);
     assert.equal(status.textContent, "正在和云端同步");
+    for (let elapsed = 2500; elapsed <= 10000; elapsed += 2500) {
+      await poll();
+      assert.match(content.text, /喜欢听戏/);
+      assert.equal(status.textContent, "正在和云端同步");
+      assert.equal(status.error, false);
+    }
     await poll();
     assert.match(content.text, /喜欢散步/);
     assert.doesNotMatch(content.text, /喜欢听戏/);

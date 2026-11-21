@@ -227,6 +227,15 @@ class JobStore:
                       f"ROW_NUMBER() OVER (PARTITION BY trial_id {order}) AS rank {source}) WHERE rank=1")
         return [self.get(row[0]) for row in self.conn.execute(f"SELECT job_id {source} {order}", args)]
 
+    def completed_review(self, patient, trial_id, facts_version, criteria_version):
+        row = self.conn.execute(
+            "SELECT r.job_id FROM trial_runs r JOIN trial_run_inputs i USING(job_id) "
+            "WHERE r.patient=? AND r.trial_id=? AND r.status='done' AND i.facts_version=? AND i.criteria_version=? "
+            "ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1",
+            (patient, trial_id, facts_version, criteria_version),
+        ).fetchone()
+        return self.get(row[0]) if row else None
+
     def delete_patient(self, patient: str) -> set[str]:
         """Remove patient-owned rows inside the reset transaction. Project cleanup owns its own rows."""
         c = self.conn
@@ -443,9 +452,14 @@ def public_result(j: dict) -> dict:
         counts = res.get("counts") or {}
         criteria = res.get("criteria") or []
         registry = (j.get("trial_snapshot") or {}).get("registry_eligibility", {})
-        if registry.get("eligibility"):
-            criteria = [{**c, "text": _registered_text(c["text"], c["kind"], registry)} for c in criteria]
-            out["criteria"] = criteria
+        criteria = [
+            {**c, "text": _registered_text(c["text"], c["kind"], registry),
+             "evidence": review_display_text(c.get("evidence"), c["kind"]),
+             "needs": review_display_text(c.get("needs"), c["kind"])}
+            for c in criteria
+        ]
+        out["criteria"] = criteria
+        out["open_questions"] = review_display_value(out["open_questions"])
         if not all(effect in counts for effect in EFFECTS) or any("effect" not in c for c in criteria):
             criteria = [dict(c, effect=_criterion_effect(c["kind"], c["verdict"])) for c in criteria]
             out["criteria"] = criteria
@@ -475,16 +489,43 @@ def _first(d: dict, *keys, default=None):
 
 
 CRITERION_LABEL = re.compile(r"第\s*([1-9][0-9]{0,5})\s*条\s*(入选|纳入|排除)\s*标准")
+CRITERION_REFERENCE = re.compile(r"(?<![A-Za-z0-9_])criterion\s*:\s*([0-9]+)", re.I)
+EVIDENCE_REFERENCE = re.compile(r"(?<![A-Za-z0-9_])e:\d+(?:\.\d+)*", re.I)
+
+
+def _criterion_label(number, kind):
+    labels = {"inclusion": "入选", "exclusion": "排除", "入选": "入选", "排除": "排除"}
+    kind_label = labels.get(kind, "") if isinstance(kind, str) else ""
+    return f"第 {number} 条{kind_label}标准"
+
+
+def review_display_text(text, kind=None):
+    if not isinstance(text, str):
+        return text
+    text = CRITERION_REFERENCE.sub(lambda match: _criterion_label(match[1], kind), text)
+    return EVIDENCE_REFERENCE.sub("相关依据", text)
+
+
+def review_display_value(value, kind=None):
+    """Remove platform references from trial card text, including previously saved cards."""
+    if isinstance(value, dict):
+        kind = value.get("kind", kind)
+        return {key: review_display_value(item, kind) for key, item in value.items()}
+    if isinstance(value, list):
+        return [review_display_value(item, kind) for item in value]
+    return review_display_text(value, kind)
 
 
 def _registered_text(text, kind, registry):
+    if reference := CRITERION_REFERENCE.fullmatch(text.strip()):
+        text = _criterion_label(reference[1], kind)
     label = CRITERION_LABEL.fullmatch(text.strip())
     if label and (label[2] == "排除") == (kind == "exclusion"):
         originals = (registry.get("eligibility") or {}).get(kind) or []
         index = int(label[1]) - 1
         if index < len(originals):
-            return originals[index]
-    return text
+            text = originals[index]
+    return review_display_text(text, kind)
 
 
 def failure_message(code):
@@ -542,18 +583,24 @@ def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:
         if isinstance(text, dict):
             text = _first(text, "text", "original", "en", default=None)
         # Platform labels are numbered within the inclusion or exclusion section.
-        label = f"第 {positions[kind]} 条{'入选' if kind == 'inclusion' else '排除'}标准"
-        if text:
-            text = _registered_text(str(text), kind, registry)
-        else:
+        label = _criterion_label(positions[kind], kind)
+        criterion_id = c.get("criterionId")
+        reference = CRITERION_REFERENCE.fullmatch(str(text or criterion_id or "").strip())
+        if not text or reference or text == criterion_id:
             original = _registered_text(label, kind, registry)
-            text = original if original != label else texts.get(str(c.get("criterionId"))) or label
+            fallback = _criterion_label(reference[1], kind) if reference else label
+            source = texts.get(str(criterion_id)) if not text else None
+            text = original if original != label else (source or fallback)
+        else:
+            text = _registered_text(str(text), kind, registry)
         needs = _first(c, "missingFact", "missing_fact", "needs")
         if verdict == "uncertain" and (not isinstance(needs, str) or not needs.strip()):
-            needs = criterion_needs(trial, c.get("criterionId"), str(text), kind)
+            needs = criterion_needs(trial, criterion_id, str(text), kind)
         effect = _criterion_effect(kind, verdict)
-        out.append({"id": str(c.get("criterionId") or f"criterion:{i}"), "text": str(text), "kind": kind, "verdict": verdict, "effect": effect,
-                    "evidence": str(_first(c, "reason", "evidence", default="")), "needs": needs,
+        out.append({"id": str(criterion_id or f"criterion:{i}"), "text": review_display_text(str(text), kind),
+                    "kind": kind, "verdict": verdict, "effect": effect,
+                    "evidence": review_display_text(str(_first(c, "reason", "evidence", default="")), kind),
+                    "needs": review_display_text(needs, kind),
                     "basis": c.get("basis")})
     counts = {"met": sum(1 for c in out if c["verdict"] == "met"), "not_met": sum(1 for c in out if c["verdict"] == "not_met"),
               "uncertain": sum(1 for c in out if c["verdict"] == "uncertain"), "not_applicable": na, "total": len(out),
@@ -567,7 +614,7 @@ def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:
     rec = row.get("recommendation") or {}
     if not isinstance(rec, dict):
         raise Unavailable("matching report has an invalid recommendation")
-    return {"verdict": verdict, "criteria": out, "counts": counts, "open_questions": oq,
+    return {"verdict": verdict, "criteria": out, "counts": counts, "open_questions": review_display_value(oq),
             "recommendation": {"priority": rec.get("priority"), "rationale": rec.get("rationale")} if rec else None,
             "report_state": row.get("state")}
 

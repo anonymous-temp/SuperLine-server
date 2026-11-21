@@ -22,7 +22,7 @@ from ..integrations import base
 from ..integrations.base import Unavailable
 from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, PlatformAdapter, clear_sources,
                                    RememberUnconfirmed, infer_category, looks_like_ledger_fact, opening_from_groups, patient_messages,
-                                   recall_from_lines, remember_message_id)
+                                   readback_timeout, recall_from_lines, remember_message_id)
 
 from . import memory_mirror as mirror
 from .registry import ToolContext, ToolError
@@ -37,7 +37,7 @@ REMEMBER_ACK_TIMEOUT = 2.5
 REMEMBER_WRITE_TIMEOUT = 35.0
 SAVE_RETRY_EVERY = 15.0
 SAVE_RETRY_ATTEMPTS = 8
-MIRROR_TIMEOUT = 8.0
+MIRROR_TIMEOUT = readback_timeout()
 MIRROR_TTL = 60.0
 PENDING_TTL = 5.0
 RESET_TIMEOUT = 35.0
@@ -220,7 +220,9 @@ async def patient_snapshot(patient, *, poll=None):
     snapshot = row["snapshot"]
     data = {"groups": {category: snapshot.get("groups", {}).get(category, []) for category in CATEGORIES},
             "forgotten": snapshot.get("forgotten", []), "syncing": syncing, "synced_at": row["synced_at"]}
-    if not syncing and (row["sync_error"] or mirror.blocked(row)):
+    if row["reset_status"] == "pending":
+        data["syncing"] = True
+    elif not syncing and (row["sync_error"] or mirror.blocked(row)):
         data["error"] = {"code": "unavailable", "message": MIRROR_ERROR, "retry": True}
     return data
 
@@ -243,7 +245,21 @@ async def _tool_snapshot(patient, *, cold_wait=None):
     dates = [line["created_at"] for line in active if line.get("created_at")]
     if row["synced_at"]:
         dates.append(row["synced_at"])
-    return row["snapshot"], active, syncing, max(dates, default=clock.real.iso()), bool(row["sync_error"])
+    degraded = not syncing and bool(row["sync_error"])
+    cloud_checked = not (syncing or degraded) and row["synced_at"] is not None and row["checked_at"] is not None
+    return row["snapshot"], active, syncing, max(dates, default=clock.real.iso()), degraded, cloud_checked
+
+
+def _memory_receipt(data, as_of, *, cloud_checked, degraded, found):
+    data["source"] = "cloud_verified" if cloud_checked else "local"
+    if found:
+        say = "这些记忆已与云端核对。" if cloud_checked else "这是本机记录，云端还未核对。"
+    else:
+        say = "与云端核对后，没有找到相关记忆。" if cloud_checked else "本机没有找到相关记忆。"
+    receipt = {"data": data, "as_of": as_of, "say": say}
+    if degraded:
+        receipt["warnings"] = [MIRROR_ERROR]
+    return receipt
 
 
 def local_habits(patient):
@@ -342,15 +358,10 @@ def _out_line(ln: dict) -> dict:
 # --------------------------------------------------------------------------- handlers
 
 async def mem_open(ctx: ToolContext, args: dict) -> dict:
-    snapshot, _, syncing, as_of, degraded = await _tool_snapshot(ctx.patient)
+    snapshot, lines, syncing, as_of, degraded, cloud_checked = await _tool_snapshot(ctx.patient)
     out = {**opening_from_groups(snapshot.get("groups", {})), "syncing": syncing}
-    res = {"data": out, "as_of": as_of}
-    if not (out["about"] or out["habits"] or out["doing"]):
-        res["say"] = ("本机暂无可用记忆。" if syncing or degraded
-                      else "小茵还没有记下关于您的事，可以在聊天里慢慢了解。")
-    if degraded:
-        res["warnings"] = [MIRROR_ERROR]
-    return res
+    cloud_checked = cloud_checked and not any(line.get("pending") for line in lines)
+    return _memory_receipt(out, as_of, cloud_checked=cloud_checked, degraded=degraded, found=bool(lines))
 
 
 async def mem_remember(ctx: ToolContext, args: dict) -> dict:
@@ -428,14 +439,12 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
     if not query:
         raise ToolError("invalid_argument", "要找什么，请给出 query。")
     limit = int(args.get("limit") or 8)
-    _, active, syncing, as_of, degraded = await _tool_snapshot(ctx.patient, cold_wait=0.1)
+    _, active, syncing, as_of, degraded, cloud_checked = await _tool_snapshot(ctx.patient, cold_wait=0.1)
     items = recall_from_lines(active, query, max(1, min(limit, 20)))
-    res = {"data": {"items": items, "count": len(items), "syncing": syncing}, "as_of": as_of}
-    if not items:
-        res["say"] = "本机没有找到相关的记忆。" if syncing or degraded else "没有找到相关的记忆。"
-    if degraded:
-        res["warnings"] = [MIRROR_ERROR]
-    return res
+    pending = {line["line_id"] for line in active if line.get("pending")}
+    cloud_checked = cloud_checked and not any(item["line_id"] in pending for item in items)
+    data = {"items": items, "count": len(items), "syncing": syncing}
+    return _memory_receipt(data, as_of, cloud_checked=cloud_checked, degraded=degraded, found=bool(items))
 
 
 async def mem_forget(ctx: ToolContext, args: dict) -> dict:
@@ -595,12 +604,16 @@ def turn_confirmed(result):
 async def verify_turn_for(patient, record_ids, candidate, save_ids):
     epoch = _read_epoch(patient)
     adapter = _adapter()
-    if not record_ids and candidate and isinstance(adapter, PlatformAdapter):
-        record_ids = await _platform(adapter.turn_record_ids(patient, candidate))
-        if record_ids:
-            save_ids(record_ids)
-    verify = getattr(adapter, "turn_readable", None)
-    readable = bool(record_ids and verify and await _platform(verify(patient, record_ids)))
+
+    async def readback(ids):
+        if not ids and candidate and isinstance(adapter, PlatformAdapter):
+            ids = await adapter.turn_record_ids(patient, candidate)
+            if ids:
+                save_ids(ids)
+        verify = getattr(adapter, "turn_readable", None)
+        return bool(ids and verify and await verify(patient, ids))
+
+    readable = await _platform(readback(record_ids), MIRROR_TIMEOUT)
     if _read_epoch(patient) != epoch:
         raise Unavailable("memory reset during turn readback")
     return readable

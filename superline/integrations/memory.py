@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
 from urllib.parse import unquote
 import uuid
@@ -25,6 +26,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from math import isfinite
 from pathlib import Path
 
 import httpx
@@ -329,6 +331,17 @@ def _confirm_path(raw: str, base_path: str) -> str:
     return path
 
 
+def readback_timeout() -> float:
+    name = "SUPERLINE_MEMORY_READ_TIMEOUT"
+    try:
+        timeout = float(os.environ.get(name, "30"))
+        if isfinite(timeout) and timeout > 0:
+            return timeout
+    except ValueError:
+        pass
+    raise ValueError(f"{name} must be a positive number of seconds")
+
+
 class PlatformAdapter:
     """Real HTTP adapter. `base`/`key` default to the lab secrets; tests inject a MockTransport."""
 
@@ -336,12 +349,12 @@ class PlatformAdapter:
 
     def __init__(self, base: str | None = None, key: str | None = None, *,
                  transport: httpx.AsyncBaseTransport | None = None,
-                 backoff: tuple[float, ...] = (0.5, 1.5, 4.0), timeout: float = 30.0):
+                 backoff: tuple[float, ...] = (0.5, 1.5, 4.0), timeout: float | None = None):
         self._base = base
         self._key = key
         self._transport = transport
         self._backoff = backoff
-        self._timeout = timeout
+        self._timeout = max(30.0, readback_timeout()) if timeout is None else timeout
         self._client: httpx.AsyncClient | None = None
         self._known: set[str] = set()
 

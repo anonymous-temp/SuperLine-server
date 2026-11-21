@@ -124,7 +124,7 @@ async def test_second_start_for_same_trial_is_not_a_second_run(env):
     assert b["data"]["already"] and b["data"]["job_id"] == a["data"]["job_id"]
     await env.ad.service.wait_idle(5)
     c = await T.trial_match_start(CTX, dict(args, confirm_token=token(), request_id="r-0000003"))
-    assert c["data"]["already"] and c["data"]["status"] == "done"
+    assert c["data"]["already"] and c["data"]["status"] == "already_current"
     assert len(env.ad.service.store.for_patient(ZHOU)) == 1
 
 

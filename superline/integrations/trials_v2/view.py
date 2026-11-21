@@ -3,6 +3,7 @@ from datetime import date
 import re
 
 from ... import ids
+from ..matching import review_display_value
 from . import screening
 from .records import DISPLAY_FIELDS, EXTRAS, missing_fields, strings, title
 
@@ -84,7 +85,7 @@ def _state(row, result):
 
 
 def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None):
-    result = _assessment(row, store, patient, facts_hash)
+    result = review_display_value(_assessment(row, store, patient, facts_hash))
     card = {key: row[key] for key in DISPLAY_FIELDS}
     card.update({key: row[key] for key in EXTRAS if key in row})
     fields = {}

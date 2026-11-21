@@ -725,7 +725,7 @@
    "name": "mem_recall",
    "title": "回想",
    "group": "memory",
-   "description": "在记得的事里找和问题有关的。",
+   "description": "他问以前记过什么、某件事有没有记下时，先从记忆里查找。回执说明是本机记录还是已与云端核对。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -905,12 +905,16 @@
    "name": "trial_match_start",
    "title": "发起逐条核对",
    "group": "trials",
-   "description": "为一个指定试验发起逐条核对。先生成本人确认卡；他同意后向平台提交。回执保留 trial_id、实际 job_id（如已分配）、status、already 和 historical。",
+   "description": "为指定试验查找或发起逐条核对。已有当前有效结果时直接返回 already_current 和结果卡；开始新核对需本人在卡上同意。只有他坚持要重新核对才传 force: true。",
    "inputSchema": {
     "type": "object",
     "properties": {
      "trial_id": {
       "type": "string"
+     },
+     "force": {
+      "type": "boolean",
+      "description": "仅在用户坚持要重新核对时使用。本人在卡上同意后新建核对任务。"
      },
      "confirm_token": {
       "type": "string"

@@ -217,6 +217,7 @@ def test_trial_review_versions_require_new_consent_and_preserve_history(client):
     after = get_card()
     assert after["match"] is None
     assert {row["job_id"] for row in after["match_history"]} == {first, second}
+    assert call(client, "trial_match_start", {**args, "request_id": "s13-trial-criteria"})["data"]["status"] == "awaiting_confirmation"
 
 
 def test_trial_merge_keeps_missing_fields_and_honors_explicit_removals(tmp_db):

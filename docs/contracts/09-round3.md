@@ -112,7 +112,23 @@ ChiCTR and EviMed trial search; no 10–20 row cap.
 timeout, exponential backoff and the request id as the idempotency key; stuck turns are re-submitted on start.
 The memory page answers from the local mirror at once (`syncing: true`) and refreshes from the platform in the background; the platform's content wins after the sync. Turns are confirmed through the platform's `confirm.path` (URL-encoded; decode before validating). Target: ≥ 95 % of turns committed; `/api/v1/memory/stats` reports queued, accepted, confirmed and readable counts.
 
-Round 3 additions recorded by the commander: lab facts carry `source_kind` `lab` (confirmed report) or `patient_report` (said in chat) or `sim_hospital` (simulated hospital); patient-side tool audit times (`sim_time` kept as the field name) are wall-clock; `today` pages reminders with `reminder_cursor` / `next_reminder_cursor` and reminder inbox messages carry `reminder_id`; `confirm.labs` cards carry per-item `writable`/`reason` and `writable_count`, receipts report `written_items` and `derived_facts`; trial cards add `key_criteria`, `study_type`, translated arms/endpoints and `match.blocks`; `trial_match_start` without a token answers `awaiting_confirmation` with a card id.
+Round 3 additions recorded by the commander: lab facts carry `source_kind` `lab` (confirmed report) or `patient_report` (said in chat) or `sim_hospital` (simulated hospital); patient-side tool audit times (`sim_time` kept as the field name) are wall-clock; `today` pages reminders with `reminder_cursor` / `next_reminder_cursor` and reminder inbox messages carry `reminder_id`; `confirm.labs` cards carry per-item `writable`/`reason` and `writable_count`, receipts report `written_items` and `derived_facts`; trial cards add `key_criteria`, `study_type`, translated arms/endpoints and `match.blocks`.
+
+## 6a. Memory readback and repeat trial reviews
+
+The background mirror pull and turn readback each have a 30-second budget, configured at process start
+with `SUPERLINE_MEMORY_READ_TIMEOUT` (positive seconds). While the mirror pull is in progress the page
+reports `syncing: true`. `mem_open` and `mem_recall` read the mirror first and report
+`data.source: "local" | "cloud_verified"`, with patient-facing wording in `say`.
+
+For `trial_match_start`, a completed review for this patient and trial with both the current facts and
+criteria versions returns `data.status: "already_current"`, its summary and `finished_at`, and a
+`push.trial` result card in `card`. The App displays the result directly. Otherwise a request without a
+token returns `awaiting_confirmation` and a `confirm.trial` card. The optional boolean `force` is only
+for a patient who insists on running the review again. The App must preserve `force: true` on the
+confirmed call with a fresh request ID and the injected token. That call creates a new job and captures
+the facts and criteria versions at submission. Patient-facing criteria prefer registry text and use
+a numbered inclusion or exclusion label if the source is missing.
 
 ## 7. Frontier (给你看看)
 

@@ -254,22 +254,37 @@ async def trial_prescreen(ctx, args: dict) -> dict:
 
 async def trial_match_start(ctx, args: dict) -> dict:
     trial_id = str(args.get("trial_id") or "").strip()
-    trial = cat.get(trial_id)
+    catalogue = v2.catalogue()
+    trial = cat.get(trial_id, catalogue=catalogue)
     if trial is None:
         raise ToolError("not_found", "没有找到这个试验")
     trial_id = trial["trial_id"]
     ad = adapter()
     store = _store(ad)
+    force = args.get("force") is True
+    if store is not None and not force:
+        current = store.completed_review(ctx.patient, trial_id, matching.review_facts_version(ctx.patient),
+                                         matching.review_criteria_version(trial, catalogue.get(trial_id)))
+        if current:
+            match = _run_summary(current, max_criteria=None, for_page=True)
+            result = _card_for(ctx.patient, trial_id, store=catalogue, match=match)
+            card = cards_mod.create(ctx.patient, "push.trial", result["title"], result)
+            data = {**_run_summary(current, with_criteria=False), "status": "already_current",
+                    "already": True, "historical": False}
+            return {"data": data, "card": card, "say": _match_say(trial["title_zh"], matching.public_result(current)),
+                    "as_of": clock.real.iso()}
     if "confirm_token" not in args:
         summary = cat.consent_summary(trial_id, store, trial=trial)
+        data = {"status": "awaiting_confirmation", "trial_id": trial_id, "already": False, "historical": False}
+        if force:
+            data["force"] = summary["force"] = True
         card = cards_mod.create(ctx.patient, "confirm.trial", summary["title"], summary)
-        return {"data": {"status": "awaiting_confirmation", "trial_id": trial_id, "already": False, "historical": False},
-                "card": card, "cards": [card], "say": "请在确认卡上选择是否开始逐条核对。"}
+        return {"data": data, "card": card, "cards": [card], "say": "请在确认卡上选择是否开始逐条核对。"}
     confirmations.consume(ctx.patient, "trial", trial_id, args["confirm_token"])
     minutes = cat.match_duration(trial, store)
     eta = f"大约 {minutes} 分钟"
     title = trial["title_zh"]
-    if store is not None:
+    if store is not None and not force:
         for j in store.for_patient(ctx.patient, trial_id, latest_only=True):
             if not _current(j, trial=trial):
                 continue
@@ -277,11 +292,6 @@ async def trial_match_start(ctx, args: dict) -> dict:
                 progress = "已在排队" if j["status"] == "queued" else "正在逐条核对"
                 return {"data": {**_run_summary(j), "already": True, "historical": False, "duration_min_est": minutes},
                         "say": f"《{title}》的核对{progress}，沿用原来的任务。{NOTICE}。",
-                        "as_of": clock.real.iso()}
-            if j["status"] == "done":
-                s = _run_summary(j)
-                return {"data": {**s, "already": True, "historical": False},
-                        "say": f"《{title}》已经核对过了，{s['verdict_zh']}。{NOTICE}。",
                         "as_of": clock.real.iso()}
     summary = cat.patient_summary(ctx.patient)
     try:
@@ -325,6 +335,8 @@ def refresh_start_replay(patient, result):
                 "say": "已生成这项核对的确认卡，仍需您本人确认。"}
     store = _store(adapter()) if job_id else None
     job = store.get(job_id) if store else None
+    if data.get("status") == "already_current" and job and job["patient"] == patient and _current(job):
+        return result
     if not job or job["patient"] != patient or job["status"] == "failed" or _current(job):
         return {**result, "data": {**data, "already": True},
                 "say": "这项核对已经提交过。请查看已有核对进度。"} if job_id else result
@@ -489,6 +501,7 @@ def trials_view(patient: str = ids.ZHOU, *, with_match=True, prostate_only=True)
 
 
 def refresh_stored_review(patient, data):
+    data = matching.review_display_value(data)
     match = data.get("match") or {}
     job_id = match.get("job_id")
     if not job_id or match.get("status") != "done":
