@@ -21,7 +21,8 @@ def test_foryou_keeps_matched_trial_and_title_consistent_across_entrypoints(clie
     started = call(client, "trial_match_start", {"trial_id": trial_id, "confirm_token": token, "request_id": "slc-foryou"})
     assert started["ok"] and started["data"]["title"] == consent["title"]
     assert f"大约 {consent['duration_min_est']} 分钟" in started["say"]
-    assert "告诉您" in started["say"]
+    # Round 4 say-do: the receipt reports the stage reached (queued, ETA), not a promise of a later action.
+    assert "核对队列" in started["say"] and "出结果" in started["say"]
 
     deadline = monotonic() + 5
     while True:
