@@ -110,11 +110,21 @@ async def test_incremental_refresh_partial_failures_and_no_removal(tmp_db, wall_
         assert (report["added"], report["updated"], report["failed"]) == (0, 2, 0)
         assert store.get(NCT)["recruiting"] == "已完成"
         stage = 2
-        report = await refresh.run(store, registry=registry)
+        timer = 0
+
+        def elapsed():
+            return timer
+
+        async def advance(seconds):
+            nonlocal timer
+            timer += seconds
+
+        budget = sources.Budget(monotonic=elapsed, wall=elapsed, sleep=advance)
+        report = await refresh.run(store, registry=registry, budget=budget)
         assert report["failed"] == 3 and len(store.rows()) == 2
         assert store.watermark() == "2026-11-19"
         registry.evimed_key = None
-        report = await refresh.run(store, registry=registry)
+        report = await refresh.run(store, registry=registry, budget=budget)
         assert report["errors"]["evimed:missing_key"] == 1
 
 
@@ -299,8 +309,8 @@ async def test_evimed_nct_discovery_uses_full_china_registry_record(tmp_db):
             body = [{"registrationNo": NCT.lower(), "title": "前列腺术后训练", "status": "recruiting",
                      "sampleSize": "15"}] if registry else []
             return httpx.Response(200, json={"code": 200, "data": {"list": body}})
-        if req.url.path.endswith(NCT):
-            return httpx.Response(200, json=study())
+        if req.url.params.get("filter.ids") == NCT:
+            return httpx.Response(200, json={"studies": [study()]})
         return httpx.Response(200, json={"studies": []})
 
     async def no_wait():
@@ -311,7 +321,9 @@ async def test_evimed_nct_discovery_uses_full_china_registry_record(tmp_db):
                                           ct_slot=no_wait, evimed_slot=no_wait)
         report = await refresh.run(store, registry=registry)
         assert (report["added"], report["updated"], report["failed"]) == (1, 0, 0)
-        assert [req.url.path.rsplit("/", 1)[-1] for req in requests if req.method == "GET"] == ["studies", NCT]
+        assert [(req.url.path, req.url.params.get("filter.ids")) for req in requests if req.method == "GET"] == [
+            ("/api/v2/studies", None), ("/api/v2/studies", NCT),
+        ]
         row = store.get(NCT)
         assert row["title_zh"] == "前列腺术后训练" and row["enrollment"] == 48
         assert row["eligibility"]["exclusion"] == ["Active infection"]

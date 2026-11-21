@@ -1,7 +1,7 @@
 """Cache translations and preliminary screening against de-identified ledger facts."""
 import asyncio
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import AsyncExitStack, nullcontext
 from itertools import batched
 import json
 import re
@@ -12,6 +12,7 @@ from ... import clock, ids, ledger, points
 from ...proxy import MODEL, UPSTREAM
 from ..matching import _criterion_effect
 from ..trials_catalogue import ADT_DRUGS
+from .diagnostics import BudgetExhausted, Errors, InvalidField
 from .records import digest, dump
 
 CLINICAL_GROUPS = {"basic", "stage", "path", "drug", "treat", "lab", "labs", "ae"}
@@ -106,30 +107,58 @@ def translated_title(row, store, fields=None):
     return fields.get("title_zh") or (store.translated(row["trial_id"], title_key(row)) if row["title_en"] else None)
 
 
-def _line(value, limit):
+def _line(value, limit, field, *, category=None, chinese=False):
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
-        raise ValueError("unexpected text")
+        raise InvalidField(field, f"expected nonempty text of at most {limit} characters", category=category)
+    if chinese and not CJK.search(value):
+        raise InvalidField(field, "expected Chinese text", category=category)
     return " ".join(value.split())
 
 
-def _chinese(value, limit):
-    text = _line(value, limit)
-    if not CJK.search(text):
-        raise ValueError("missing Chinese translation")
-    return text
-
-
-def _translate_list(translated, originals, convert):
+def _translate_list(translated, originals, field):
     if not isinstance(translated, list) or len(translated) != len(originals):
-        raise ValueError("translation list does not match registry")
-    return [convert(value, original) for value, original in zip(translated, originals, strict=True)]
+        raise InvalidField(field, f"expected a list of {len(originals)} items in registry order")
+    return zip(translated, originals, strict=True)
 
 
-def _translate_arm(translated, original):
-    return {key: _chinese(translated.get(key), 200) if value else None for key, value in original.items()}
+def _validate_translation(result, source, needs_title):
+    fields = {}
+    if needs_title:
+        fields["title_zh"] = _line(result.get("title_zh"), 100, "title_zh", chinese=True)
+    if source["arms"]:
+        fields["arms_zh"] = []
+        for index, (translated, original) in enumerate(_translate_list(result.get("arms_zh"), source["arms"], "arms_zh")):
+            if not isinstance(translated, dict):
+                raise InvalidField(f"arms_zh[{index}]", "expected an object", category="arms_zh")
+            fields["arms_zh"].append({
+                key: _line(translated.get(key), 200, f"arms_zh[{index}].{key}", category=f"arms_zh.{key}", chinese=True)
+                if value else None for key, value in original.items()
+            })
+    if source["primary_endpoints"]:
+        endpoints = _translate_list(result.get("primary_endpoints_zh"), source["primary_endpoints"], "primary_endpoints_zh")
+        fields["primary_endpoints_zh"] = [
+            _line(value, 240, f"primary_endpoints_zh[{index}]", category="primary_endpoints_zh", chinese=True)
+            for index, (value, _) in enumerate(endpoints)
+        ]
+    return fields
 
 
-async def _translate(store, model, row):
+async def _validated(model, task, prompt, data, max_tokens, validate, errors, tid, budget):
+    for attempt in range(2):
+        try:
+            if budget is None:
+                result = await model.ask(task, prompt, data, max_tokens)
+            else:
+                result = await budget.call(model.ask, task, prompt, data, max_tokens)
+            return validate(result)
+        except InvalidField as exc:
+            if attempt:
+                raise
+            errors.record(f"model:{task}", exc, tid=tid, terminal=False)
+            prompt += f" Your previous JSON failed validation. Correct this error and return the entire object. {exc}"
+
+
+async def _translate(store, model, row, errors, budget):
     source = translation_input(row)
     key, tid = translation_key(row), row["trial_id"]
     if store.translated_fields(tid, key) is not None:
@@ -138,15 +167,9 @@ async def _translate(store, model, row):
     needs_title = bool(row["title_en"] and not title)
     if not (needs_title or source["arms"] or source["primary_endpoints"]):
         return False
-    result = await model.ask("title", TITLE_PROMPT, {**source, "title_zh": title, "translate_title": needs_title}, 4096)
-    fields = {}
-    if needs_title:
-        fields["title_zh"] = _chinese(result.get("title_zh"), 100)
-    if source["arms"]:
-        fields["arms_zh"] = _translate_list(result.get("arms_zh"), source["arms"], _translate_arm)
-    if source["primary_endpoints"]:
-        fields["primary_endpoints_zh"] = _translate_list(
-            result.get("primary_endpoints_zh"), source["primary_endpoints"], lambda value, _: _chinese(value, 240))
+    fields = await _validated(
+        model, "title", TITLE_PROMPT, {**source, "title_zh": title, "translate_title": needs_title}, 4096,
+        lambda result: _validate_translation(result, source, needs_title), errors, tid, budget)
     store.save_translated_fields(tid, key, fields)
     if needs_title:
         store.save_translation(tid, title_key(row), fields["title_zh"])
@@ -156,27 +179,37 @@ async def _translate(store, model, row):
 def validate_screen(data, criteria, facts):
     rows = data.get("criteria")
     if not isinstance(rows, list) or len(rows) != len(criteria):
-        raise ValueError("incorrect criterion count")
-    what = _line(data.get("what"), 100)
-    if not CJK.search(what):
-        raise ValueError("unexpected study description")
+        raise InvalidField("criteria", f"expected exactly {len(criteria)} criterion objects")
+    what = _line(data.get("what"), 100, "what", chinese=True)
     expected = {c["id"]: c for c in criteria}
     result = {}
-    for row in rows:
-        if not isinstance(row, dict) or set(row) != {"id", "verdict", "reason", "needs", "fact_ids"}:
-            raise ValueError("unexpected criterion shape")
+    for offset, row in enumerate(rows):
+        field = f"criteria[{offset}]"
+        if not isinstance(row, dict):
+            raise InvalidField(field, "expected a criterion object", category="criteria")
+        fields = ("id", "verdict", "reason", "needs", "fact_ids")
+        for key in fields:
+            if key not in row:
+                raise InvalidField(f"{field}.{key}", "required field is missing", category=f"criteria.{key}")
+        if len(row) != len(fields):
+            raise InvalidField(field, "allowed fields are id, verdict, reason, needs and fact_ids", category="criteria")
         index, verdict = row["id"], row["verdict"]
-        if type(index) is not int or index not in expected or index in result or verdict not in ("met", "not_met", "uncertain"):
-            raise ValueError("unexpected criterion id or verdict")
-        reason = _line(row["reason"], 300)
-        needs = None if row["needs"] is None else _line(row["needs"], 180)
-        if not CJK.search(reason) or (verdict == "uncertain" and not (needs and CJK.search(needs))):
-            raise ValueError("missing criterion reason or needs")
+        if type(index) is not int or index not in expected or index in result:
+            raise InvalidField(f"{field}.id", "expected a unique supplied criterion id", category="criteria.id")
+        if verdict not in ("met", "not_met", "uncertain"):
+            raise InvalidField(f"{field}.verdict", "expected met, not_met or uncertain", category="criteria.verdict")
+        reason = _line(row["reason"], 300, f"{field}.reason", category="criteria.reason", chinese=True)
+        if verdict == "uncertain":
+            needs = _line(row["needs"], 180, f"{field}.needs", category="criteria.needs", chinese=True)
+        else:
+            if row["needs"] is not None:
+                raise InvalidField(f"{field}.needs", "expected null for a definite verdict", category="criteria.needs")
+            needs = None
         fact_ids = row["fact_ids"]
         if not isinstance(fact_ids, list) or any(type(i) is not int or not 1 <= i <= len(facts) for i in fact_ids):
-            raise ValueError("unexpected fact reference")
-        if verdict != "uncertain" and (needs is not None or not fact_ids):
-            raise ValueError("definite verdict requires evidence and no missing information")
+            raise InvalidField(f"{field}.fact_ids", "expected a list of supplied fact ids", category="criteria.fact_ids")
+        if verdict != "uncertain" and not fact_ids:
+            raise InvalidField(f"{field}.fact_ids", "expected evidence for a definite verdict", category="criteria.fact_ids")
         criterion = expected[index]
         result[index] = {"kind": criterion["kind"], "text": criterion["text"], "verdict": verdict,
                          "effect": _criterion_effect(criterion["kind"], verdict), "reason": reason, "needs": needs}
@@ -199,24 +232,36 @@ class Model:
             })
         response.raise_for_status()
         payload = response.json()
+        if not isinstance(payload, dict):
+            raise InvalidField("response", "expected a response object")
         usage = payload.get("usage")
         if isinstance(usage, dict):
             for field in ("prompt_tokens", "completion_tokens", "prompt_cache_hit_tokens"):
                 if type(usage.get(field)) is int:
                     self.tokens[field] += usage[field]
-        choice = payload["choices"][0]
+        choices = payload.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise InvalidField("response.choices", "expected a completion choice")
+        choice = choices[0]
         if choice.get("finish_reason") not in (None, "stop"):
-            raise ValueError("model response did not finish")
-        result = json.loads(choice["message"]["content"])
+            raise IncompleteResponse()
+        message = choice.get("message")
+        if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+            raise InvalidField("response.choices.message.content", "expected JSON text")
+        result = json.loads(message["content"])
         if not isinstance(result, dict):
-            raise ValueError("unexpected model JSON")
+            raise InvalidField("response", "expected a JSON object")
         return result
+
+
+class IncompleteResponse(ValueError):
+    pass
 
 
 MODEL_ERRORS = (httpx.HTTPError, TimeoutError, ValueError, KeyError, IndexError, TypeError, AttributeError)
 
 
-async def _screen(store, model, row, numbered_facts, facts_hash):
+async def _screen(store, model, row, numbered_facts, facts_hash, errors, budget):
     if not (criteria := criteria_for(row)):
         return False
     tid = row["trial_id"]
@@ -225,52 +270,70 @@ async def _screen(store, model, row, numbered_facts, facts_hash):
         return False
     data = {"as_of": clock.real.today().isoformat(), "title": row["title_zh"] or row["title_en"],
             "criteria": criteria, "facts": numbered_facts}
-    for attempt in range(2):
-        try:
-            result = validate_screen(await model.ask("screen", SCREEN_PROMPT, data, 16384), criteria, numbered_facts)
-        except MODEL_ERRORS:
-            if attempt:
-                raise
-        else:
-            store.save_assessment(ids.ZHOU, tid, key, result)
-            return True
+    result = await _validated(model, "screen", SCREEN_PROMPT, data, 16384,
+                              lambda data: validate_screen(data, criteria, numbered_facts), errors, tid, budget)
+    store.save_assessment(ids.ZHOU, tid, key, result)
+    return True
 
 
 async def enrich(store, model, *, scope="all", tasks=("title", "screen"), facts=None,
-                 lock_for=lambda _: nullcontext(), still_current=lambda: True, translation_priority=None):
+                 lock_for=lambda _: nullcontext(), still_current=lambda: True, translation_priority=None,
+                 budget=None, progress=None):
     from .view import concerns_prostate_cancer
 
-    report = {"translated": 0, "assessed": 0, "failed": 0, "errors": {}, "model_calls": {}, "model_tokens": {}}
+    report = {"translated": 0, "assessed": 0, "model_calls": {}, "model_tokens": {}}
     if not model.key:
-        return {**report, "failed": 1, "errors": {"model:missing_key": 1}}
-    errors = Counter()
+        errors = Errors()
+        errors.record("model:missing_key", kind="missing_key")
+        return {**report, "failed": 1, **errors.report()}
     facts = facts_for(ids.ZHOU) if facts is None and "screen" in tasks else facts or []
     facts_hash = digest(facts)
+    progress = {} if progress is None else progress
+    plan = [facts_hash, scope, list(tasks)]
+    if progress.get("plan") != plan:
+        progress.clear()
+        progress["plan"] = plan
+    errors = Errors(progress.get("diagnostics"))
+    attempted = progress.setdefault("failed_ids", {})
     numbered_facts = [{**fact, "id": index} for index, fact in enumerate(facts, start=1)]
     trial_ids = [row["trial_id"] for row in store.rows()]
-    if "title" in tasks:
-        async with translation_priority or nullcontext():
-            for batch in batched(trial_ids, ENRICH_BATCH_SIZE):
-                async with lock_for("title"):
-                    for tid in batch:
-                        row = store.get(tid)
-                        if row["relevance_tier"] in ("A", "B") and concerns_prostate_cancer(row):
+
+    async def admit(stack, context):
+        if budget is None:
+            await stack.enter_async_context(context)
+        else:
+            await budget.call(stack.enter_async_context, context)
+
+    try:
+        for task in tasks:
+            tid = None
+            failed = set(attempted.get(task, []))
+            task_priority = (translation_priority or nullcontext()) if task == "title" else nullcontext()
+            async with AsyncExitStack() as task_stack:
+                await admit(task_stack, task_priority)
+                for batch in batched((tid for tid in trial_ids if tid not in failed), ENRICH_BATCH_SIZE):
+                    tid = None
+                    async with AsyncExitStack() as batch_stack:
+                        await admit(batch_stack, lock_for(task))
+                        if task == "screen" and not still_current():
+                            break
+                        for tid in batch:
+                            row = store.get(tid)
                             try:
-                                report["translated"] += await _translate(store, model, row)
-                            except MODEL_ERRORS:
-                                errors["model:title"] += 1
-    if "screen" in tasks:
-        for batch in batched(trial_ids, ENRICH_BATCH_SIZE):
-            async with lock_for("screen"):
-                if not still_current():
-                    break
-                for tid in batch:
-                    row = store.get(tid)
-                    if scope == "visible" and row["relevance_tier"] == "C":
-                        continue
-                    try:
-                        report["assessed"] += await _screen(store, model, row, numbered_facts, facts_hash)
-                    except MODEL_ERRORS:
-                        errors["model:screen"] += 1
-    return {**report, "failed": sum(errors.values()), "errors": dict(errors),
+                                if task == "title":
+                                    if row["relevance_tier"] in ("A", "B") and concerns_prostate_cancer(row):
+                                        report["translated"] += await _translate(store, model, row, errors, budget)
+                                elif scope != "visible" or row["relevance_tier"] != "C":
+                                    report["assessed"] += await _screen(
+                                        store, model, row, numbered_facts, facts_hash, errors, budget)
+                            except BudgetExhausted:
+                                raise
+                            except MODEL_ERRORS as exc:
+                                errors.record(f"model:{task}", exc, tid=tid)
+                                attempted.setdefault(task, []).append(tid)
+    except BudgetExhausted as exc:
+        progress["diagnostics"] = errors.checkpoint()
+        errors.record(f"model:{task}", exc, tid=tid)
+        report["budget_exhausted"] = True
+    return {**report, "failed": sum(errors.values()), **errors.report(),
             "model_calls": dict(model.calls), "model_tokens": dict(model.tokens)}
