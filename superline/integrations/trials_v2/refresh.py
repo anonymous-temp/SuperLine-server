@@ -1,6 +1,5 @@
 """Daily registry refresh and background cache maintenance."""
 import asyncio
-from collections import Counter
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager, nullcontext
 from datetime import date, timedelta
 import fcntl
@@ -14,7 +13,8 @@ import httpx
 from ... import clock, ids
 from ...config import CONFIG
 from . import Store, catalogue, screening
-from .sources import CT_URL, EVIMED_URL, RegistryClient
+from .diagnostics import Errors
+from .sources import Budget, CT_URL, EVIMED_URL, RegistryClient
 
 log = logging.getLogger(__name__)
 TRANSLATE, MANUAL, BACKGROUND = range(3)
@@ -109,7 +109,7 @@ def _read_key(path):
 
 
 async def run(store, *, registry=None, model=None, operation="refresh", slot=None, scope="all", facts=None,
-              priority=None):
+              priority=None, budget=None):
     """Fetch registry data and enrich its cache in independently admitted batches."""
     live_facts = facts is None and operation != "translate"
     facts = screening.facts_for(ids.ZHOU) if live_facts else facts or []
@@ -124,27 +124,48 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
         return not live_facts or screening.digest(screening.facts_for(ids.ZHOU)) == facts_hash
 
     stamp = clock.real.now()
-    run_id = store.start_run(clock.real.iso(stamp), operation, slot)
+    begin_registry = getattr(registry, "begin", None)
+    checkpoint = store.refresh_checkpoint() if begin_registry is not None else {}
+    if registry is not None and budget is None:
+        budget = Budget()
+    if begin_registry is not None:
+        begin_registry(budget, checkpoint)
+    # A resumed pass completes the original slot and date range, even across midnight.
+    target = checkpoint.setdefault("target", stamp.date().isoformat())
+    effective_slot = checkpoint.setdefault("slot", slot)
+    run_id = store.start_run(clock.real.iso(stamp), operation, effective_slot)
     report = {"added": 0, "updated": 0, "translated": 0, "assessed": 0, "failed": 0, "errors": {},
               "model_calls": {}, "model_tokens": {}, "sources": {}, "facts_hash": facts_hash}
-    errors = Counter()
+    errors = Errors()
     try:
         if registry is not None:
             known = {row["trial_id"] for row in store.rows()}
             watermark = store.watermark()
             # Re-read the previous calendar day across the registry and Shanghai time zones.
             since = (date.fromisoformat(watermark) - timedelta(days=1)).isoformat() if watermark else None
+            since = checkpoint.setdefault("since", since)
             ct, ct_errors = await registry.ct_updates(since, known)
             evimed, ev_errors = await registry.evimed_updates(known)
-            extra, detail_errors = await registry.ct_details(sorted(
-                tid for tid in evimed if tid.startswith("NCT") and tid not in known and tid not in ct))
+            if begin_registry is not None and registry.deferred:
+                extra, detail_errors = [], Errors()
+            else:
+                # Preserve batch boundaries even when detail rows were already committed.
+                detail_ids = checkpoint.setdefault("detail_ids", sorted(
+                    tid for tid in evimed if tid.startswith("NCT") and tid not in known and tid not in ct))
+                extra, detail_errors = await registry.ct_details(detail_ids)
             ct.update((row["trial_id"], row) for row in extra)
-            status = report["sources"]
-            for source, failures, records in (("ctgov", ct_errors + detail_errors, ct), ("evimed", ev_errors, evimed)):
-                state = ("succeeded" if not failures else "not_configured"
-                         if all(key.endswith(":missing_key") for key in failures) else "failed")
-                status[source] = {"status": state, "records": len(records), "errors": dict(failures)}
-                errors.update(failures)
+            ct_failures = Errors()
+            ct_failures.absorb(ct_errors)
+            ct_failures.absorb(detail_errors)
+            for source, failures, records in (("ctgov", ct_failures, ct), ("evimed", ev_errors, evimed)):
+                if not failures:
+                    state = "succeeded"
+                elif all(key.endswith(":missing_key") for key in failures):
+                    state = "not_configured"
+                else:
+                    state = "partial" if records or getattr(failures, "successes", 0) else "failed"
+                report["sources"][source] = {"status": state, "records": len(records), "errors": dict(failures)}
+                errors.absorb(failures)
             supported = [row for tid, row in evimed.items() if tid.startswith("ChiCTR") or tid in ct or tid in known]
             # Keep the ClinicalTrials.gov/EviMed rows together for each trial as they are merged.
             by_trial = {}
@@ -157,23 +178,39 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
                     report["updated"] += updated
             if not ct_errors:
                 async with lock_for("registry"):
-                    store.upsert([], watermark=stamp.date().isoformat())
+                    store.upsert([], watermark=target)
+            if begin_registry is not None and registry.deferred:
+                store.save_refresh_checkpoint(checkpoint)
         if model is not None:
             tasks = {"translate": ("title",), "assess": ("screen",), "facts": ("screen",)}.get(operation, ("title", "screen"))
             translation_priority = nullcontext() if priority is None else _priority_ticket(TRANSLATE)
+            model_progress = checkpoint.setdefault("model", {}) if begin_registry is not None and not registry.deferred else None
             result = await screening.enrich(store, model, scope=scope, tasks=tasks, facts=facts,
                                             lock_for=lock_for, still_current=still_current,
-                                            translation_priority=translation_priority)
-            errors.update(result.pop("errors"))
+                                            translation_priority=translation_priority, budget=budget, progress=model_progress)
+            details = {key: result.pop(key) for key in ("errors", "error_counts", "error_samples", "retry_pending")}
+            errors.absorb(Errors(details))
             report.update(result)
+            if not result.get("budget_exhausted"):
+                checkpoint.pop("model", None)
+        if begin_registry is not None:
+            deferred = registry.deferred or report.get("budget_exhausted", False)
+            # Honor server cooldowns even when the previous pass used its last attempt.
+            pace = {key: checkpoint[key] for key in ("ctgov_pace", "evimed_pace")
+                    if key in checkpoint and checkpoint[key]["ready"] > budget.wall()}
+            if deferred:
+                store.save_refresh_checkpoint(checkpoint)
+                report["budget_exhausted"] = True
+            else:
+                store.save_refresh_checkpoint({**pace, "plan": checkpoint["plan"]} if pace else {})
     except asyncio.CancelledError:
-        errors["interrupted"] += 1
+        errors.record("interrupted", kind="interrupted")
         raise
     except Exception:
-        errors["internal"] += 1
+        errors.record("internal", kind="internal")
         raise
     finally:
-        report.update(failed=sum(errors.values()), errors=dict(errors))
+        report.update(failed=sum(errors.values()), **errors.report())
         store.finish_run(run_id, clock.real.iso(), report)
         log.info("trial catalogue %s: added=%s updated=%s translated=%s assessed=%s failed=%s",
                  operation, *(report[k] for k in ("added", "updated", "translated", "assessed", "failed")))

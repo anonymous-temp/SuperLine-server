@@ -57,6 +57,12 @@ class Store:
     def watermark(self):
         return self._state("ct_watermark")
 
+    def refresh_checkpoint(self):
+        return json.loads(self._state("registry_refresh") or "{}")
+
+    def save_refresh_checkpoint(self, checkpoint):
+        self._set_state("registry_refresh", dump(checkpoint))
+
     def get(self, value):
         try:
             tid = trial_id(value)
@@ -152,10 +158,13 @@ class Store:
 
     def last_daily_slot(self):
         row = self.conn.execute("""SELECT max(daily_slot) FROM trial_v2_runs
-                               WHERE finished_at IS NOT NULL AND NOT EXISTS (
-                                   SELECT 1 FROM json_each(result, '$.errors') AS failure
-                                   WHERE failure.key NOT LIKE '%:missing_key'
-                               )""").fetchone()
+                               WHERE finished_at IS NOT NULL AND COALESCE(
+                                   json_extract(result, '$.retry_pending'),
+                                   EXISTS (
+                                       SELECT 1 FROM json_each(result, '$.errors') AS failure
+                                       WHERE failure.key NOT LIKE '%:missing_key'
+                                   )
+                               ) = 0""").fetchone()
         return row[0]
 
     def status(self):

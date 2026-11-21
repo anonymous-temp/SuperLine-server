@@ -1,12 +1,16 @@
 """ClinicalTrials.gov API v2 and EviMed registry search."""
 import asyncio
-from collections import Counter
+from datetime import timezone
+from email.utils import parsedate_to_datetime
+from itertools import batched
+from math import isfinite
 import re
 import time
 
 import httpx
 
-from .records import dump, normalize, registry_date, string, trial_id
+from .diagnostics import BudgetExhausted, Errors, InvalidField, safe_id
+from .records import digest, dump, normalize, registry_date, string, trial_id
 
 CT_URL = "https://clinicaltrials.gov/api/v2/studies"
 EVIMED_URL = "https://www.evimed.com/api-evimed/medicine-api/ai-api/review/api/clinical-trial"
@@ -122,9 +126,27 @@ def ct_record(study):
 
 
 def evimed_record(row, registry):
-    tid = trial_id(row.get("registrationNo"))
-    if (registry == 0) != tid.startswith("ChiCTR") or tid.startswith("SLT-"):
-        raise ValueError("registry does not match registration number")
+    if not isinstance(row, dict):
+        raise InvalidField("record", "expected an object")
+    tid = safe_id(row.get("registrationNo"))
+    prefix = "ChiCTR" if registry == 0 else "NCT"
+    if not tid or not tid.startswith(prefix):
+        raise InvalidField("registrationNo", "expected a registration number from this registry")
+    for field in ("title", "status", "phase", "url", "primarySponsor", "studyType", "registrationDate"):
+        value = row.get(field)
+        if value is not None and not isinstance(value, str):
+            raise InvalidField(field, "expected text")
+    registered = registry_date(row.get("registrationDate"))
+    if string(row.get("registrationDate")) and registered is None:
+        raise InvalidField("registrationDate", "expected a registry date")
+    count = row.get("sampleSize")
+    if count not in (None, "") and not (type(count) is int and count >= 0 or
+                                         isinstance(count, str) and re.fullmatch(r"[0-9]{1,9}", count.strip())):
+        raise InvalidField("sampleSize", "expected a nonnegative sample size")
+    conditions = row.get("conditions")
+    if conditions is not None and not (isinstance(conditions, str) or
+                                        isinstance(conditions, list) and all(isinstance(c, str) for c in conditions)):
+        raise InvalidField("conditions", "expected text or a list of strings")
     title = string(row.get("title"))
     raw_status = row.get("status")
     label = CHI_STATUS.get(raw_status) if registry == 0 else RECRUITING.get(str(raw_status).upper().replace(" ", "_"))
@@ -135,7 +157,7 @@ def evimed_record(row, registry):
         "phase": row.get("phase"), "enrollment": row.get("sampleSize"), "sponsor": row.get("primarySponsor"),
         "design": {"study_type": row.get("studyType")},
         "recruiting": label, "recruiting_raw": raw_status,
-        "registered": registry_date(row.get("registrationDate")), "conditions": row.get("conditions"),
+        "registered": registered, "conditions": conditions,
         "sources": ["evimed_chictr" if registry == 0 else "evimed_ctgov"],
     })
 
@@ -144,14 +166,55 @@ def prostate_related(row):
     return re.search(r"prostat|前列腺", dump([row.get(k) for k in ("title_en", "title_zh", "conditions", "keywords")]), re.I)
 
 
-class RateLimit:
-    def __init__(self, per_second):
-        self.interval = 1 / per_second
-        self.next_at = 0.0
+DETAIL_BATCH_SIZE = 50
+MAX_ATTEMPTS = 4
+MAX_BACKOFF_S = 30
+REFRESH_BUDGET_S = 300
+RESPONSE_ERRORS = (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError)
 
-    async def __call__(self):
-        await asyncio.sleep(max(self.next_at - time.monotonic(), 0))
-        self.next_at = time.monotonic() + self.interval
+
+class Budget:
+    def __init__(self, seconds=REFRESH_BUDGET_S, *, monotonic=time.monotonic, wall=time.time, sleep=asyncio.sleep):
+        self.monotonic, self.wall, self.sleep = monotonic, wall, sleep
+        self.deadline = monotonic() + seconds
+
+    def remaining(self):
+        remaining = self.deadline - self.monotonic()
+        if remaining <= 0:
+            raise BudgetExhausted()
+        return remaining
+
+    async def wait(self, delay, status=None):
+        if delay >= self.deadline - self.monotonic():
+            raise BudgetExhausted(status)
+        if delay > 0:
+            await self.sleep(delay)
+
+    async def call(self, fn, *args, **kwargs):
+        timeout = asyncio.timeout(self.remaining())
+        try:
+            async with timeout:
+                return await fn(*args, **kwargs)
+        except TimeoutError:
+            if timeout.expired():
+                raise BudgetExhausted() from None
+            raise
+
+
+def _retry_after(value, now):
+    if value is None:
+        return None
+    value = value.strip()
+    try:
+        if value.isascii() and value.isdecimal():
+            seconds = float(value)
+            return seconds if isfinite(seconds) else None
+        stamp = parsedate_to_datetime(value)
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return max(0, stamp.timestamp() - now)
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
 
 
 class RegistryClient:
@@ -160,92 +223,222 @@ class RegistryClient:
         self.http, self.evimed_key = http, evimed_key
         self.ct_url, self.evimed_url = ct_url, evimed_url
         self.ct_queries, self.evimed_queries = ct_queries, evimed_queries
-        self.ct_slot, self.evimed_slot = ct_slot or RateLimit(3), evimed_slot or RateLimit(2)
+        self.ct_slot, self.evimed_slot = ct_slot, evimed_slot
+        self.budget, self.checkpoint = Budget(), {}
+        self.deferred = False
+
+    def begin(self, budget, checkpoint):
+        # Resume only against the same endpoints and work plan; do not persist credentials.
+        plan = digest([self.ct_url, self.ct_queries, self.evimed_url, self.evimed_queries, bool(self.evimed_key)])
+        if checkpoint.get("plan") != plan:
+            checkpoint.clear()
+        checkpoint["plan"] = plan
+        self.budget, self.checkpoint = budget, checkpoint
+        self.deferred = False
+
+    async def _request(self, group, work, errors, send, *, tid=None, **kwargs):
+        source = group.split(":", 1)[0]
+        ct = source == "ctgov"
+        slot = self.ct_slot if ct else self.evimed_slot
+        pace = self.checkpoint.setdefault(source + "_pace", {})
+        for attempt in range(work.get("attempts", 0), MAX_ATTEMPTS):
+            await self.budget.wait(pace.get("ready", 0) - self.budget.wall(), pace.get("status"))
+            if slot is not None:
+                await self.budget.call(slot)
+            error = None
+            response = None
+            try:
+                response = await self.budget.call(send, **kwargs)
+                response.raise_for_status()
+            except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                error = exc
+            except httpx.HTTPStatusError as exc:
+                error = exc
+            status = response.status_code if response is not None else None
+            throttled = ct and status == 429
+            if ct:
+                strikes = pace.get("strikes", 0)
+                if throttled:
+                    strikes = min(4, strikes + 1)
+                elif error is None:
+                    strikes = max(0, strikes - 1)
+                pace["strikes"] = strikes
+            base = 0 if slot is not None else (2 ** pace.get("strikes", 0) / 3 if ct else 0.5)
+            retryable = error is not None and (status is None or 500 <= status <= 599 or throttled)
+            delay = base
+            if retryable:
+                now = self.budget.wall()
+                advertised = _retry_after(response.headers.get("Retry-After"), now) if ct and response is not None else None
+                if attempt + 1 < MAX_ATTEMPTS or advertised is not None or throttled:
+                    delay = max(base, advertised if advertised is not None else min(MAX_BACKOFF_S, 2 ** attempt))
+            pace.update(ready=self.budget.wall() + delay, status=status if retryable else None)
+            if error is None:
+                work.pop("attempts", None)
+                return response.json()
+            if not retryable or attempt + 1 == MAX_ATTEMPTS:
+                work.pop("attempts", None)
+                raise error
+            work["attempts"] = attempt + 1
+            errors.record(group, error, tid=tid, terminal=False)
+
+    def _work(self, group, key):
+        return self.checkpoint.setdefault(group, {}).setdefault(key, {})
+
+    def _defer(self, errors, group, error, tid=None):
+        self.deferred = True
+        errors.record(group, error, tid=tid)
+
+    async def _ct_pages(self, group, key, params, accept, *, requested=()):
+        work = self._work(group, key)
+        rows = work.setdefault("rows", {})
+        tokens = work.setdefault("tokens", [])
+        remaining = set(work.get("remaining", requested))
+        errors = Errors(work.get("diagnostics"))
+        tid = requested[0] if len(requested) == 1 else None
+        if work.get("done"):
+            return rows, errors
+
+        while True:
+            try:
+                page = await self._request(group, work, errors, self.http.get, tid=tid, url=self.ct_url,
+                                           params={**params, **({"pageToken": tokens[-1]} if tokens else {})})
+                studies = page["studies"]
+                token = page.get("nextPageToken")
+                if not isinstance(studies, list):
+                    raise InvalidField("studies", "expected a list")
+                if token is not None and (not isinstance(token, str) or token in tokens):
+                    raise InvalidField("nextPageToken", "expected a new page token")
+            except BudgetExhausted as exc:
+                work["diagnostics"] = errors.checkpoint()
+                self._defer(errors, group, exc, tid)
+                return rows, errors
+            except RESPONSE_ERRORS as exc:
+                errors.record(group, exc, tid=tid)
+                break
+
+            usable = not studies and not requested
+            for study in studies:
+                identity = _ct_id(study)
+                try:
+                    if requested:
+                        if identity not in requested:
+                            raise InvalidField("nctId", "expected a requested registration number")
+                        remaining.discard(identity)
+                    row = ct_record(study)
+                    usable = True
+                    if accept(row):
+                        _latest(rows, row)
+                except RESPONSE_ERRORS as exc:
+                    errors.record("ctgov:detail_record" if requested else "ctgov:record", exc, tid=identity)
+            errors.successes += usable
+            if not token:
+                for missing in sorted(remaining):
+                    errors.record("ctgov:detail_missing", kind="missing_id", tid=missing)
+                break
+            tokens.append(token)
+            work.update(remaining=sorted(remaining), diagnostics=errors.checkpoint())
+        work.update(done=True, diagnostics=errors.checkpoint())
+        return rows, errors
 
     async def ct_updates(self, since, ids):
-        found, errors = {}, Counter()
+        found, errors = {}, Errors()
         for term in self.ct_queries:
             params = {"query.term": term, "query.locn": "China", "pageSize": 100, "format": "json"}
             if since:
                 params["filter.advanced"] = f"AREA[LastUpdatePostDate]RANGE[{since},MAX]"
             else:
                 params["filter.overallStatus"] = "|".join(sorted(ACTIVE))
-            tokens = set()
-            while True:
-                await self.ct_slot()
-                try:
-                    response = await self.http.get(self.ct_url, params=params)
-                    response.raise_for_status()
-                    data = response.json()
-                    studies = data["studies"]
-                    if not isinstance(studies, list):
-                        raise ValueError("invalid study list")
-                    token = data.get("nextPageToken")
-                    if token is not None and (not isinstance(token, str) or token in tokens):
-                        raise ValueError("invalid pagination")
-                except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
-                    errors["ctgov:query"] += 1
-                    break
-                for study in studies:
-                    try:
-                        row = ct_record(study)
-                        tid = row["trial_id"]
-                        if tid in ids or (row["china_site_count"] and row["recruiting_raw"] in ACTIVE and prostate_related(row)):
-                            if tid not in found or (row["last_update"] or "") >= (found[tid]["last_update"] or ""):
-                                found[tid] = row
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        errors["ctgov:record"] += 1
-                if not token:
-                    break
-                tokens.add(token)
-                params["pageToken"] = token
+            rows, failures = await self._ct_pages("ctgov:query", term, params,
+                                                  lambda row: row["trial_id"] in ids or _eligible_ct(row))
+            for row in rows.values():
+                _latest(found, row)
+            errors.absorb(failures)
+            if "budget_exhausted" in failures.counts.get("ctgov:query", {}):
+                break
         return found, errors
 
     async def evimed_updates(self, known):
-        found, errors = {}, Counter()
+        found, errors = {}, Errors()
         if not self.evimed_key:
-            return found, Counter({"evimed:missing_key": 1})
+            errors.record("evimed:missing_key", kind="missing_key")
+            return found, errors
         for registry in (0, 1):
             for query in self.evimed_queries:
-                await self.evimed_slot()
-                try:
-                    response = await self.http.post(
-                        self.evimed_url, headers={"Authorization": f"Bearer {self.evimed_key}"},
-                        json={"query": query, "count": 100, "registry": registry})
-                    response.raise_for_status()
-                    payload = response.json()
-                    rows = payload["data"]["list"]
-                    if payload["code"] != 200 or not isinstance(rows, list):
-                        raise ValueError("invalid EviMed response")
-                except (httpx.HTTPError, ValueError, TypeError, KeyError):
-                    errors["evimed:query"] += 1
+                work = self._work("evimed:query", dump([registry, query]))
+                if work.get("done"):
+                    found.update(work["rows"])
+                    errors.absorb(Errors(work["diagnostics"]))
                     continue
-                for raw in rows:
-                    try:
-                        row = evimed_record(raw, registry)
-                        if registry == 1 or row["trial_id"] in known or (
-                            row["recruiting_raw"] in CHI_ACTIVE and (row["registered"] or "") >= "2019-01-01"
-                            and prostate_related(row)
-                        ):
-                            found[row["trial_id"]] = row
-                    except (ValueError, TypeError, AttributeError):
-                        errors["evimed:record"] += 1
+                rows, result = {}, Errors(work.get("diagnostics"))
+                try:
+                    payload = await self._request(
+                        "evimed:query", work, result, self.http.post, url=self.evimed_url,
+                        headers={"Authorization": f"Bearer {self.evimed_key}"},
+                        json={"query": query, "count": 100, "registry": registry})
+                    raw_rows = payload["data"]["list"]
+                    if payload["code"] != 200:
+                        raise InvalidField("code", "expected a successful EviMed application status")
+                    if not isinstance(raw_rows, list):
+                        raise InvalidField("data.list", "expected a list")
+                except BudgetExhausted as exc:
+                    work["diagnostics"] = result.checkpoint()
+                    errors.absorb(result)
+                    self._defer(errors, "evimed:query", exc)
+                    return found, errors
+                except RESPONSE_ERRORS as exc:
+                    result.record("evimed:query", exc)
+                else:
+                    result.successes += not raw_rows
+                    for raw in raw_rows:
+                        try:
+                            row = evimed_record(raw, registry)
+                            result.successes = 1
+                            if registry == 1 or row["trial_id"] in known or (
+                                row["recruiting_raw"] in CHI_ACTIVE and (row["registered"] or "") >= "2019-01-01"
+                                and prostate_related(row)
+                            ):
+                                rows[row["trial_id"]] = row
+                        except RESPONSE_ERRORS as exc:
+                            tid = raw.get("registrationNo") if isinstance(raw, dict) else None
+                            result.record("evimed:record", exc, tid=tid)
+                work.update(done=True, rows=rows, diagnostics=result.checkpoint())
+                found.update(rows)
+                errors.absorb(result)
         return found, errors
 
     async def ct_details(self, ids):
-        rows, errors = [], Counter()
-        for tid in ids:
-            # EviMed reports ClinicalTrials.gov numbers in lower case ("nct0…"); the registry answers in upper case.
-            tid = str(tid).strip().upper()
-            await self.ct_slot()
-            try:
-                response = await self.http.get(f"{self.ct_url}/{tid}")
-                response.raise_for_status()
-                row = ct_record(response.json())
-                if row["trial_id"] != tid:
-                    raise ValueError("mismatched registration number")
-                if row["china_site_count"] and row["recruiting_raw"] in ACTIVE and prostate_related(row):
-                    rows.append(row)
-            except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
-                errors["ctgov:detail"] += 1
-        return rows, errors
+        found, errors = {}, Errors()
+        canonical = {}
+        for raw in ids:
+            tid = safe_id(raw)
+            if tid and tid.startswith("NCT"):
+                canonical[tid] = None
+            else:
+                errors.record("ctgov:detail_record", InvalidField("nctId", "expected an NCT registration number"))
+        for batch in batched(canonical, DETAIL_BATCH_SIZE):
+            key = ",".join(batch)
+            rows, failures = await self._ct_pages(
+                "ctgov:detail", key, {"filter.ids": key, "pageSize": len(batch), "format": "json"},
+                _eligible_ct, requested=batch)
+            found.update(rows)
+            errors.absorb(failures)
+            if "budget_exhausted" in failures.counts.get("ctgov:detail", {}):
+                break
+        return list(found.values()), errors
+
+
+def _ct_id(study):
+    try:
+        return safe_id(study["protocolSection"]["identificationModule"]["nctId"])
+    except (KeyError, TypeError):
+        return None
+
+
+def _eligible_ct(row):
+    return row["china_site_count"] and row["recruiting_raw"] in ACTIVE and prostate_related(row)
+
+
+def _latest(rows, row):
+    tid = row["trial_id"]
+    if tid not in rows or (row["last_update"] or "") >= (rows[tid]["last_update"] or ""):
+        rows[tid] = row
