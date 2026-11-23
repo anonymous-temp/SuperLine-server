@@ -162,9 +162,9 @@ def test_lab_receipt_counts_source_items_in_system_wording(client, monkeypatch):
     install_upstreams(monkeypatch)
     proposal = upload(client)
     response = decide(client, proposal, request_id="s15-labs-receipt").json()
-    assert response["receipt"]["written_items"] == 2 and response["receipt"]["written"] == 3
-    assert response["receipt"]["message"] == "记下了 2 项化验"
-    assert response["status"] == "partial" and response["say"] == "记下了 2 项化验，其余的没记。"
+    assert response["receipt"]["written_items"] == 3 and response["receipt"]["written"] == 4
+    assert response["receipt"]["message"] == "记下了 3 项化验结果"
+    assert response["status"] == "partial" and response["say"] == "记下了 3 项化验结果，其余的没记。"
     replay = decide(client, proposal, request_id="s15-labs-receipt").json()
     assert replay["status"] == "already_recorded" and replay["receipt"] == response["receipt"]
-    assert replay["say"] == "这张单子之前处理过，当时记下了 2 项化验。"
+    assert replay["say"] == "这张单子之前处理过，当时记下了 3 项化验结果。"

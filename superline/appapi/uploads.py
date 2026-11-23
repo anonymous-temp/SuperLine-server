@@ -273,7 +273,7 @@ def _receipt(row):
 
 
 def _written_message(count):
-    return f"记下了 {count} 项化验"
+    return f"记下了 {count} 项化验结果"
 
 
 def _payload(row):

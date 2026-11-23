@@ -34,11 +34,11 @@ def test_lab_card_count_and_receipt_distinguish_derived_facts(client, monkeypatc
     install_upstreams(monkeypatch)
     result = upload(client)
     card = client.get("/app/v1/cards/" + result["card_id"], headers=DEVICE).json()["data"]
-    assert card["writable_count"] == sum(item["writable"] for item in card["items"]) == 2
+    assert card["writable_count"] == sum(item["writable"] for item in card["items"]) == 3
     assert all("reason" in item for item in card["items"])
     receipt = decide(client, result).json()["receipt"]
-    assert (receipt["written_items"], receipt["derived_facts"]) == (2, 1)
-    assert len(receipt["fact_ids"]) == 3
+    assert (receipt["written_items"], receipt["derived_facts"]) == (3, 1)
+    assert len(receipt["fact_ids"]) == 4
     assert upload(client)["receipt"] == receipt
 
 
@@ -54,7 +54,7 @@ def test_lab_source_is_dated_on_patient_surfaces(client, monkeypatch):
     assert snapshot["psa"]["source_label"] == "你说的" and "你说的" in snapshot["text"]
     install_upstreams(monkeypatch)
     result = upload(client)
-    assert decide(client, result).json()["receipt"]["written_items"] == 2
+    assert decide(client, result).json()["receipt"]["written_items"] == 3
     over = call(client, "health_overview")["data"]
     assert [(row["source_label"], row["date"]) for row in over["trends"]["psa"][:2]] == [
         ("化验单", DATE), ("你说的", DATE)]

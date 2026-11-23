@@ -47,8 +47,8 @@ def test_lab_decision_is_patient_bound_terminal_and_replayable(client, monkeypat
     assert not [f for f in ledger.facts(PATIENT) if f["source_ref"] == result["doc_id"]]
     assert not preview["data"].get("confirm_token")
     first = decide(client, result, request_id="labs-test-0001").json()
-    assert first["receipt"]["written"] == 3
-    assert len(set(first["receipt"]["fact_ids"])) == 3
+    assert first["receipt"]["written"] == 4
+    assert len(set(first["receipt"]["fact_ids"])) == 4
     assert ledger.latest(PATIENT, "x_tpsa")["value"] == 0.04
     assert ledger.latest(PATIENT, "point_409")["value"] == 6.30
     assert decide(client, result, request_id="labs-test-0001").json()["receipt"] == first["receipt"]
@@ -71,7 +71,7 @@ def test_parallel_lab_upload_and_confirm_persist_one_receipt(client, monkeypatch
         results = list(workers.map(lambda _: upload(client), range(2)))
         assert len(requests) == 2 and results[0]["doc_id"] == results[1]["doc_id"]
         receipts = list(workers.map(lambda result: decide(client, result).json()["receipt"], results))
-    assert receipts[0] == receipts[1] and receipts[0]["written"] == 3
+    assert receipts[0] == receipts[1] and receipts[0]["written"] == 4
 
 
 def test_ocr_and_model_timeouts_are_independent(client, monkeypatch):
