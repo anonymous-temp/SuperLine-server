@@ -169,25 +169,48 @@ def looks_like_one_off_request(text, action=None):
             or bool(_ONE_OFF.search(text) and not _REPEATED.search(text)))
 
 
+_META = re.compile(r"^(?:这条|该条|此条|本条)?(?:记忆|记录)|未(?:说明|提及|明确|注明|记录|告知)|无法(?:确定|判断|得知)|"
+                   r"不清楚|尚不明确|[需待](?:进一步)?(?:确认|询问|补充)|^(?:用户|患者)?(?:说|表示|提到)了?$")
+_SYMPTOM = re.compile(r"尿不出|排尿困难|尿痛|血尿|漏尿|尿频|尿急|疼|痛|发热|发烧|高烧|出血|头晕|恶心|呕吐|胸闷|气短|"
+                      r"呼吸困难|憋|肿|麻|抽搐|晕倒|昏|拉肚子|腹泻|便秘|失眠|咳|乏力|发冷|寒战|潮热|睡不好")
+_PREFERENCE = re.compile(r"喜欢|习惯|偏好|称呼|叫我|喊我|不要|别给我|怕|想约|都约|以后|平时|一般|通常|陪同人|爱[喝吃]")
+
+
+def looks_like_symptom(text: str) -> bool:
+    """An acute complaint belongs in his health record, not in what Xiaoyin remembers about him."""
+    return bool(_SYMPTOM.search(text)) and not _PREFERENCE.search(text)
+
+
 def memory_sentences(text, *, distilled=False):
-    """Turn legacy clauses into independently displayable statements."""
+    """Turn legacy clauses into independently displayable statements: short, about him, no markup or meta comments."""
     from ..medical.patient_copy import plain_text
 
     text = re.sub(r"[（(](?:[^()（）]*)(?:提出|要求|提到|说过|\d{4}-\d{2}-\d{2})[^()（）]*[）)]", "", text)
-    lines = []
+    text = re.sub(r"[（(][^()（）]*$", "", text)
+    lines, headings = [], []
     for sentence in re.split(r"[；;。！？!?\n]+", text):
-        sentence = re.sub(r"^\s*(?:[-*•]|\d+[.、])\s*", "", sentence.strip())
+        sentence = sentence.strip()
+        heading = sentence.startswith("#")
+        sentence = re.sub(r"^(?:#+|>+)\s*", "", sentence)
+        sentence = re.sub(r"^\s*(?:[-*•]|\d+[.、])\s*", "", sentence)
+        sentence = re.sub(r"[*`_]{1,3}|^#+|\s#+\s", "", sentence).strip()
         if not sentence or (distilled and looks_like_one_off_request(sentence)):
             continue
-        sentence = re.sub(r"^(?:用户|患者|他)\s*[：:，,]?\s*", "", sentence)
+        sentence = re.sub(r"^你说的\s*[：:，,]?\s*", "", sentence)
+        sentence = re.sub(r"^(?:用户|患者)(?:自述|说|表示|提到|反映|称)?\s*[：:，,]?\s*", "", sentence)
+        sentence = re.sub(r"^他(?![们人])\s*[：:，,]?\s*", "", sentence)
         sentence = re.sub(r"^有(.+)的习惯$", r"\1", sentence)
         sentence = re.sub(r"^(?:请|帮我|请帮我)?记住[：:，, ]*", "", sentence)
         sentence = sentence.replace("预约时间偏好", "偏好")
         sentence = _ISO_DAY.sub(lambda match: f"{int(match[1])} 月 {int(match[2])} 日", sentence)
-        sentence = plain_text(sentence).strip(" ，,：:。")
-        if sentence and sentence not in lines:
-            lines.append(sentence)
-    return lines
+        sentence = plain_text(sentence).strip(" ，,：:。…")
+        if not sentence or _META.search(sentence):
+            continue
+        target = headings if heading else lines
+        if sentence not in target:
+            target.append(sentence)
+    # A heading only names the bullets under it; alone it is the statement.
+    return lines or headings
 
 
 def _strip_prefix(line_id: str) -> str:
@@ -727,7 +750,8 @@ def patient_messages(turn: list[dict]) -> list[dict]:
     """Retain the patient's non-ledger statements and their original timestamps."""
     return [message for message in turn or [] if message.get("role") == "user"
             and (text := (message.get("text") or "").strip()) and not looks_like_ledger_fact(text)
-            and not looks_like_one_off_request(text, message.get("action"))]
+            and not looks_like_one_off_request(text, message.get("action"))
+            and (_EXPLICIT_MEMORY.search(text) or not looks_like_symptom(text))]
 
 
 # --------------------------------------------------------------------------- fake adapter

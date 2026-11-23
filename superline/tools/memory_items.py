@@ -3,7 +3,7 @@ import re
 from hashlib import sha256
 
 from .. import clock, db
-from ..integrations.memory import _group, looks_like_one_off_request, memory_sentences
+from ..integrations.memory import _group, looks_like_one_off_request, looks_like_symptom, memory_sentences
 from ..medical.patient_copy import plain_text
 from . import memory_mirror as mirror
 from .registry import ToolError
@@ -14,6 +14,8 @@ def _tables(conn):
         patient TEXT NOT NULL, line_id TEXT NOT NULL, text TEXT NOT NULL,
         forgotten INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
         PRIMARY KEY (patient, line_id))''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS memory_suppressed (
+        patient TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (patient, message_id))''')
     conn.execute('CREATE TABLE IF NOT EXISTS memory_preferences (patient TEXT PRIMARY KEY, enabled INTEGER NOT NULL)')
     return conn
 
@@ -32,6 +34,13 @@ def set_enabled(patient, value):
 def clear(conn, patient):
     _tables(conn).execute('DELETE FROM memory_clauses WHERE patient=?', (patient,))
     conn.execute('DELETE FROM memory_preferences WHERE patient=?', (patient,))
+    conn.execute('DELETE FROM memory_suppressed WHERE patient=?', (patient,))
+
+
+def suppress(patient, message_id):
+    """Hide a line the platform has not finished writing: it stays hidden when the platform record appears."""
+    with db.tx() as conn:
+        _tables(conn).execute('INSERT OR IGNORE INTO memory_suppressed VALUES (?, ?)', (patient, message_id))
 
 
 def _explicit(line):
@@ -45,7 +54,7 @@ def _parts(line):
     explicit = _explicit(line)
     raw = memory_sentences(text)
     for statement in raw:
-        if not explicit and looks_like_one_off_request(statement):
+        if not explicit and (looks_like_one_off_request(statement) or looks_like_symptom(statement)):
             continue
         # An unchanged clause keeps its ID if another part of the record changes.
         suffix = sha256(statement.encode()).hexdigest()[:20]
@@ -68,7 +77,11 @@ def project(patient, snapshot, *, hidden=False):
     changes = {row['line_id']: row for row in _tables(db.connect()).execute(
         'SELECT * FROM memory_clauses WHERE patient=?', (patient,))}
     lines = []
+    suppressed = {row['message_id'] for row in db.connect().execute(
+        'SELECT message_id FROM memory_suppressed WHERE patient=?', (patient,))}
     for parent in mirror.active(snapshot):
+        if parent.get('message_id') and parent['message_id'] in suppressed:
+            continue
         for line in _parts(parent):
             change = changes.get(line['line_id'])
             if change:
