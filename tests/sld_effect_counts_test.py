@@ -56,12 +56,14 @@ async def test_nine_criteria_counts_labels_speech_and_completion(env, legacy):
     assert (await env.ad.result(job_id))["counts"] == run["counts"] == counts
     assert run["count_text"] == "9 条里 2 条不符合"
     assert [c["verdict"] for c in run["criteria"]] == [
-        "不符合", "不符合", "符合", "符合", "符合", *["未发现排除情况"] * 4,
+        "不符合", "不符合", "符合", "符合", "符合", *["没碰到排除条件"] * 4,
     ]
     say = result["say"]
-    assert "主要是 2 条入选条件不符合：手术时间超过了规定的范围；每天使用的尿垫数量低于要求" in say
-    assert "其余 7 条符合或没有发现排除情况" in say
-    assert trials.NOTICE in say and "6 条" not in say
+    if legacy:
+        assert "旧资料" in say and "得你点同意" in say
+    else:
+        assert "主要是 2 条参加条件不符合：手术时间超过了规定的范围；每天使用的尿垫数量低于要求" in say
+        assert trials.NOTICE in say and "6 条" not in say
 
     page = next(item for item in trials.trials_view(CTX.patient)["trials"] if item["trial_id"] == TRIAL)
     msg = env.inbox.messages[0]
@@ -71,9 +73,9 @@ async def test_nine_criteria_counts_labels_speech_and_completion(env, legacy):
         (item["kind"], item["verdict"], item["reason"]) for item in run["criteria"]
     ]
     if legacy:
-        assert run["historical"] and run["finished_at"] and "历史核对" in say
+        assert run["historical"] and run["finished_at"] and "旧资料" in say
         assert page["match"] is None
-        assert "历史核对" in msg["speak"] and card["data"]["match"] is None
+        assert "旧核对" in msg["speak"] and card["data"]["match"] is None
         assert card["data"]["match_history"][0]["count_text"] == run["count_text"]
         assert "blocks" not in store.get(job_id)["result"]["counts"]
     else:
@@ -89,12 +91,12 @@ async def test_nine_criteria_counts_labels_speech_and_completion(env, legacy):
 @pytest.mark.parametrize(
     "eligibility, changes, counts, count_text, phrases",
     [
-        ("eligible", {1: "satisfied", 2: "satisfied"}, (9, 0, 0), "9 条都没发现问题",
-         ["9 条都没发现问题"]),
-        ("uncertain", {1: "satisfied", 2: "unknown"}, (8, 0, 1), "9 条里 0 条不符合、1 条待确认",
-         ["1 条待确认", "其余 8 条符合或没有发现排除情况"]),
+        ("eligible", {1: "satisfied", 2: "satisfied"}, (9, 0, 0), "9 条都没问题",
+         ["9 条都没问题"]),
+        ("uncertain", {1: "satisfied", 2: "unknown"}, (8, 0, 1), "9 条里 0 条不符合，1 条还说不准",
+         ["还有 1 条说不准"]),
         ("ineligible", {3: "unknown", 7: "satisfied", 8: "satisfied"}, (4, 4, 1),
-         "9 条里 4 条不符合、1 条待确认", ["2 条入选条件不符合", "2 条有排除情况", "还有 1 条待确认"]),
+         "9 条里 4 条不符合，1 条还说不准", ["2 条参加条件不符合", "2 条碰到排除条件", "还有 1 条说不准"]),
     ],
 )
 async def test_effect_summary_variants(env, eligibility, changes, counts, count_text, phrases):
@@ -112,12 +114,15 @@ async def test_effect_summary_variants(env, eligibility, changes, counts, count_
     run = result["data"]["runs"][0]
     assert tuple(run["counts"][key] for key in ("pass", "blocks", "unknown")) == counts
     assert run["count_text"] == count_text
-    assert all(phrase in result["say"] for phrase in phrases)
+    # Jobs written straight to the store read as old checks: the speech is the short old-data line.
+    assert "旧资料" in result["say"]
+    say = trials._match_say("试验", matching.public_result(store.get(job_id)), "结果")
+    assert all(phrase in say for phrase in phrases)
     if eligibility == "eligible":
-        assert [c["verdict"] for c in run["criteria"]] == ["符合"] * 5 + ["未发现排除情况"] * 4
+        assert [c["verdict"] for c in run["criteria"]] == ["符合"] * 5 + ["没碰到排除条件"] * 4
     if counts[2]:
         pending = run["criteria"][counts[1]]
-        assert pending["verdict"] == "待确认" and pending["needs"] == "请补充检查结果"
+        assert pending["verdict"] == "还说不准" and pending["needs"] == "请补充检查结果"
     if counts[1]:
-        assert [c["verdict"] for c in run["criteria"][:4]] == ["不符合", "不符合", "有排除情况", "有排除情况"]
-        assert "排除原因 7" in result["say"] and "排除原因 8" not in result["say"]
+        assert [c["verdict"] for c in run["criteria"][:4]] == ["不符合", "不符合", "碰到排除条件", "碰到排除条件"]
+        assert "排除原因 8" not in say

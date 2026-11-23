@@ -63,7 +63,7 @@ def test_slow_memory_sync_keeps_local_reads_and_eventually_counts_readback(s1_ho
         assert "error" not in settled
         assert any(line["text"] == "我喜欢早上散步" for line in settled["groups"]["habit"])
         for result in (call(app, "mem_recall", {"query": "京剧"}), call(app, "mem_open")):
-            assert result["data"]["source"] == "cloud_verified" and "云端核对" in result["say"]
+            assert result["data"]["source"] == "cloud_verified" and "云端" not in result.get("say", "")
 
 
 def test_trial_current_receipt_and_forced_rerun_over_mcp(client):
