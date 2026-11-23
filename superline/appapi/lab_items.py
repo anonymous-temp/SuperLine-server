@@ -15,19 +15,22 @@ value 必须是字符串，原样复制结果（包括小数位、比较符号�
 date 用报告中的采样日期，未知用 null。单位和参考范围未知也用 null。不做推算、单位转换或诊断。"""
 
 ALIASES = {
-    "x_tpsa": ("PSA", "tPSA", "总PSA", "总前列腺特异抗原", "前列腺特异抗原", "total PSA"),
-    "x_testosterone": ("睾酮", "总睾酮", "testosterone", "total testosterone"),
-    "x_glucose": ("空腹血糖", "空腹葡萄糖", "FPG", "fasting blood glucose", "fasting plasma glucose"),
+    "x_tpsa": ("PSA", "tPSA", "总PSA", "总前列腺特异抗原", "前列腺特异抗原", "total PSA", "超敏PSA", "超敏前列腺特异抗原",
+               "超敏总PSA", "hsPSA", "Hs-PSA", "uPSA", "ultrasensitive PSA", "ultra-sensitive PSA", "high sensitivity PSA"),
+    "x_testosterone": ("睾酮", "总睾酮", "testosterone", "total testosterone", "TT", "血清睾酮", "睾丸酮", "睾丸素"),
+    "x_glucose": ("空腹血糖", "空腹葡萄糖", "FPG", "fasting blood glucose", "fasting plasma glucose", "葡萄糖",
+                  "血糖", "GLU", "glucose"),
     "x_leak_g": ("1小时尿垫试验漏尿量", "1小时尿垫试验"),
-    "point_270": ("fPSA/tPSA", "游离/总前列腺特异性抗原比值"),
-    "point_271": ("HDL-C", "高密度脂蛋白胆固醇"),
+    "point_270": ("fPSA/tPSA", "游离/总前列腺特异性抗原比值", "fPSA/PSA", "f/tPSA", "游离PSA/总PSA", "PSA比值",
+                  "游离前列腺特异抗原/总前列腺特异抗原"),
+    "point_271": ("HDL-C", "高密度脂蛋白胆固醇", "HDL", "高密度脂蛋白"),
     "point_272": ("TC", "总胆固醇", "total cholesterol"),
-    "point_273": ("TG", "甘油三酯", "triglycerides"),
+    "point_273": ("TG", "甘油三酯", "triglycerides", "三酰甘油"),
     "point_274": ("apoB", "载脂蛋白B"),
-    "point_275": ("LDL-C", "低密度脂蛋白胆固醇"),
+    "point_275": ("LDL-C", "低密度脂蛋白胆固醇", "LDL", "低密度脂蛋白"),
     "point_276": ("apoA1", "载脂蛋白A1"),
-    "point_277": ("AST", "谷草转氨酶", "天门冬氨酸氨基转移酶"),
-    "point_278": ("ALT", "谷丙转氨酶", "丙氨酸氨基转移酶"),
+    "point_277": ("AST", "谷草转氨酶", "天门冬氨酸氨基转移酶", "天冬氨酸氨基转移酶", "GOT"),
+    "point_278": ("ALT", "谷丙转氨酶", "丙氨酸氨基转移酶", "GPT"),
     "point_279": ("ALP", "碱性磷酸酶"),
     "point_280": ("TBIL", "总胆红素"),
     "point_281": ("DBIL", "直接胆红素"),
@@ -35,19 +38,20 @@ ALIASES = {
     "point_283": ("TP", "总蛋白"),
     "point_284": ("ALB", "白蛋白"),
     "point_285": ("GLB", "球蛋白"),
-    "point_286": ("A/G", "白蛋白/球蛋白比值"),
+    "point_286": ("A/G", "白蛋白/球蛋白比值", "白球比例", "白球比", "白蛋白/球蛋白"),
     "point_287": ("TBA", "总胆汁酸"),
-    "point_288": ("CR", "肌酐", "creatinine"),
-    "point_289": ("UREA", "尿素"),
-    "point_290": ("UA", "尿酸", "uric acid"),
-    "point_498": ("γ-GT", "GGT", "谷氨酰转移酶"),
-    "point_499": ("BUN", "尿素氮"),
+    "point_288": ("CR", "肌酐", "creatinine", "血肌酐", "CREA", "SCr"),
+    "point_289": ("UREA", "尿素", "血尿素"),
+    "point_290": ("UA", "尿酸", "uric acid", "血尿酸"),
+    "point_498": ("γ-GT", "GGT", "谷氨酰转移酶", "谷氨酰转肽酶", "γ谷氨酰基转移酶", "γ-谷氨酰转移酶", "r-GT"),
+    "point_499": ("BUN", "尿素氮", "血尿素氮"),
+    "point_487": ("eGFR", "GFR", "肾小球滤过率", "估算肾小球滤过率"),
 }
 
 
 def _normalized(label):
     return "".join(unicodedata.normalize("NFKC", label).casefold().split()).replace("μ", "u").replace(
-        "特异性抗原", "特异抗原")
+        "特异性抗原", "特异抗原").replace(":", "/")
 
 
 POINT_BY_NAME = {_normalized(label): point for point, labels in ALIASES.items()
