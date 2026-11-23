@@ -22,7 +22,7 @@ def test_closed_day_and_proposal_alternatives(client):
     reply = call(client, "booking_propose", {
         "items": [{"service": "lab", "date": day, "time": "07:30"}], "request_id": "s11-sunday"})
     error = reply["error"]
-    assert error["code"] == "invalid_argument" and "周日" in error["message"] and "2026-11-23" in error["message"]
+    assert error["code"] == "invalid_argument" and "周日" in error["message"] and "11 月 23 日" in error["message"] and "2026-11-23" not in error["message"]
     available = bookings.slots("lab", date(2026, 11, 23))
     assert error["available_times"] == [{"date": item["date"], "time": item["time"]} for item in available[:3]]
 
