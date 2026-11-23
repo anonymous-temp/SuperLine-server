@@ -72,7 +72,7 @@ def test_screening_plain_mentions_missing_information_once():
     result = {"what": "研究术后训练", "assessment": [{"effect": "unknown", "needs": "需补充近期感染检查"}]}
     status, _, plain, _, needs = trials_v2.view._state(row, result)
     assert status == "unknown" and needs == ["需补充近期感染检查"]
-    assert plain == "研究术后训练。能否参加还需确认。需补充近期感染检查。"
+    assert plain == "研究术后训练。能不能参加还说不准。还缺近期感染检查。"
     result["assessment"][0]["needs"] = " 还需确认：近期感染检查。 "
     assert trials_v2.view._state(row, result)[2] == plain
 
@@ -80,7 +80,7 @@ def test_screening_plain_mentions_missing_information_once():
 def test_foryou_hides_bladder_trial_but_preserves_detail_and_prostate_cohort(client):
     url = urlsplit(client.get("/app/v1/page-link", params={"page": "foryou"}, headers=DEVICE).json()["url"])
     assert client.get(f"{url.path}?{url.query}").is_success
-    cards = client.get("/m/api/foryou").json()["trials"]
+    cards = client.get("/m/api/foryou?all=trials").json()["trials"]
     visible = {card["trial_id"] for card in cards}
     assert "NCT05067101" not in visible
     assert {"NCT04972669", "NCT07324798"} <= visible

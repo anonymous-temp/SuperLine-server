@@ -96,7 +96,7 @@ async def test_news_empty_skips_model(feed, monkeypatch):
     elapsed = monotonic() - start
     print(f"news empty={elapsed:.3f}s")
     assert elapsed < 1 and not calls and result["data"]["items"] == []
-    assert result["data"]["timed_out"] is False and "话题" in result["say"]
+    assert result["data"]["timed_out"] is False and "没有新进展" in result["say"]
 
 
 @pytest.mark.parametrize("cached", [False, True])
@@ -111,7 +111,7 @@ async def test_news_deadline_returns_partial_and_cancels(feed, monkeypatch, cach
     monkeypatch.setattr(frontier, "SEARCH_TIMEOUT", .08)
     result = await asyncio.wait_for(news.news_search(CTX, {"query": "盆底"}), .5)
     assert [item["item_id"] for item in result["data"]["items"]] == (["fr:a03"] if cached else [])
-    assert result["data"]["timed_out"] and "超时" in result["say"]
+    assert result["data"]["timed_out"] and ("等会儿" in result["say"] or "慢" in result["say"])
 
 
 def evimed(monkeypatch, response, delay=0, *, timeout=None):
@@ -179,4 +179,4 @@ async def test_kb_deadline_reports_timeout(monkeypatch, handler, args):
     elapsed = monotonic() - start
     print(f"{handler.__name__} timeout={elapsed:.3f}s")
     assert elapsed < .5 and error.value.code == "unavailable" and error.value.retry
-    assert "超时" in str(error.value)
+    assert "太慢" in str(error.value)

@@ -161,7 +161,7 @@ def test_prescreen_summary_keeps_registry_study_type_and_criteria():
     assert set(brief["key_criteria"]) == {"inclusion", "exclusion"}
     assert sum(map(len, brief["key_criteria"].values())) == 3
     missing = view.summary(view.make_card(trials_v2.normalize({"trial_id": "NCT04972669"})))
-    assert missing["study_type"] == missing["key_criteria"] == "初筛没给出"
+    assert missing["study_type"] == missing["key_criteria"] == "登记里没写"
 
 
 def test_trial_waits_for_confirmation_with_a_patient_card(client):
