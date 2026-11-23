@@ -47,7 +47,7 @@ test("trial cards show v2 matching results, progress or failure instead of old p
     await import("../web/m/foryou.js");
     await setImmediate();
     const [done, running, failed, suggested] = nodes["#trials"].children.map(card => card.text);
-    assert.match(done, /不符合.*专业信息.*9 条里 2 条不符合/);
+    assert.match(done, /不符合.*详细信息（给医生看）.*9 条里 2 条不符合/);
     assert.match(done, /术后时间.*不符合.*超过规定时间.*检查结果.*还说不准.*请补充检查结果.*手术史.*没碰到排除条件/);
     assert.match(running, /还说不准.*正在一条条核对/);
     assert.match(failed, /还说不准.*这次核对太久没结果/);

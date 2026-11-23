@@ -53,7 +53,7 @@ test("trial v2 card renders every professional field and all five assessment lab
   const {nodes} = await loadPage(t, {trials: [trials[0]], news: []});
   const card = nodes["#trials"].children[0];
   for (const text of [
-    "前列腺癌术后尿失禁康复治疗研究", "研究术后尿失禁康复治疗", "可能符合", "招募中", "专业信息",
+    "前列腺癌术后尿失禁康复治疗研究", "研究术后尿失禁康复治疗", "可能符合", "招募中", "详细信息（给医生看）",
     "NCT04972669", "clinicaltrials.gov", "Rehabilitation for Urinary Incontinence", "III期",
     "随机", "多中心", "双盲", "康复治疗组", "盆底肌训练联合生物反馈", "常规随访组", "常规随访",
     "治疗后12周24小时垫片试验漏尿量", "ICIQ-SF评分变化", "生活质量评分变化", "120",
@@ -61,7 +61,7 @@ test("trial v2 card renders every professional field and all five assessment lab
     "王医生", "李研究护士", "021-12345678", "trial@example.org", "入选", "排除", "条件", "依据", "还缺什么",
     "符合", "不符合", "还说不准", "没碰到排除条件", "碰到排除条件", "最近一周垫片记录", "整理给医生",
   ]) assert.ok(card.text.includes(text), `missing trial content: ${text}`);
-  assert.equal(descendants(card, node => node.tag === "summary" && node.textContent === "专业信息").length, 1);
+  assert.equal(descendants(card, node => node.tag === "summary" && node.textContent === "详细信息（给医生看）").length, 1);
   const registryLink = descendants(card, node => node.tag === "a" && node.textContent === "NCT04972669")[0];
   assert.equal(registryLink.href, trials[0].url);
   assert.equal(registryLink.target, "_blank");
