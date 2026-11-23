@@ -34,7 +34,7 @@ async def test_twenty_second_remember_returns_saving_in_three_seconds(monkeypatc
             ToolContext(patient=patient, request_id="mem-test-0001"),
             {"text": "我喜欢听京剧", "category": "habit"}), timeout=3)
         assert monotonic() - started < 3
-        assert reply["data"]["status"] == "saving" and "正在保存" in reply["say"]
+        assert reply["data"]["status"] == "saving" and "正在记" in reply["say"]
         assert not platform.records[patient]
         pending = memory_mirror.active(memory_mirror.state(patient)["snapshot"])
         assert [(line["text"], line["saving"]) for line in pending] == [("我喜欢听京剧", True)]
