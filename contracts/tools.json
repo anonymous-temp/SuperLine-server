@@ -650,8 +650,16 @@
      "request_id"
     ],
     "oneOf": [
-     {"required": ["at"]},
-     {"required": ["in_minutes"]}
+     {
+      "required": [
+       "at"
+      ]
+     },
+     {
+      "required": [
+       "in_minutes"
+      ]
+     }
     ],
     "additionalProperties": true
    },
@@ -753,7 +761,7 @@
    "name": "mem_forget",
    "title": "忘掉",
    "group": "memory",
-   "description": "忘掉一条记忆（可以恢复）。",
+   "description": "忘掉一条记忆（可以恢复）。用原话描述要忘的那条；有几条都像时不会忘，会返回 candidates 让你问他是哪条。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -778,6 +786,60 @@
    },
    "annotations": {
     "title": "忘掉",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true
+   }
+  },
+  {
+   "name": "mem_update",
+   "title": "改记忆",
+   "group": "memory",
+   "description": "把一条记忆改成新的说法，一步完成（新的写好才放下旧的，写不进去旧的原样留着）。用原话描述要改的那条；有几条都像时不会改，会返回 candidates 让你问他是哪条。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "line_id": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "不知道编号时，用原话描述要改的那条，比如“复查偏好的时间”"
+     },
+     "old_value": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "他说的原来的值，比如“周一下午”"
+     },
+     "new_value": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "他要改成的值，比如“周三上午”"
+     },
+     "new_text": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "改好后整条的说法；不知道原来的值时用它"
+     },
+     "source_text": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "他这句话的原话"
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{8,80}$",
+      "description": "本次写入的唯一编号，同一件事重试时用同一个编号"
+     }
+    },
+    "required": [
+     "request_id"
+    ],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "改记忆",
     "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true
@@ -1083,7 +1145,13 @@
    "description": "服务端的日期和时间，以及他接下来要办的事。本轮上下文已写明服务端日期时不必调用。",
    "inputSchema": {
     "type": "object",
-    "properties": {"reminder_cursor": {"type": "integer", "minimum": 0, "description": "待触发提醒的分页位置（App 恢复原生提醒用）"}},
+    "properties": {
+     "reminder_cursor": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "待触发提醒的分页位置（App 恢复原生提醒用）"
+     }
+    },
     "required": [],
     "additionalProperties": true
    },

@@ -93,7 +93,8 @@ Rules that every handler follows:
 | memory | `mem_open` | R | the opening context: who he is, how to address him, standing preferences |
 | memory | `mem_remember` | W | remember one line he asked to be remembered |
 | memory | `mem_recall` | R | search what was remembered |
-| memory | `mem_forget` | W | forget a line (restorable) |
+| memory | `mem_forget` | W | forget a line (restorable); by `line_id` or by a described `text`. Several close matches forget nothing and return `status: ambiguous` with `candidates` (ask which); no match is `not_found`. The receipt carries the forgotten `text` and `original` so the app can stop repeating it |
+| memory | `mem_update` | W | change one line to a new value in one step (`text`/`line_id` to find it, `old_value`+`new_value` or `new_text`); the new line is written before the old one is let go and a failed write restores the old one. Same `ambiguous` / `not_found` rules; success is `status: updated` |
 | memory | `mem_list` | R | list remembered lines grouped 关于我 / 我的习惯 / 我在办的事 |
 | news | `news_search` | R | search frontier items relevant to him (already filtered and rewritten) |
 | news | `news_for_me` | R | today's pushes for him (≤ 2), each with three plain sentences and a source link |
