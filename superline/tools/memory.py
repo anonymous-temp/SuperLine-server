@@ -24,6 +24,7 @@ from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, 
                                    RememberUnconfirmed, infer_category, looks_like_ledger_fact, opening_from_groups, memory_sentences, patient_messages,
                                    readback_timeout, recall_from_lines, remember_message_id)
 
+from ..appapi import inbox
 from . import memory_items, memory_mirror as mirror
 from .registry import ToolContext, ToolError
 
@@ -132,6 +133,29 @@ def _record_remember(patient, result, text, source_text, said_at, *, old_id=None
                  f"小茵记住了{_who(patient)}的一件事")
 
 
+UNSAVED_REFUSED = "刚才那条没记上：系统觉得它像敏感号码。要换个说法再记吗？"
+UNSAVED_UNAVAILABLE = "刚才那条没记上，记忆这会儿连不上。过一会儿再说一遍就行。"
+UNSAVED_OTHER = "刚才那条没记上。要换个说法再记一次吗？"
+
+
+def _unsaved_notice(reason) -> str:
+    """What the patient is told when a write already acknowledged with "正在记" is not kept by the platform."""
+    code = getattr(reason, "code", None)
+    if code == "memory_content_refused" or (isinstance(reason, ToolError) and "身份证号" in getattr(reason, "message", "")):
+        return UNSAVED_REFUSED
+    if isinstance(reason, (Unavailable, TimeoutError)) or code == "unavailable":
+        return UNSAVED_UNAVAILABLE
+    return UNSAVED_OTHER
+
+
+def _notify_unsaved(patient, reason) -> None:
+    """Say in the conversation that an acknowledged write was dropped; the saving line is already off the page."""
+    try:
+        inbox.post(patient, "task_receipt", _unsaved_notice(reason), "")
+    except Exception:
+        log.exception("could not tell the patient that a memory was not saved")
+
+
 def _finish_save_later(patient, text, category, source_text, request_id, said_at, provisional, epoch):
     """Retry with the same source key and timestamp used by the original write."""
     key = (patient, request_id, epoch)
@@ -156,10 +180,14 @@ def _finish_save_later(patient, text, category, source_text, request_id, said_at
                 if mirror.blocked(row) or row["reset_epoch"] != epoch:
                     return
                 continue
-            except MemoryRejected:
+            except MemoryRejected as exc:
+                failure = exc
                 break
+        else:
+            failure = Unavailable("memory save still unconfirmed after retries")
         if mirror.state(patient)["reset_epoch"] == epoch:
             mirror.change(patient, old_id=provisional)
+            _notify_unsaved(patient, failure)
         log.warning("memory save still unconfirmed after retries")
 
     _task(_saving, key, run)
@@ -406,6 +434,7 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
                     _confirm_later(ctx.patient)
                 else:
                     log.warning("memory write rejected after the saving receipt")
+                    _notify_unsaved(ctx.patient, done.exception())
 
         task.add_done_callback(confirm)
         return saving()

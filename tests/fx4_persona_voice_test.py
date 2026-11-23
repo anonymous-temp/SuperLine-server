@@ -64,3 +64,9 @@ def test_clean_rewrite_still_passes_and_prompt_has_no_folksy_role():
 def test_cached_rewrite_with_filler_is_not_reused():
     cached = {"sentences": ["你听我说，研究做完了。", "他们随访了两年。", "结果还不能下定论。"]}
     assert frontier._rewrite_variant(cached, False) is None
+
+
+def test_fx5_persona_says_what_to_do_when_an_attachment_did_not_arrive():
+    from superline.medical import persona
+    text = persona.PERSONA if hasattr(persona, "PERSONA") else open(persona.__file__, encoding="utf-8").read()
+    assert "没发出去：直接说没收到" in text and "再发一次" in text and "数值和单位" in text

@@ -39,3 +39,23 @@ def test_schedule_lists_the_regular_slots_of_each_open_service(client, wall_cloc
     assert all(time >= "12:00" for time in data["available_times"]["clinic"])
     closed = call(client, "sched_constraints", {"date": "2026-11-29", "services": ["clinic"]})["data"]
     assert closed["services"]["clinic"]["times"] == [] and closed["services"]["clinic"]["open"] is False
+
+
+def test_fx5_every_alternative_slot_carries_its_date_in_plain_words(client, wall_clock):
+    import re
+    wall_clock.set("2026-11-23T07:00:00+08:00")
+    rejected = call(client, "booking_propose", {"request_id": "fx5-dated-alternatives", "items": [
+        {"service": "clinic", "date": "2026-11-24", "time": "08:30"}]})
+    say = rejected["say"]
+    assert "最近能约的有：" in say and not re.search(r"\d{4}-\d{2}-\d{2}", say), say
+    offered = say.split("最近能约的有：")[1].rstrip("。").split("、")
+    assert offered and all(re.fullmatch(r"(?:今天|明天|\d{1,2} 月 \d{1,2} 日) \d{2}:\d{2}", item) for item in offered), offered
+    # The requested day itself is written with its date too.
+    assert say.startswith("明天 08:30，")
+
+
+def test_fx5_a_far_day_is_written_as_month_and_day(client, wall_clock):
+    wall_clock.set("2026-11-23T07:00:00+08:00")
+    rejected = call(client, "booking_propose", {"request_id": "fx5-far-day", "items": [
+        {"service": "clinic", "date": "2026-11-27", "time": "15:00"}]})
+    assert rejected["say"].startswith("11 月 27 日 15:00，"), rejected["say"]

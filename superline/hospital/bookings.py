@@ -68,6 +68,19 @@ def slots(service, day, *, conn=None, now=None):
     return result
 
 
+def day_label(day, today):
+    """How a day is written to the patient: 今天, 明天 or "11 月 26 日" (never an ISO date)."""
+    if day == today:
+        return "今天"
+    if day == today + timedelta(days=1):
+        return "明天"
+    return f"{day.month} 月 {day.day} 日"
+
+
+def slot_label(day, time, today):
+    return f"{day_label(day, today)} {time}"
+
+
 def _slot_error(service, day, time, doctor, options, *, conn, now):
     reason = capacity.closed_reason(day, service, doctor)
     if not reason:
@@ -99,10 +112,9 @@ def _slot_error(service, day, time, doctor, options, *, conn, now):
         if len(alternatives) >= 3:
             break
     alternatives = alternatives[:3]
-    detail = "、".join(
-        f"{item['date']} {weekday(date.fromisoformat(item['date']))} {item['time']}" for item in alternatives
-    )
-    message = f"{day.isoformat()} {weekday(day)} {time}，{reason}"
+    # Every alternative carries its date, also when it falls on the requested day.
+    detail = "、".join(slot_label(date.fromisoformat(item["date"]), item["time"], now.date()) for item in alternatives)
+    message = f"{slot_label(day, time, now.date())}，{reason}"
     message += f"最近能约的有：{detail}。" if detail else "两周内都约不上。"
     return ledger.RuleError("invalid_argument", message, closed_reason=reason, available_times=alternatives,
                             date=day.isoformat(), weekday=weekday(day))
