@@ -3,7 +3,7 @@ import re
 from hashlib import sha256
 
 from .. import clock, db
-from ..integrations.memory import _group, looks_like_one_off_request, memory_sentences
+from ..integrations.memory import _group, looks_like_one_off_request, looks_like_symptom, memory_sentences
 from ..medical.patient_copy import plain_text
 from . import memory_mirror as mirror
 from .registry import ToolError
@@ -54,7 +54,7 @@ def _parts(line):
     explicit = _explicit(line)
     raw = memory_sentences(text)
     for statement in raw:
-        if not explicit and looks_like_one_off_request(statement):
+        if not explicit and (looks_like_one_off_request(statement) or looks_like_symptom(statement)):
             continue
         # An unchanged clause keeps its ID if another part of the record changes.
         suffix = sha256(statement.encode()).hexdigest()[:20]
