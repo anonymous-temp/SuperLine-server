@@ -808,6 +808,9 @@ last_reject = ""
 _SENT_SPLIT = re.compile(r"(?<=[。！？!?])")
 
 
+from ..medical.patient_copy import catchphrase  # noqa: E402
+
+
 def _plain_sentences(sentences):
     from ..medical.patient_copy import plain_text
 
@@ -852,6 +855,10 @@ def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None
             return None, "reader placed in the study population"
         if "http" in s.lower():
             return None, "link inside a sentence"
+        if phrase := catchphrase(s):
+            return None, f"catchphrase {phrase}"
+        if "！" in s or "!" in s:
+            return None, "exclamation mark"
         for w in TERMS["banned_words"]:
             if w in s.lower():
                 return None, f"banned word {w}"
@@ -872,7 +879,7 @@ def _rewrite_variant(cached, similar):
     slot = cached.get("similar") if similar else cached
     if isinstance(slot, dict) and slot.get("sentences"):
         sentences = [part for sentence in _plain_sentences(slot["sentences"]) for part in patient_news_sentences(sentence)]
-        if len(sentences) == 3 and not any(map(reader_in_study, sentences)) and (
+        if len(sentences) == 3 and not any(map(reader_in_study, sentences)) and not any(map(catchphrase, sentences)) and (
                 not similar or any("同类" in s and "不是你" in s for s in sentences)):
             return {**slot, "sentences": sentences}
 
@@ -882,7 +889,7 @@ async def rewrite(item: dict, similar: bool = False) -> dict | None:
     cached = _json_col(item["item_id"], "rewrite_json")
     if hit := _rewrite_variant(cached, similar):
         return hit
-    base = [{"role": "system", "content": "像和家里长辈聊天，写三句中文，每句不超过 30 字。说做了什么、发现什么、结果有多确定。"
+    base = [{"role": "system", "content": "用平实清楚的中文写三句，每句不超过 30 字，不用“你听我说”“你猜怎么着”“你记着”“你放心”这类口头禅，不用感叹号。说做了什么、发现什么、结果有多确定。"
              "只讲研究本身：研究对象照原文说（比如“80 名做过手术的男性”），不要把读者说成研究里的人，不写“像你这样的”“你这类”“和你一样的”。"
              "不用“该研究”“表明”“显著”“患者”“受试者”和统计缩写。不要给治疗建议或写链接。"
              + (SIMILAR_RULE if similar else "") + "只输出这三句话。"},
