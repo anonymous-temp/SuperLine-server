@@ -182,7 +182,7 @@ def submit(patient, args):
         confirmations.consume(patient, "proposal", ref, args.get("confirm_token"), conn=conn)
         draft = proposal(patient, ref, conn=conn)
         if draft["status"] != "held" or any(not capacity.available(item) for item in draft["items"]):
-            raise ledger.RuleError("not_found", "这份预约单已失效，请重新选择时段")
+            raise ledger.RuleError("not_found", "这个号没了，重新挑个时间吧。")
         booking_ids = []
         for item in draft["items"]:
             booking_id = "LJ" + secrets.token_hex(6).upper()
@@ -217,7 +217,7 @@ def submit(patient, args):
                         "target": {"type": "patient", "id": patient}, "data": {"task": "booking", "receipt_card": card},
                         "text": "小茵已提交临江医院预约。"})
         return {"data": {"proposal_id": ref, "booking_ids": booking_ids, "status": "submitted"},
-                "card": card, "say": "约好了，请按时到院。"}
+                "card": card, "say": "约好了，记得按时去。"}
 
     result = ledger.write(patient, args["request_id"], "booking_submit", operation, arguments=args)
     activity.refresh(patient)

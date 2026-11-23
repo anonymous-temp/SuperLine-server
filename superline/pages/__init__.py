@@ -406,7 +406,7 @@ async def foryou_feedback(request):
         return error_response(request, "not_found", "这条找不到了。", 404)
     except Exception:
         log.exception("patient frontier feedback unavailable")
-        return error_response(request, "unavailable", "现在取不到推送设置，请稍后再试。", 503, True)
+        return error_response(request, "unavailable", "没设上，等会儿再点一次。", 503, True)
     return data_response(request, {"ok": True, "action": "not_this_kind", "result": result,
                                    "message": "好，这类以后少给你看。"})
 

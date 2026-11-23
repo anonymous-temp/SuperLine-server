@@ -115,7 +115,6 @@ p { margin: 8px 0 12px; }
   font-weight: 500;
 }
 .fit-badge.possible { color: var(--ok); background: var(--ok-soft); }
-.fit-badge.ineligible { color: var(--bad); background: var(--bad-soft); }
 .fit-badge.unknown { color: var(--warn); background: var(--warn-soft); }
 .status { min-height: 22px; margin: 0 0 4px; color: var(--ink2); font-size: var(--t-caption); line-height: 18px; }
 .status:empty { display: none; }

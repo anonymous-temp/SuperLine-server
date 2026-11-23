@@ -210,7 +210,7 @@ def _match_say(title: str, result: dict, label: str) -> str:
         reasons = [_short(c["evidence"] or c["text"], 48).rstrip("。；") for c in blockers[:2]]
         parts.append(f"主要是 {'、'.join(groups)}：{'；'.join(reasons)}。")
     if counts["unknown"]:
-        parts.append(f"还有 {counts['unknown']} 条还说不准。")
+        parts.append(f"还有 {counts['unknown']} 条说不准。")
     if counts["pass"] and not counts["blocks"] and not counts["unknown"]:
         parts.append(f"{_count_text(counts)}。")
     parts.append(f"{NOTICE}。")

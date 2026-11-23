@@ -334,7 +334,7 @@ export function trialCard(item) {
     body.append(element("p", item.match.error?.message || item.match.label || "正在一条条核对", "trial-progress quiet"));
   }
   const details = element("details", "", "professional");
-  details.append(element("summary", "专业信息"));
+  details.append(element("summary", "详细信息（给医生看）"));
   if (item.plain) details.append(element("p", item.plain));
   if (item.recruiting) details.append(element("p", item.recruiting, "quiet"));
   if (item.match?.count_text) details.append(element("p", item.match.count_text, "quiet"));
@@ -370,14 +370,16 @@ function goTo(section) {
 function renderSection(key, items, makeCard, empty, more, errors) {
   const target = document.querySelector(`#${key}`);
   target.replaceChildren();
-  if (errors?.[key]) {
-    retryCard(target, load);
-    return;
-  }
   if (detail) {
     const back = element("button", "返回给你看看", "secondary");
     back.addEventListener("click", () => goTo(null));
     target.append(back);
+  }
+  if (errors?.[key]) {
+    const problem = element("div");
+    retryCard(problem, load);
+    target.append(problem);
+    return;
   }
   if (!items.length) target.append(element("p", empty, "empty"));
   for (const item of items) target.append(makeCard(item));

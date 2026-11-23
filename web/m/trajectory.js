@@ -128,7 +128,8 @@ async function load() {
     if (data.errors?.history || data.errors?.tasks) throw new Error();
     history = data.history || [];
     renderRows("#tasks", (data.tasks || []).filter(item =>
-      ["lab", "clinic", "inject"].includes(item.kind) && !item.id.startsWith("lab:")));
+      ["lab", "clinic", "inject"].includes(item.kind) && !item.done &&
+      !["cancelled", "no_show"].includes(item.status) && !item.id.startsWith("lab:")));
     renderRows("#labs", data.labs || [], true);
     content.hidden = false;
     redraw();
