@@ -25,7 +25,7 @@ def test_v2_only_consent_and_match_start(client):
     assert response.status_code == 200
     consent = response.json()
     assert consent["trial_id"] == tid and consent["title"] == display
-    assert display in consent["what_happens"] and "不含姓名" in consent["what_happens"]
+    assert display in consent["what_happens"] and "不带名字" in consent["what_happens"]
     args = {"trial_id": tid.lower()}
     waiting = call(client, "trial_match_start", {**args, "request_id": "s15-trial-propose"})
     card = client.get("/app/v1/cards/" + waiting["card"], headers=DEVICE).json()
@@ -139,7 +139,7 @@ def test_frontier_page_keeps_primary_source_and_clinical_content(client):
     ]
     frontier.upsert_items(items)
     link = client.get("/app/v1/page-link", headers=DEVICE, params={"page": "foryou"}).json()["url"]
-    news = client.get("/m/api/foryou?" + urlsplit(link).query).json()["news"]
+    news = client.get("/m/api/foryou?all=news&" + urlsplit(link).query).json()["news"]
     tested_ids = {item["item_id"] for item in items}
     assert {item["item_id"] for item in news} & tested_ids == {"fr:journal", "fr:human"}
 
@@ -163,8 +163,8 @@ def test_lab_receipt_counts_source_items_in_system_wording(client, monkeypatch):
     proposal = upload(client)
     response = decide(client, proposal, request_id="s15-labs-receipt").json()
     assert response["receipt"]["written_items"] == 2 and response["receipt"]["written"] == 3
-    assert response["receipt"]["message"] == "已写入 2 项化验结果"
-    assert response["status"] == "partial" and response["say"] == "已写入 2 项化验结果，其余项目未写入。"
+    assert response["receipt"]["message"] == "记下了 2 项化验"
+    assert response["status"] == "partial" and response["say"] == "记下了 2 项化验，其余的没记。"
     replay = decide(client, proposal, request_id="s15-labs-receipt").json()
     assert replay["status"] == "already_recorded" and replay["receipt"] == response["receipt"]
-    assert replay["say"] == "这份化验单已处理，原来已写入 2 项化验结果。"
+    assert replay["say"] == "这张单子之前处理过，当时记下了 2 项化验。"

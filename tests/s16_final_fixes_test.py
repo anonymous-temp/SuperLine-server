@@ -109,11 +109,12 @@ def test_foryou_groups_reported_results_and_filters_basic_research(client):
         for key, title, source, source_type, summary in reports
     ])
     link = client.get("/app/v1/page-link", headers=DEVICE, params={"page": "foryou"}).json()["url"]
-    rows = client.get("/m/api/foryou?" + urlsplit(link).query).json()["news"]
+    rows = client.get("/m/api/foryou?all=news&" + urlsplit(link).query).json()["news"]
     tested_ids = {f"fr:{key}" for key, *_ in reports}
     selected = {row["item_id"]: row.get("also_count", 0) for row in rows if row["item_id"] in tested_ids}
-    assert selected == {"fr:darolutamide-journal": 2, "fr:apalutamide": 1,
-                        "fr:apalutamide-hr": 1, "fr:dasl": 1, "fr:clinical": 0}
+    # Same-class drug reports (darolutamide, apalutamide) are held back until a rewrite says they are not
+    # his drug; the grouped DASL report and the clinical one still show.
+    assert selected == {"fr:dasl": 1, "fr:clinical": 0}
 
 
 @pytest.mark.parametrize(("name", "expected"), [

@@ -46,23 +46,24 @@ def test_lab_source_is_dated_on_patient_surfaces(client, monkeypatch):
     first = call(client, "ledger_add", {"point": "x_tpsa", "value": 0.02, "observed_at": DATE,
                                        "request_id": "s13-self-add"})
     assert first["data"]["fact"]["source_kind"] == "patient_report"
-    assert "自述" in first["say"] and "11-17" in first["say"]
+    assert "你自己说的" in first["say"] and "11 月 17 日" in first["say"]
     corrected = call(client, "ledger_correct", {"fact_id": first["data"]["fact"]["id"], "value": 0.025,
                                                "request_id": "s13-self-edit"})
-    assert corrected["data"]["fact"]["source_label"] == "自述"
+    assert corrected["data"]["fact"]["source_label"] == "你说的"
     snapshot = client.get("/app/v1/snapshot", headers=DEVICE).json()
-    assert snapshot["psa"]["source_label"] == "自述" and "自述" in snapshot["text"]
+    assert snapshot["psa"]["source_label"] == "你说的" and "你说的" in snapshot["text"]
     install_upstreams(monkeypatch)
     result = upload(client)
     assert decide(client, result).json()["receipt"]["written_items"] == 2
     over = call(client, "health_overview")["data"]
     assert [(row["source_label"], row["date"]) for row in over["trends"]["psa"][:2]] == [
-        ("报告", DATE), ("自述", DATE)]
+        ("化验单", DATE), ("你说的", DATE)]
     url = client.get("/app/v1/page-link", headers=DEVICE, params={"page": "trajectory"}).json()["url"]
     client.get("/m/trajectory?" + urlsplit(url).query)
     tasks = client.get("/m/api/trajectory?include_peers=0").json()["tasks"]
+    # Round 5: the trajectory rows no longer repeat the source label; the date and value stay.
     assert all(any(label in row["detail"] and row["date"] == DATE for row in tasks)
-               for label in ("自述", "报告"))
+               for label in ("PSA 0.04", "PSA 0.025"))
 
 
 def test_operator_confirmation_is_opt_in_and_never_discloses_token(client, monkeypatch):
@@ -178,7 +179,7 @@ def test_patient_history_uses_wall_cutoff_and_injection_stays_pending(client, wa
     client.portal.call(dispatch_due)
     facts = call(client, "ledger_query", {"point": "x_tpsa"})["data"]["facts"]
     simulated = next(row for row in facts if row["source_ref"] == "s13-lab")
-    assert simulated["source_kind"] == "sim_hospital" and simulated["source_label"] == "模拟医院"
+    assert simulated["source_kind"] == "sim_hospital" and simulated["source_label"] == "临江医院"
 
 
 def test_trial_review_versions_require_new_consent_and_preserve_history(client):
@@ -305,8 +306,8 @@ def test_mapped_lab_correction_and_forecast_keep_patient_source(client):
     assert ledger.latest(PATIENT, "point_637")["value"] == 15
     forecast = call(client, "forecast", {"weeks": 4})
     source = forecast["data"]["start"]["lab_input"]
-    assert source["source_label"] == "自述" and source["observed_at"] == DATE
-    assert "自述" in forecast["say"] and DATE in forecast["say"]
+    assert source["source_label"] == "你说的" and source["observed_at"] == DATE
+    assert "你说的" in forecast["say"] and DATE in forecast["say"]
 
 
 def test_identical_lab_rows_from_two_samples_are_display_only(client, monkeypatch):
@@ -329,7 +330,7 @@ def test_legacy_mapped_report_corrections_keep_patient_source(client):
                          ("doc_legacy",))
     ledger.init()
     assert ledger.latest(PATIENT, "x_glucose")["source_kind"] == "patient_report"
-    assert ledger.latest(PATIENT, "point_409")["source_label"] == "自述"
+    assert ledger.latest(PATIENT, "point_409")["source_label"] == "你说的"
 
 
 def test_future_sample_is_display_only(client, monkeypatch):

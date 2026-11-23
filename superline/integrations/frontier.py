@@ -614,7 +614,8 @@ def patient_topic_matches(text, profile):
     if profile.get("drugs") and (_HORMONES.search(text) or any(
             _hits(text, drug["terms"]) for drug in TERMS["drugs"] if drug["key"] in profile["drugs"])):
         return True
-    return bool(metastatic and _METASTATIC.search(text))
+    # score_item already demands personal relevance; here only exclusions apply.
+    return True
 
 
 def title_key(title):

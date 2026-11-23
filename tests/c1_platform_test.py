@@ -120,8 +120,8 @@ def adapter(plat):
 
 
 async def test_first_contact_puts_settings_once_and_remembers(adapter, plat):
-    r = await adapter.remember("SLT-1", "他习惯早上六点起床", "habit", "我习惯早上六点起床", request_id="req-abc-12345")
-    await adapter.remember("SLT-1", "second", None, "我不吃辣", request_id="req-abc-67890")
+    r = await adapter.remember("SLT-1", "我习惯早上六点起床", "habit", "我习惯早上六点起床", request_id="req-abc-12345")
+    await adapter.remember("SLT-1", "我不吃辣", None, "我不吃辣", request_id="req-abc-67890")
     puts = [q for q in plat.requests if q.method == "PUT"]
     assert len(puts) == 1 and json.loads(puts[0].content) == {"learningPaused": False}
     assert r["line_id"] == "mem:pending-m-req-abc-12345" and r["category"] == "habit" and r["pending"]
@@ -143,7 +143,7 @@ async def test_every_request_has_subject_and_refuses_without(adapter, plat):
 
 
 async def test_list_joins_source_sentence_and_date_and_category(adapter, plat):
-    await adapter.remember("SLT-3", "habit line", "habit", "我习惯早上六点起床", request_id="req-list-00001", said_at="2026-11-17T09:30:00+08:00")
+    await adapter.remember("SLT-3", "我习惯早上六点起床", "habit", "我习惯早上六点起床", request_id="req-list-00001", said_at="2026-11-17T09:30:00+08:00")
     plat.finish("SLT-3")
     out = await adapter.list("SLT-3")
     assert out["forgotten"] == []
@@ -167,7 +167,7 @@ async def test_kind_mapping_when_not_ours(adapter, plat):
 
 
 async def test_forget_by_id_then_restore(adapter, plat):
-    await adapter.remember("SLT-5", "x", None, "我爱喝茶", request_id="req-forget-0001")
+    await adapter.remember("SLT-5", "我爱喝茶", None, "我爱喝茶", request_id="req-forget-0001")
     plat.finish("SLT-5")
     (line,) = (await adapter.list("SLT-5"))["groups"]["habit"]
     r = await adapter.forget("SLT-5", line["line_id"], None)
@@ -185,7 +185,7 @@ def _flat(groups):
 
 
 async def test_forget_pending_line_id_resolves_through_message_id(adapter, plat):
-    r = await adapter.remember("SLT-6", "x", None, "我爱喝茶", request_id="req-pend-000001")
+    r = await adapter.remember("SLT-6", "我爱喝茶", None, "我爱喝茶", request_id="req-pend-000001")
     with pytest.raises(M.MemoryRejected) as ei:
         await adapter.forget("SLT-6", r["line_id"], None)      # not written yet
     assert ei.value.code == "not_found"
@@ -195,7 +195,7 @@ async def test_forget_pending_line_id_resolves_through_message_id(adapter, plat)
 
 
 async def test_forget_by_text_prefers_record_and_falls_back_to_statement(adapter, plat):
-    await adapter.remember("SLT-7", "x", None, "我每天喝一杯温水", request_id="req-text-000001")
+    await adapter.remember("SLT-7", "我每天喝一杯温水", None, "我每天喝一杯温水", request_id="req-text-000001")
     plat.finish("SLT-7")
     r = await adapter.forget("SLT-7", None, "喝一杯温水")
     assert r["restorable"] is True and r["line_id"].startswith("mem:nm_")
@@ -210,7 +210,7 @@ async def test_forget_by_text_prefers_record_and_falls_back_to_statement(adapter
 
 
 async def test_forget_version_conflict_is_retried_once(adapter, plat):
-    await adapter.remember("SLT-8", "x", None, "我爱喝茶", request_id="req-conf-0000001")
+    await adapter.remember("SLT-8", "我爱喝茶", None, "我爱喝茶", request_id="req-conf-0000001")
     plat.finish("SLT-8")
     rec = next(iter(plat.records["SLT-8"].values()))
     stale = dict(rec)
@@ -220,7 +220,7 @@ async def test_forget_version_conflict_is_retried_once(adapter, plat):
 
 
 async def test_recall_maps_items(adapter, plat):
-    await adapter.remember("SLT-9", "x", None, "我爱喝绿茶", request_id="req-rec-00000001")
+    await adapter.remember("SLT-9", "我爱喝绿茶", None, "我爱喝绿茶", request_id="req-rec-00000001")
     plat.finish("SLT-9")
     items = await adapter.recall("SLT-9", "茶", limit=3)
     assert len(items) == 1 and items[0]["text"] == "我爱喝绿茶" and items[0]["line_id"].startswith("mem:nm_")
@@ -230,7 +230,7 @@ async def test_recall_maps_items(adapter, plat):
 
 async def test_open_context_404_is_empty_and_filled_when_known(adapter, plat):
     assert await adapter.open_context("SLT-10") == {"address_as": None, "about": [], "habits": [], "doing": [], "text": ""}
-    await adapter.remember("SLT-10", "x", "habit", "请叫我周叔", request_id="req-ctx-00000001")
+    await adapter.remember("SLT-10", "请叫我周叔", "habit", "请叫我周叔", request_id="req-ctx-00000001")
     plat.finish("SLT-10")
     ctx = await adapter.open_context("SLT-10")
     assert ctx["habits"] == ["请叫我周叔"] and ctx["address_as"] == "周叔"
@@ -250,7 +250,7 @@ async def test_open_context_never_passes_platform_boilerplate(adapter, plat, mon
     monkeypatch.setattr(adapter, "_request", leaky)
     empty = await adapter.open_context("SLT-12")
     assert empty["text"] == ""
-    await adapter.remember("SLT-12", "x", "habit", "请叫我周叔", request_id="req-ctx-00000002")
+    await adapter.remember("SLT-12", "请叫我周叔", "habit", "请叫我周叔", request_id="req-ctx-00000002")
     plat.finish("SLT-12")
     ctx = await adapter.open_context("SLT-12")
     assert ctx["text"] and "openviking" not in ctx["text"] and "mcp__" not in ctx["text"] and "记忆索引" not in ctx["text"]
@@ -271,8 +271,8 @@ async def test_submit_turn_keeps_only_patient_words_and_confirms(adapter, plat):
 
 
 async def test_overview_counts(adapter, plat):
-    await adapter.remember("SLT-12", "x", "about", "我住在临江", request_id="req-ov-000000001")
-    await adapter.remember("SLT-12", "x", "doing", "我打算下周复查", request_id="req-ov-000000002")
+    await adapter.remember("SLT-12", "我住在临江", "about", "我住在临江", request_id="req-ov-000000001")
+    await adapter.remember("SLT-12", "我打算下周复查", "doing", "我打算下周复查", request_id="req-ov-000000002")
     plat.finish("SLT-12")
     o = await adapter.overview("SLT-12")
     assert o["counts"] == {"about": 1, "habit": 0, "doing": 1} and o["total"] == 2
@@ -283,7 +283,7 @@ async def test_overview_counts(adapter, plat):
 
 async def test_content_refused_is_a_caller_error(adapter):
     with pytest.raises(M.MemoryRejected) as ei:
-        await adapter.remember("SLT-13", "x", None, "我的号码 4101 xxx", request_id="req-err-000000001")
+        await adapter.remember("SLT-13", "我的号码 4101 xxx", None, "我的号码 4101 xxx", request_id="req-err-000000001")
     assert ei.value.code == "memory_content_refused" and ei.value.status == 400
 
 
