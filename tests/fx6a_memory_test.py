@@ -113,7 +113,7 @@ async def test_receipts_repeat_what_was_remembered(fake):
     u = await T.mem_update(ctx(p, "req-fx6a-say-002"), {"text": "复查", "new_text": "以后复查都约周三上午"})
     assert "周三上午" in u["say"] and "改好了" in u["say"]
     f = await T.mem_forget(ctx(p, "req-fx6a-say-003"), {"text": "复查"})
-    assert "忘掉了" in f["say"]
+    assert f["say"] == "好，忘掉了。"   # never echo what he asked to forget
 
 
 # --- scoring unit -----------------------------------------------------------------------------
@@ -147,3 +147,11 @@ async def test_forgetting_a_line_the_platform_cannot_find_yet_hides_it_for_good(
     from superline.tools import memory_mirror as mirror
     mirror.finish_pull(p, mirror.state(p)["revision"], await f.list(p))
     assert memory_items.project(p, mirror.state(p)["snapshot"]) == []
+
+
+async def test_change_only_the_day_keeps_the_rest_of_his_sentence(fake):
+    p = "PT-fx6a-swap"
+    await seed(p, "以后复查都约周一下午", "req-fx6a-seed-091")
+    r = await T.mem_update(ctx(p, "req-fx6a-swap-001"), {"text": "复查偏好", "new_value": "周三上午"})
+    assert r["data"]["status"] == "updated" and r["data"]["text"] == "以后复查都约周三上午"
+    assert await visible(p) == ["以后复查都约周三上午"]

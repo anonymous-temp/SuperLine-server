@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import unicodedata
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -495,6 +496,22 @@ def _resolve_lines(patient: str, line_id: str | None, text: str | None) -> tuple
     return memory_match.rank(str(text or "").strip(), lines)
 
 
+_VALUE_PATTERNS = (re.compile(r"(?:周|星期|礼拜)[一二三四五六日天]"), re.compile(r"上午|下午|早上|晚上|中午|早晨"),
+                   re.compile(r"\d{1,2}[点:：]\d{0,2}半?|[零一二两三四五六七八九十]{1,3}点半?"))
+
+
+def _swap_value(old_text: str, new_value: str | None) -> str | None:
+    """Put the new day/time words into the old line in place, so "改成周三上午" keeps the rest of his sentence."""
+    if not new_value:
+        return None
+    swapped, changed = old_text, False
+    for pattern in _VALUE_PATTERNS:
+        new, old = pattern.search(new_value), pattern.search(swapped)
+        if new and old:
+            swapped, changed = swapped[:old.start()] + new[0] + swapped[old.end():], True
+    return swapped if changed else None
+
+
 def _ambiguous(lines: list[dict], verb: str, confident: bool = True) -> dict:
     shown = "；".join(f"“{line['text'][:30]}”" for line in lines)
     say = (f"有几条像：{shown}。{verb}哪一条？" if len(lines) > 1
@@ -525,7 +542,7 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
     shown = target["text"] if target else None
     return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True)),
                      "text": shown, "original": ((target or {}).get("source") or {}).get("text")},
-            "say": f"好，忘掉了：{shown}。" if shown else "好，忘掉了。",
+            "say": "好，忘掉了。",
             "as_of": clock.real.iso()}
 
 
@@ -552,7 +569,7 @@ async def mem_update(ctx: ToolContext, args: dict) -> dict:
     if old_value and new_value and old_value in line["text"]:
         replacement = line["text"].replace(old_value, new_value)
     else:
-        replacement = new_text or (f"{locator}是{new_value}" if locator else None)
+        replacement = new_text or _swap_value(line["text"], new_value) or (f"{locator}是{new_value}" if locator else None)
         if not replacement:
             raise ToolError("invalid_argument", "要改成什么？")
     if _squash(replacement) == _squash(line["text"]):
