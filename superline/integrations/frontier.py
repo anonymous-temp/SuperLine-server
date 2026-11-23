@@ -814,6 +814,16 @@ def _plain_sentences(sentences):
     return [plain_text(sentence).replace("类似的药", "同类的药") for sentence in sentences]
 
 
+# The reader is never placed in the study population ("像你这样的术后患者", "让你这类先天失音乐者"): a study is about
+# its own participants; how it may relate to him is said separately (the card's reason, or the similar-drug sentence).
+_READER_IN_STUDY = re.compile(r"像[你您](?:这样|这种|一样|们)|[你您](?:这类|这种|这样的|们这)|[和跟与同][你您](?:一样|相似|类似|相同|差不多)|"
+                              r"[你您]这一?类|包括[你您]|[你您]也(?:在|是)(?:其中|研究)")
+
+
+def reader_in_study(sentence: str) -> bool:
+    return bool(_READER_IN_STUDY.search(sentence))
+
+
 def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None, str]:
     """Return (three sentences, "") or (None, reason)."""
     text = text.strip()
@@ -838,6 +848,8 @@ def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None
             sents[sents.index(s)] = s + "。"
         if _STAT.search(s):
             return None, "statistical shorthand"
+        if reader_in_study(s):
+            return None, "reader placed in the study population"
         if "http" in s.lower():
             return None, "link inside a sentence"
         for w in TERMS["banned_words"]:
@@ -860,7 +872,8 @@ def _rewrite_variant(cached, similar):
     slot = cached.get("similar") if similar else cached
     if isinstance(slot, dict) and slot.get("sentences"):
         sentences = [part for sentence in _plain_sentences(slot["sentences"]) for part in patient_news_sentences(sentence)]
-        if len(sentences) == 3 and (not similar or any("同类" in s and "不是你" in s for s in sentences)):
+        if len(sentences) == 3 and not any(map(reader_in_study, sentences)) and (
+                not similar or any("同类" in s and "不是你" in s for s in sentences)):
             return {**slot, "sentences": sentences}
 
 
@@ -869,14 +882,16 @@ async def rewrite(item: dict, similar: bool = False) -> dict | None:
     cached = _json_col(item["item_id"], "rewrite_json")
     if hit := _rewrite_variant(cached, similar):
         return hit
-    base = [{"role": "system", "content": "像和家里长辈聊天，写三句中文，每句不超过 30 字。说做了什么、发现什么、结果有多确定。用“你”，不用“该研究”“表明”“显著”“患者”“受试者”和统计缩写。不要给治疗建议或写链接。"
+    base = [{"role": "system", "content": "像和家里长辈聊天，写三句中文，每句不超过 30 字。说做了什么、发现什么、结果有多确定。"
+             "只讲研究本身：研究对象照原文说（比如“80 名做过手术的男性”），不要把读者说成研究里的人，不写“像你这样的”“你这类”“和你一样的”。"
+             "不用“该研究”“表明”“显著”“患者”“受试者”和统计缩写。不要给治疗建议或写链接。"
              + (SIMILAR_RULE if similar else "") + "只输出这三句话。"},
             {"role": "user", "content": f"标题：{item['title']}\n导读：{item.get('summary') or ''}\n来源：{item.get('source') or ''}"}]
     reason = ""
     for attempt in range(2):
         msgs = list(base)
         if attempt:
-            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词" + ("，其中一句要写明这说的是同类的药，不是你在用的那种。" if similar else "。")})
+            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词，不把读者说成研究对象" + ("，其中一句要写明这说的是同类的药，不是你在用的那种。" if similar else "。")})
         sents, reason = validate_rewrite(await llm_chat(msgs, 2000), similar)
         if sents:
             rec = {"sentences": sents, "made_at": clock.real.iso()}
