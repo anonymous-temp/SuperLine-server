@@ -62,11 +62,12 @@ def _checkin(patient, args):
             labels = {"pads": ("用了", " 片垫"), "nocturia": ("夜里起了", " 次"),
                       "pfmt_sets": ("练了", " 组盆底肌")}
             parts = [f"{prefix} {args[key]}{unit}" for key, (prefix, unit) in labels.items() if key in args]
-            if "symptoms" in args:
-                parts.append("还有你说的症状")
-            if parts:
+            # FX6C: Say the symptom that was recorded in his words (DV R1c: a fever was stored silently).
+            symptom = str(args.get("symptoms") or "").strip().rstrip("。")
+            if parts or symptom:
                 day = date.fromisoformat(when[:10])
-                reply["say"] = f"记下了，{day.month} 月 {day.day} 日" + "、".join(parts) + "。"
+                said = "、".join(parts) + (("；" if parts else " ") + f"你说的症状：{symptom}" if symptom else "")
+                reply["say"] = f"记下了，{day.month} 月 {day.day} 日" + said + "。"
         if due:
             reply["say"] += " 还有份问卷该填了。"
         return reply

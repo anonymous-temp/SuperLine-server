@@ -622,8 +622,13 @@ def title_key(title):
     return re.sub(r"[\W_]+", "", title.casefold())
 
 
+# Statistics stay out of what the patient reads (FX6C, DV U11: "p=0.212、B=0.075" in a summary): ratio and interval
+# abbreviations, any test statistic written as a symbol and a value (p, B, β, r, t, F, z, n, χ²…), "p 值", "±",
+# and the wording of significance testing.
 _STAT = re.compile(r"\b(?:a?HR|a?OR|a?RR|CI)\s*(?=[=:： <>≤≥]*\d)|"
-                   r"\b(?:HR|CI|OR|AUC)\b|置信区间|风险比|优势比|比值比", re.I)
+                   r"\b(?:HR|CI|OR|AUC|SMD|IQR)\b|置信区间|风险比|优势比|比值比|"
+                   r"(?<![A-Za-z])(?:p|b|β|r|R2|R²|t|F|z|n|df|χ2|χ²|χ)\s*[=<>≤≥＝＜＞]\s*[-−–]?\s*\.?\d|"
+                   r"(?<![A-Za-z])p\s*值|统计学|显著性|标准差|±", re.I)
 
 
 def patient_news_sentences(text):
