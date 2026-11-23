@@ -26,6 +26,8 @@ async def constraints(patient, args):
         reason = reasons[service] = capacity.closed_reason(when, service)
         hours[service] = {"opens": None if reason else spec["times"][0],
                           "last_slot": None if reason else spec["times"][-1],
+                          # The regular slot grid lets a client name a half-day's first slot; free ones are in available_times.
+                          "times": [] if reason else list(spec["times"]),
                           "prep": spec["prep"], "place": spec["place"],
                           "open": reason is None, "closed_reason": reason}
         slots = bookings.slots(service, when, now=now) if reason is None else []

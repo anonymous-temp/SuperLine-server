@@ -51,6 +51,13 @@ def closed_reason(day, service=None, doctor=None):
     return None
 
 
+def clinic_half_day(day, time):
+    """True when some urology doctor sits the half-day of `time` on `day` (and is not on leave)."""
+    half = "am" if time < "12:00" else "pm"
+    return any(spec["hours"].get(day.weekday()) == half and (day.isoformat(), key) not in CLOSURES
+               for key, spec in DOCTORS.items())
+
+
 def load(service, day, time, doctor=None):
     if closed_reason(day, service, doctor):
         return 1.0

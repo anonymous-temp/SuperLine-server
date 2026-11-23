@@ -75,8 +75,11 @@ def _slot_error(service, day, time, doctor, options, *, conn, now):
             reason = "这个时间已经过了。"
         elif time not in capacity.SERVICES[service]["times"]:
             reason = "这个时间约不了。"
-        elif doctor and capacity.DOCTORS[doctor]["hours"][day.weekday()] != ("am" if time < "12:00" else "pm"):
+        elif doctor and capacity.DOCTORS[doctor]["hours"].get(day.weekday()) != ("am" if time < "12:00" else "pm"):
             reason = "这位医生这个时间不出诊。"
+        elif service == "clinic" and not doctor and not capacity.clinic_half_day(day, time):
+            # No urology doctor sits this half-day: say so instead of "fully booked".
+            reason = f"{weekday(day)}{'上午' if time < '12:00' else '下午'}泌尿外科不出诊，没有号。"
         else:
             reason = "这个时间约满了。"
     alternatives = []
