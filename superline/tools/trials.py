@@ -325,7 +325,7 @@ def _historical_say(job, title):
     if job["status"] == "done":
         finished = _finished_at(job)
         when = f"{finished[:10]} 核对过一次（用的旧资料）" if finished else "以前核对过一次（日期不详）"
-        return f"{when}。现在以新资料粗看的结果为准。要重新核对，得你点同意。"
+        return f"《{_short(title, 60)}》{when}。现在以新资料粗看的结果为准。要重新核对，得你点同意。"
     return f"{job['started_at'][:10]} 那次核对用的是旧资料，要按新资料再对一遍，得你点同意。"
 
 

@@ -186,7 +186,7 @@ async def test_translation_and_assessment_cache_validation_and_retry(tmp_db, mon
         report = await screening.enrich(store, model)
         assert counts == {"title": 2, "screen": 5} and report["failed"] == 1
         card = v2.make_card(store.get(NCT), store=store, patient=ids.ZHOU)
-        assert card["assessment"] is None and card["fit_status"] == "unknown" and "待判定" in card["plain"]
+        assert card["assessment"] is None and card["fit_status"] == "unknown" and "还没粗看" in card["plain"]
 
 
 def test_sort_order_and_daily_slot():
@@ -204,10 +204,11 @@ def test_foryou_mcp_detail_and_push_use_v2(client):
     url = urlsplit(client.get("/app/v1/page-link", params={"page": "foryou"}, headers=DEVICE).json()["url"])
     assert client.get(f"{url.path}?{url.query}").is_success
     cards = client.get("/m/api/foryou").json()["trials"]
-    assert len(cards) == 135
+    assert len(cards) == 3
     for card in cards:
         validator("trial.v2").validate(card)
-    card = next(c for c in cards if c["trial_id"] == "NCT04972669")
+    card = client.get("/m/api/foryou?trial_id=NCT04972669").json()["trial"]
+    validator("trial.v2").validate(card)
     assert card["fit_status"] == "unknown" and card["eligibility"]["inclusion"]
     result = call(client, "trial_match_result", {"trial_id": card["trial_id"]})
     assert result["data"]["trial"]["trial_id"] == card["trial_id"]

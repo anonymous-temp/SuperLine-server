@@ -20,7 +20,7 @@ def test_prompt_uses_capabilities_and_waits_for_receipts():
     prompt = "\n".join([layer["persona"], *(skill["content"] for skill in layer["skills"])])
     assert not any(re.search(rf"\b{re.escape(name)}\b", prompt) for name in ev.tool_names())
     assert "最多写一句" not in prompt and "我去办" not in prompt
-    assert "旁白留空" in prompt and "本轮回执" in prompt
+    assert "调用工具时不先承诺" in prompt and "别用旧记录当本轮结果" in prompt
     trial = next(skill["content"] for skill in layer["skills"] if skill["name"] == "trial-review")
     assert trial.count("正例") == trial.count("反例") == 3
 
@@ -50,7 +50,7 @@ async def test_memory_acknowledgment_distinguishes_mirror_and_readable(s1_home, 
     try:
         first = await memory.mem_remember(ToolContext("P000043", "sds-memory-01"), text)
         assert first["data"]["status"] == "remembered" and first["data"]["save_stage"] == "local_accepted"
-        assert first["data"]["pending"] and "同步" in first["say"]
+        assert first["data"]["pending"] and "过一会儿" in first["say"]
         assert not (await adapter.list("P000043"))["groups"]["habit"]
         adapter.tick(4)
         assert (await adapter.list("P000043"))["groups"]["habit"]
@@ -419,7 +419,7 @@ def test_trial_timeout_after_durable_queue_is_unknown(client, monkeypatch):
                                              "request_id": "sds-trial-lost-01"})
     validator("tool-result").validate(body)
     assert not body["ok"] and body["error"]["stage"] == "unknown"
-    assert body["error"]["trial_id"] == TRIAL and "无法确认" in body["say"]
+    assert body["error"]["trial_id"] == TRIAL and "还没收到回音" in body["say"]
     rows = list(db.connect().execute("SELECT trial_id,status FROM trial_runs WHERE patient=?", (PATIENT,)))
     assert [tuple(row) for row in rows] == [(TRIAL, "queued")]
 

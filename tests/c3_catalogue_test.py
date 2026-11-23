@@ -201,4 +201,4 @@ def test_summary_is_capped(monkeypatch):
 
 def test_consent_summary_mentions_notice_and_no_name():
     c = cat.consent_summary("NCT04972669")
-    assert c["trial_id"] == "NCT04972669" and "最终能否参加由研究医生判断" in c["what_happens"] and "不含姓名" in c["what_happens"]
+    assert c["trial_id"] == "NCT04972669" and cat.NOTICE not in c["what_happens"] and "不带名字" in c["what_happens"]

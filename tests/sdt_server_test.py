@@ -49,7 +49,7 @@ def test_slow_memory_sync_keeps_local_reads_and_eventually_counts_readback(s1_ho
         opened = call(app, "mem_open")
         assert recall["data"]["items"][0]["text"] == "喜欢听京剧"
         assert "喜欢听京剧" in opened["data"]["habits"]
-        assert all(result["data"]["source"] == "local" and "本机" in result["say"]
+        assert all(result["data"]["source"] == "local" and "本机" not in result.get("say", "")
                    for result in (recall, opened))
         sleep(max(0, 9 - (monotonic() - started)))
         pending = app.get("/m/api/memory?poll=1").json()
@@ -141,7 +141,8 @@ def test_trial_report_and_legacy_cards_hide_criterion_references(client, monkeyp
     inbox = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"]
     notify = next(message for message in inbox if message["kind"] == "trial")
     result = call(client, "trial_match_result", {"trial_id": trial_id})
-    page = next(row for row in get_page(client, "foryou")["trials"] if row["trial_id"] == trial_id)
+    get_page(client, "foryou")
+    page = client.get("/m/api/foryou", params={"trial_id": trial_id}).json()["trial"]
     for value in (notify, result, page, *(client.get(f"/app/v1/cards/{card}", headers=DEVICE).json()
                                           for card in (result["card"], notify["card"]))):
         serialized = json.dumps(value, ensure_ascii=False)

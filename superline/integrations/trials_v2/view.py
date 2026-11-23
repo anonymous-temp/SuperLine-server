@@ -48,7 +48,7 @@ def sort_key(card):
     full_date = (stamp + "-01-01")[:10] if stamp else None
     newest = date.fromisoformat(full_date).toordinal() if full_date else 0
     return (FIT_RANK[card["fit_status"]], card.get("relevance_tier", "C"),
-            RECRUIT_RANK.get(card.get("recruiting"), len(RECRUIT_RANK)), -newest, card["trial_id"])
+            RECRUIT_RANK.get(recruiting_label(card.get("recruiting")), len(RECRUIT_RANK)), -newest, card["trial_id"])
 
 
 def _assessment(row, store, patient, facts_hash):
@@ -73,7 +73,7 @@ def _state(row, result):
     description = _description(row, result)
     if not result:
         reason = "登记里没有完整的参加条件" if not screening.criteria_for(row) else "还要对照病历和参加条件看"
-        return "unknown", "还说不准", f"{description}。还没粗看，{reason}。", [], [reason]
+        return "unknown", "待判定", f"{description}。还没粗看，{reason}。", [], [reason]
     assessment = result["assessment"]
     blocks = [a["reason"] for a in assessment if a["effect"] == "blocks"]
     passed = [a["reason"] for a in assessment if a["effect"] == "pass"]
@@ -90,7 +90,7 @@ def _state(row, result):
         plain = f"{description}。{fit}。{missing}。"
     else:
         plain = f"{description}。{fit}。"
-    return status, "粗看过", plain, passed, needs
+    return status, "已初筛", plain, passed, needs
 
 
 def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None):

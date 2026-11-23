@@ -26,5 +26,6 @@ def display_value(value):
     if isinstance(value, list):
         return [display_value(item) for item in value]
     if isinstance(value, dict):
-        return {key: display_value(item) for key, item in value.items()}
+        # The historical trial status is a wire enum defined by the schema.
+        return {key: item if key == "assessment_status" else display_value(item) for key, item in value.items()}
     return value

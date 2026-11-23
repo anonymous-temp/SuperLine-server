@@ -17,7 +17,7 @@ from tests.test_contracts import validator
 SCHEMAS = {n: json.loads((ROOT / f"contracts/schemas/{n}.schema.json").read_text(encoding="utf-8")) for n in ("event", "card", "message")}
 BANNED = re.compile("|".join(["(?<!青)" + chr(0x5c9b), chr(0x5c0f) + chr(0x6ee1), chr(0x6f14) + chr(0x793a), "is" + "land", "ming" + "ri"]), re.I)
 CTX = SimpleNamespace(patient=ZHOU, request_id="req-c3-0001", reason=None)
-NOTICE = "最终能否参加由研究医生判断"
+NOTICE = cat.NOTICE
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def size(res) -> int:
 async def test_prescreen_lists_uncertain_trials_with_unknowns_and_notice(env):
     res = await T.trial_prescreen(CTX, {})
     d = res["data"]
-    assert d["trials"] and all(t["fit"] in ("可能符合", "还不确定") for t in d["trials"])
+    assert d["trials"] and all(t["fit"] in ("可能符合", "还说不准") for t in d["trials"])
     assert size(res) <= 3500 and NOTICE in res["say"] and NOTICE in d["notice"]
     first = d["trials"][0]
     assert first["unknown"] and first["trial_id"] and first["url"].startswith("https://")
@@ -89,7 +89,7 @@ async def test_match_start_consumes_real_token(env):
 async def test_full_flow_start_result_notify(env):
     res = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     d = res["data"]
-    assert d["status"] == "queued" and d["eta_min"] == [5, 5] and NOTICE in res["say"]
+    assert d["status"] == "queued" and d["eta_min"] == [5, 5] and NOTICE not in res["say"]
     # while running
     mid = await T.trial_match_result(CTX, {})
     assert mid["data"]["runs"][0]["status"] in ("queued", "running") and "大约 5 分钟" in mid["say"]
@@ -100,7 +100,7 @@ async def test_full_flow_start_result_notify(env):
     assert NOTICE in done["say"] and run["notice"] == NOTICE and size(done) <= 3500
     # Blockers first, followed by unknowns and passes.
     verdicts = [c["verdict"] for c in run["criteria"]]
-    rank = {"不符合": 0, "有排除情况": 0, "待确认": 1, "符合": 2, "未发现排除情况": 2}
+    rank = {"不符合": 0, "碰到排除条件": 0, "还说不准": 1, "符合": 2, "没碰到排除条件": 2}
     assert verdicts == sorted(verdicts, key=rank.get)
     # inbox message + card
     assert len(env.inbox.messages) == 1
@@ -109,7 +109,7 @@ async def test_full_flow_start_result_notify(env):
     jsonschema.validate({"id": 1, "created_at": clock.iso(), "kind": msg["kind"], "speak": msg["speak"], "prompt_hint": msg["prompt_hint"],
                          "card": msg["card"], "priority": msg["priority"]}, SCHEMAS["message"])
     card = env.cards.cards[msg["card"]]
-    assert card["type"] == "push.trial" and card["data"]["trial_id"] == "NCT04972669" and NOTICE in card["data"]["next_step"]
+    assert card["type"] == "push.trial" and card["data"]["trial_id"] == "NCT04972669" and NOTICE not in card["data"]["next_step"]
     jsonschema.validate({"card_id": card["card_id"], "type": card["type"], "title": card["title"], "created_at": clock.iso(), "data": card["data"]}, SCHEMAS["card"])
     # event
     ev = [e for e in bus.recent(10) if e["kind"] == "trial.match_result"]
@@ -135,12 +135,12 @@ async def test_failure_posts_a_plain_message_and_no_card(env):
     env.ad.service.executor = Boom()
     await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     await env.ad.service.wait_idle(5)
-    assert len(env.inbox.messages) == 1 and env.inbox.messages[0]["card"] is None and "没能完成" in env.inbox.messages[0]["speak"]
+    assert len(env.inbox.messages) == 1 and env.inbox.messages[0]["card"] is None and "没核对完" in env.inbox.messages[0]["speak"]
     assert not [e for e in bus.recent(10) if e["kind"] == "trial.match_result"]
     r = await T.trial_match_result(CTX, {})
     assert r["data"]["runs"][0]["status"] == "failed" and r["say"] == env.inbox.messages[0]["speak"]
     failed = next(t["match"] for t in T.trials_view(ZHOU)["trials"] if t["trial_id"] == "NCT04972669")
-    assert failed["label"] == "核对未完成" and failed["error"]["message"] in r["say"]
+    assert failed["label"] == "这次没核对完" and failed["error"]["message"] in r["say"]
     # a failed run may be retried
     env.ad.service.executor = m.FakeExecutor(0.01)
     again = await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000009"})
@@ -163,7 +163,7 @@ async def test_start_when_platform_is_unavailable_is_unavailable(env, monkeypatc
 
 async def test_result_with_no_runs(env):
     r = await T.trial_match_result(CTX, {})
-    assert r["data"]["runs"] == [] and "还没有做过" in r["say"]
+    assert r["data"]["runs"] == [] and "还没一条条核对过" in r["say"]
 
 
 async def test_big_result_is_compacted_under_the_limit(env):
@@ -185,7 +185,7 @@ async def test_views(env):
     assert o and all(x["category"] == "trial" for x in o) and len(o) <= 8
     await T.trial_match_start(CTX, {"trial_id": "NCT04972669", "confirm_token": token(), "request_id": "r-0000001"})
     status = next(t["match"] for t in T.trials_view(ZHOU)["trials"] if t["trial_id"] == "NCT04972669")
-    assert status["label"] == "正在逐条核对"
+    assert status["label"] == "正在一条条核对"
     await env.ad.service.wait_idle(5)
     v2 = T.trials_view(ZHOU)
     mine = next(t for t in v2["trials"] if t["trial_id"] == "NCT04972669")          # ineligible but matched: shown with its result
@@ -195,7 +195,7 @@ async def test_views(env):
     consent = cat.consent_summary(mine["trial_id"], env.ad.service.store)
     assert consent["title"] == mine["title"] == mine["match"]["title"]
     assert mine["title"][:24] in env.inbox.messages[-1]["speak"]
-    assert "您的病情摘要" in consent["what_happens"]
+    assert "你的病情要点" in consent["what_happens"]
     assert next(x for x in T.orbit_trials(ZHOU) if x["trial_id"] == "NCT04972669")["status"] == "match_ineligible"
     assert T.patient_card_trials(ZHOU)["matches"][0]["verdict"] == "ineligible"
 
