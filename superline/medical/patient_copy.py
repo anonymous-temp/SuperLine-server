@@ -11,6 +11,17 @@ _LEGACY = (
 )
 
 
+# Spoken fillers and performed folksiness. The persona prompt lists them as forbidden and news rewrites are checked against them.
+CATCHPHRASES = ('你听我说', '你猜怎么着', '你记着', '你放心', '跟你说', '我跟你讲', '咱们呐', '哈哈', '哦～', '哦~', '温馨提示', '作为你的助手')
+
+
+def catchphrase(text: str) -> str:
+    """The first forbidden filler found in text, or an empty string."""
+    found = next((phrase for phrase in CATCHPHRASES if phrase in text), '')
+    # "亲" as a form of address only (亲, 好的亲), never inside 亲属 / 父亲 / 亲自.
+    return found or ('亲' if re.search(r'(?:^|好的|嗯)亲(?:[，,！!~～。]|$)', text) else '')
+
+
 def plain_text(value: str) -> str:
     for old, new in _LEGACY:
         value = value.replace(old, new)
