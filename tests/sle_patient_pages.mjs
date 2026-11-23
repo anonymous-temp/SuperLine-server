@@ -13,7 +13,7 @@ class Element {
 
   constructor(tag) { this.tag = tag; }
   append(...children) { this.children.push(...children); }
-  replaceChildren() { this.children = []; this.draws++; }
+  replaceChildren(...children) { this.children = children; this.draws++; }
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(event, callback) { this.handlers[event] = callback; }
   querySelector(selector) { return this.children.find(node => node.attributes?.id === selector.slice(1)); }

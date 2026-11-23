@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { setImmediate } from "node:timers/promises";
+import {setImmediate} from "node:timers/promises";
 import test from "node:test";
 
 class Element {
@@ -7,117 +7,100 @@ class Element {
   textContent = "";
   hidden = false;
   handlers = {};
-  classList = { toggle: (_, enabled) => { this.error = enabled; } };
+  dataset = {};
 
   addEventListener(event, callback) { this.handlers[event] = callback; }
-  append(...children) { this.children.push(...children); }
-  querySelector() { return null; }
-  replaceChildren() { this.children = []; }
+  append(...children) {
+    this.children.push(...children);
+    for (const child of children) child.parent = this;
+  }
+  replaceChildren(...children) {
+    this.children = [];
+    this.append(...children);
+  }
+  remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
   setAttribute() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  focus() {}
 
   get text() { return [this.textContent, ...this.children.map(child => child.text)].join(" "); }
 }
 
-test("memory page renders the local list, refreshes after sync and keeps records on failure", async () => {
-  const nodes = new Map(["status", "sync-status", "memory-groups", "forgotten", "remember-form"]
-    .map(id => ["#" + id, new Element()]));
-  const response = (text, extra) => ({
-    groups: { about: [text], habit: [{
-      line_id: "mem:habits", category: "habit",
-      text: "- 喜欢听京剧。 - 周末喜欢去公园走走。\n每天散步一会儿。\n- 喜欢喝温水。",
-    }], doing: [] },
-    forgotten: [],
-    ...extra,
-  });
-  const line = (id, text) => ({ line_id: id, text, category: "about", source: { text } });
-  const local = line("mem:local", "喜欢听戏");
-  const cloud = line("mem:cloud", "喜欢散步");
-  const status = nodes.get("#sync-status");
-  const content = nodes.get("#memory-groups");
-  const payloads = [
-    response(local, { syncing: true }),
-    ...Array.from({length: 4}, () => response(local, { syncing: true })),
-    response(cloud, { syncing: false }),
-    response(cloud, { syncing: false }),
-    response(cloud, { syncing: true }),
-    response(cloud, { syncing: false, error: { message: "云端暂时没连上，先显示本机记录" } }),
-  ];
-  const urls = ["/m/api/memory", ...Array(5).fill("/m/api/memory?poll=1"),
-    "/m/api/memory", "/m/api/memory", "/m/api/memory?poll=1"];
-  const original = { document: globalThis.document, fetch: globalThis.fetch,
-    setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
-  let poll = null;
-  const mutations = [];
-  globalThis.document = { querySelector: selector => nodes.get(selector), createElement: () => new Element() };
+test("memory renders flat records, edits without a category and offers a six-second undo", async t => {
+  const nodes = Object.fromEntries(["status", "page-loading", "memory-content", "memory-list",
+    "memory-sheet", "snackbar", "snackbar-text", "memory-enabled"].map(id => ["#" + id, new Element()]));
+  const list = nodes["#memory-list"];
+  const sheet = nodes["#memory-sheet"];
+  const snackbar = nodes["#snackbar"];
+  snackbar.append(nodes["#snackbar-text"]);
+  const original = {document: globalThis.document, fetch: globalThis.fetch,
+    setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout};
+  t.after(() => Object.assign(globalThis, original));
+  globalThis.document = {querySelector: selector => nodes[selector], createElement: () => new Element()};
+  const timers = new Map();
+  let timerId = 0;
+  globalThis.setTimeout = (callback, delay) => {
+    timers.set(++timerId, {callback, delay});
+    return timerId;
+  };
+  globalThis.clearTimeout = id => timers.delete(id);
+
+  const line = {line_id: "mem:legacy~clause", text: "喜欢听戏", date: "2026-11-23",
+    said: "you", original: "我喜欢听戏"};
+  const pending = {line_id: "mem:pending", text: "喜欢喝温水", pending: true};
+  let items = [line, pending];
+  let first = true;
+  let failed = false;
+  const writes = [];
   globalThis.fetch = async (url, init) => {
     if (init.method === "POST") {
-      mutations.push([url, JSON.parse(init.body)]);
-      return {ok: true, json: async () => ({ok: true})};
+      const body = JSON.parse(init.body);
+      writes.push([url, body]);
+      if (url.endsWith("/edit")) line.text = body.text;
+      if (url.endsWith("/forget")) items = [pending];
+      if (url.endsWith("/restore")) items = [line, pending];
+      return {ok: true, json: async () => ({result: {line_id: line.line_id, restorable: true}})};
     }
-    assert.equal(url, urls.shift());
-    assert.ok(payloads.length, "unexpected network request");
-    return { ok: true, json: async () => payloads.shift() };
+    if (failed) return {ok: false, json: async () => ({})};
+    const syncing = first;
+    first = false;
+    return {ok: true, json: async () => ({items, syncing, memory_enabled: true})};
   };
-  globalThis.setTimeout = (callback, delay) => {
-    assert.equal(delay, 2500);
-    poll = callback;
-  };
-  globalThis.clearTimeout = () => { poll = null; };
 
-  try {
-    await import("../web/m/memory.js");
-    await setImmediate();
-    assert.match(content.text, /喜欢听戏/);
-    const habits = content.children[1].children[1];
-    assert.deepEqual(habits.children.filter(el => el.className === "memory-text").map(el => el.textContent),
-      ["喜欢听京剧。", "周末喜欢去公园走走。", "每天散步一会儿。", "喜欢喝温水。"]);
-    assert.equal(habits.children.find(el => el.className === "edit-form").children[0].children[0].value,
-      "- 喜欢听京剧。 - 周末喜欢去公园走走。\n每天散步一会儿。\n- 喜欢喝温水。");
-    assert.equal(habits.children.filter(el => el.className === "card-actions").length, 1);
-    assert.equal(status.textContent, "正在和云端同步");
-    for (let elapsed = 2500; elapsed <= 10000; elapsed += 2500) {
-      await poll();
-      assert.match(content.text, /喜欢听戏/);
-      assert.equal(status.textContent, "正在和云端同步");
-      assert.equal(status.error, false);
-    }
-    await poll();
-    assert.match(content.text, /喜欢散步/);
-    assert.doesNotMatch(content.text, /喜欢听戏/);
-    assert.equal(status.hidden, true);
-    assert.equal(poll, null);
+  const page = await import("../web/m/memory.js");
+  await setImmediate();
+  assert.match(list.text, /喜欢听戏.*11 月 23 日 · 你说的.*喜欢喝温水.*刚记下/);
+  assert.equal(list.children[1].handlers.click, undefined);
+  assert.equal(nodes["#status"].children.length, 0);
 
-    // Reopening runs the page's regular initial load after the previous snapshot.
-    await import("../web/m/memory.js?reopened");
-    await setImmediate();
-    assert.match(content.text, /喜欢散步/);
-    assert.equal(poll, null);
-    assert.equal(status.hidden, true);
+  list.children[0].handlers.click();
+  assert.match(sheet.text, /“我喜欢听戏”.*改一改.*忘掉.*取消/);
+  sheet.children[2].handlers.click();
+  const form = sheet.children[1];
+  assert.equal(form.children[0].value, "喜欢听戏");
+  form.children[0].value = "周末听戏";
+  await form.handlers.submit({preventDefault() {}});
+  assert.match(list.text, /周末听戏/);
 
-    await import("../web/m/memory.js?expired");
-    await setImmediate();
-    assert.equal(status.textContent, "正在和云端同步");
-    await poll();
-    assert.match(content.text, /喜欢散步/);
-    assert.equal(status.textContent, "云端暂时没连上，先显示本机记录");
-    assert.equal(status.error, true);
-    assert.deepEqual(urls, []);
-    assert.equal(poll, null);
+  list.children[0].handlers.click();
+  await sheet.children[3].handlers.click();
+  assert.doesNotMatch(list.text, /周末听戏/);
+  assert.match(snackbar.text, /已忘掉 ·.*撤销/);
+  assert.ok([...timers.values()].some(timer => timer.delay === 6000));
+  await snackbar.children[1].handlers.click();
+  assert.match(list.text, /周末听戏/);
+  assert.deepEqual(writes, [
+    ["/m/api/memory/edit", {line_id: line.line_id, text: "周末听戏"}],
+    ["/m/api/memory/forget", {line_id: line.line_id}],
+    ["/m/api/memory/restore", {line_id: line.line_id}],
+  ]);
 
-    const record = content.children[1].children[1];
-    const form = record.children.find(el => el.className === "edit-form");
-    form.children[0].children[0].value = "周末去公园。";
-    form.children[1].children[0].value = "habit";
-    urls.push("/m/api/memory", "/m/api/memory");
-    payloads.push(response(cloud, {syncing: false}), response(cloud, {syncing: false}));
-    await form.handlers.submit({preventDefault() {}});
-    const forget = record.children.find(el => el.className === "card-actions").children[1];
-    await forget.handlers.click();
-    assert.deepEqual(mutations, [
-      ["/m/api/memory/edit", {line_id: "mem:habits", text: "周末去公园。", category: "habit", source_text: "周末去公园。"}],
-      ["/m/api/memory/forget", {line_id: "mem:habits"}],
-    ]);
-  } finally {
-    Object.assign(globalThis, original);
-  }
+  failed = true;
+  await page.load();
+  assert.match(list.text, /周末听戏/);
+  assert.match(nodes["#status"].text, /这页没打开.*再试一次/);
+  failed = false;
+  await nodes["#status"].children[0].children[2].handlers.click();
+  assert.equal(nodes["#status"].children.length, 0);
 });
