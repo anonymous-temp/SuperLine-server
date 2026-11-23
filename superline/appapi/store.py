@@ -53,7 +53,7 @@ def activate_due(conn, now):
     for row in conn.execute("SELECT * FROM reminders WHERE fired_at IS NULL AND at<=? ORDER BY at,id", (now,)).fetchall():
         if row["at"][:10] < now[:10]:
             when = row["at"][:16].replace("T", " ")
-            enqueue(row["patient"], "reminder", f"{when} 的提醒晚到了：{row['text']}（speak 截在 120 字）",
+            enqueue(row["patient"], "reminder", f"{when} 的提醒晚到了：{row['text']}",
                     f"这条提醒已错过，请告知原定时间。提醒原文：{row['text']}", priority="low", due_at=now, conn=conn,
                     reminder_id=row["id"])
         else:

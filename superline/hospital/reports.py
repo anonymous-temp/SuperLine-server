@@ -35,8 +35,8 @@ def clean_legacy_copy():
                             '$.source_label', '临江医院')
                         WHERE type='lab.diff' AND coalesce(json_extract(data_json, '$.source_label'), '') <> '临江医院'""")
         conn.execute("""UPDATE inbox SET
-                            prompt_hint='临江医院的复查化验结果出来了。说的时候带上临江医院和抽血日期。',
-                            speak='复查化验结果出来了，跟上次比的情况在下面。'
+                            prompt_hint='这是临江医院的复查化验结果。说的时候带上医院名和抽血日期。',
+                            speak='临江医院的复查化验结果出来了，跟上次比的情况在下面。'
                         WHERE kind='lab_result' AND card IN (SELECT id FROM cards WHERE type='lab.diff')
                         AND (instr(speak, '模拟')>0 OR instr(prompt_hint, '模拟')>0)""")
 
@@ -78,10 +78,10 @@ def _report(conn, effects, booking, due):
                                 observed_at, "sim_hospital", source_ref=report_id, source_text="临江医院随访检验",
                                 panel=PANEL, event_data=event_items)
     card = store.create_card(patient, "lab.diff", "复查化验结果", {"panel": PANEL, "items": items, "date": booking["date"], **origin}, conn=conn, at=due)
-    hint = "临江医院的复查化验结果出来了。说的时候带上“临江医院”和抽血日期。"
+    hint = "这是临江医院的复查化验结果。说的时候带上医院名和抽血日期。"
     if result.get("status") == "already_recorded":
         hint = "那天已经记过一次化验，请他对一下两边的数是不是一样。"
-    store.enqueue(patient, "lab_result", "复查化验结果出来了，跟上次比的情况在下面。",
+    store.enqueue(patient, "lab_result", "临江医院的复查化验结果出来了，跟上次比的情况在下面。",
                   hint, card=card, due_at=due, conn=conn)
 
 

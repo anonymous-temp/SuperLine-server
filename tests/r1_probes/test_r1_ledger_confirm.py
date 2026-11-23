@@ -104,8 +104,8 @@ def test_r1_d04_omitted_observed_at_silently_becomes_today(client):
     said = call(client, "checkin", {"request_id": "r1-date-0001", "pads": 4, "source_text": "昨天用了4片垫"})
     assert said["ok"]
     today = call(client, "checkin", {"request_id": "r1-date-0002", "pads": 2, "source_text": "今天用了2片"})
-    assert said["data"]["observed_at"] == "2026-11-17" and "11-17" in said["say"]
-    assert today["data"]["observed_at"] == "2026-11-18" and "已记为 11-18" in today["say"]
+    assert said["data"]["observed_at"] == "2026-11-17" and "11 月 17 日" in said["say"]
+    assert today["data"]["observed_at"] == "2026-11-18" and "11 月 18 日" in today["say"] and "记下了" in today["say"]
     assert today["data"]["recorded"] == [ledger.latest(PATIENT, "x_pads")["id"]]
 
 
@@ -142,7 +142,7 @@ def test_r1_d07_ledger_add_lab_value_is_not_a_lab(client):
         unsubscribe()
     assert body["ok"], body
     assert body["data"]["fact"]["source_kind"] == "patient_report"
-    assert body["data"]["observed_at"] == "2026-11-17" and "11-17" in body["say"]
+    assert body["data"]["observed_at"] == "2026-11-17" and "11 月 17 日" in body["say"]
     kinds = [e["kind"] for e in seen if (e.get("actor") or {}).get("id") == PATIENT]
     assert "patient.lab" in kinds, kinds
     assert any(f["value"] == 7.4 for f in ledger.facts(PATIENT, "point_409")), "point_409 not updated"

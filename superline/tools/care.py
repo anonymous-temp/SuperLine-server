@@ -57,7 +57,7 @@ def _checkin(patient, args):
             result["existing_items"] = existing
             items = "、".join(f"{row['name']} {row['value']}{' ' + row['unit'] if row['unit'] else ''}"
                              for row in existing)
-            reply["say"] = f"{when[5:10]} 已经记过：{items}。要改跟我说。"
+            reply["say"] = f"{int(when[5:7])} 月 {int(when[8:10])} 日已经记过：{items}。要改跟我说。"
         if result.get("recorded"):
             labels = {"pads": ("用了", " 片垫"), "nocturia": ("夜里起了", " 次"),
                       "pfmt_sets": ("练了", " 组盆底肌")}

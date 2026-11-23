@@ -87,7 +87,8 @@ def test_hospital_lab_inbox_identifies_simulated_source(client, wall_clock):
     assert labs
     card = client.get(f"/app/v1/cards/{labs[0]['card']}", headers=DEVICE).json()
     visible = labs[0]["speak"] + labs[0]["prompt_hint"]
-    assert all("模拟医院" in labs[0][key] for key in ("speak", "prompt_hint")), visible
+    assert all("临江医院" in labs[0][key] for key in ("speak", "prompt_hint")), visible
+    assert "模拟" not in visible and "说的时候" not in labs[0]["speak"]
     assert card["data"]["source_kind"] == "sim_hospital" and card["data"]["date"] == "2026-11-19"
 
 
@@ -107,7 +108,7 @@ def test_r1_d13_reminder_marks_missed_after_wall_clock_moves(client, wall_clock)
     messages = client.get("/app/v1/inbox?wait=2", headers=DEVICE).json()["messages"]
     stale = [m for m in messages if m["kind"] == "reminder"]
     assert stale
-    assert stale[0]["priority"] == "low" and "错过" in stale[0]["speak"] and "错过" in stale[0]["prompt_hint"]
+    assert stale[0]["priority"] == "low" and "晚到" in stale[0]["speak"] and "明早抽血前别吃早饭" in stale[0]["speak"] and "speak" not in stale[0]["speak"] and "错过" in stale[0]["prompt_hint"]
 
 
 def test_r1_d15_proxy_forwards_confirm_credentials_to_the_model(client, monkeypatch):
