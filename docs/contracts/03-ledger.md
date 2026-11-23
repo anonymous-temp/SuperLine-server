@@ -62,6 +62,7 @@ tables (transitions, meta) are defined in the same file; see `08-app-and-web.md`
 | `x_pfmt_sets` | 当天盆底肌训练组数 | number | 组, 0–6 |
 | `x_leak_g` | 1 小时尿垫试验漏尿量 | number | g, 0–200 (maps to `point_637`/`point_638` when from a hospital pad test) |
 | `x_tpsa` | 总 PSA | number | ng/mL |
+| `x_fpsa` | 游离 PSA | number | ng/mL (a free/total ratio label maps to `point_270`, never here) |
 | `x_testosterone` | 睾酮 | number | nmol/L |
 | `x_glucose` | 空腹血糖（随访） | number | mmol/L (the portrait point is `point_409`; follow-up values also update it) |
 | `x_injection` | 注射记录 | text | drug + dose |
@@ -94,3 +95,8 @@ latest(patient, point) -> Fact | None
 - The other 99 cohort patients are seeded from `cohort.json` as `source_kind = 'seed'`.
 - The detail sample (20,000 patients by default, `SUPERLINE_DETAIL_N`) is written by S2 as
   `source_kind = 'sim'` rows, consistent per person.
+
+
+### Comparator lab values (round 5)
+
+A lab result printed with a comparator (`<0.01`, `>100`, `≤`, `≥`) is written as its bound in `facts.value_json` (a plain number, e.g. `0.01`); the printed text including the comparator is kept in `source_text`, and the proposal item carries `qualifier` (`"<"`, `">"`, `"≤"`, `"≥"`). `≈`/`~` values are not written. Readers that need the comparator read `qualifier` or `source_text`; the value stays a scalar so trends and forecasts keep working.

@@ -38,11 +38,17 @@ def test_common_follow_up_labels_map_to_points(label, point):
 
 
 @pytest.mark.parametrize("label", [
-    "游离前列腺特异性抗原(FPSA)", "游离PSA", "free PSA", "游离前列腺特异抗原[电化学发光]",
     "癌胚抗原(CEA)", "白细胞计数(WBC)", "血红蛋白(Hb)", "血小板计数", "前白蛋白(PA)",
 ])
-def test_unmapped_or_free_psa_labels_never_borrow_a_total_psa_point(label):
+def test_unmapped_labels_have_no_point(label):
     assert point_for(label) is None
+
+
+@pytest.mark.parametrize("label", [
+    "游离前列腺特异性抗原(FPSA)", "游离PSA", "free PSA", "游离前列腺特异抗原[电化学发光]",
+])
+def test_free_psa_labels_map_to_free_psa_never_total(label):
+    assert point_for(label) == "x_fpsa"
 
 
 def test_unit_with_a_remark_keeps_only_the_unit():
@@ -109,5 +115,6 @@ def test_items_without_a_point_say_why_and_do_not_block_the_rest():
     items, _, entries = run(text, {"name": "白细胞计数(WBC)", "value": "5.1", "unit": "10^9/L"},
                             {"name": "游离PSA", "value": "0.012", "unit": "ng/mL"},
                             {"name": "总PSA", "value": "0.08", "unit": "ng/mL"})
-    assert [i["reason"] for i in items] == ["unknown_point", "unknown_point", None]
+    assert [i["reason"] for i in items] == ["unknown_point", None, None]
     assert entries[DAY]["x_tpsa"]["value"] == 0.08
+    assert entries[DAY]["x_fpsa"]["value"] == 0.012

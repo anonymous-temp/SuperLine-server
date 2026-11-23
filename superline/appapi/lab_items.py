@@ -17,6 +17,7 @@ date 用报告中的采样日期，未知用 null。单位和参考范围未知�
 ALIASES = {
     "x_tpsa": ("PSA", "tPSA", "总PSA", "总前列腺特异抗原", "前列腺特异抗原", "total PSA", "超敏PSA", "超敏前列腺特异抗原",
                "超敏总PSA", "hsPSA", "Hs-PSA", "uPSA", "ultrasensitive PSA", "ultra-sensitive PSA", "high sensitivity PSA"),
+    "x_fpsa": ("fPSA", "FPSA", "游离PSA", "游离前列腺特异抗原", "游离前列腺特异性抗原", "free PSA", "f-PSA"),
     "x_testosterone": ("睾酮", "总睾酮", "testosterone", "total testosterone", "TT", "血清睾酮", "睾丸酮", "睾丸素"),
     "x_glucose": ("空腹血糖", "空腹葡萄糖", "FPG", "fasting blood glucose", "fasting plasma glucose", "葡萄糖",
                   "血糖", "GLU", "glucose"),

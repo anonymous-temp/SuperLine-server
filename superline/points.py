@@ -41,6 +41,7 @@ EXTENSION = [
     Point("x_pfmt_sets", "当天盆底肌训练组数", "number", unit="组", group="continence", lo=0, hi=6),
     Point("x_leak_g", "1小时尿垫试验漏尿量", "number", unit="g", group="continence", lo=0, hi=200),
     Point("x_tpsa", "总PSA", "number", unit="ng/mL", group="labs", lo=0, hi=10000),
+    Point("x_fpsa", "游离PSA", "number", unit="ng/mL", group="labs", lo=0, hi=10000),
     Point("x_testosterone", "睾酮", "number", unit="nmol/L", group="labs", lo=0, hi=60),
     Point("x_glucose", "空腹血糖（随访）", "number", unit="mmol/L", group="labs", lo=1, hi=40),
     Point("x_injection", "注射记录", "text", group="drugs"),
