@@ -119,6 +119,8 @@ def _finished_at(job):
 
 
 def _card_next_step(card):
+    if not v2.view.recruiting_now(card.get("recruiting")):
+        return "现在不能报名，可以先看看其他试验。"
     match = card.get("match") or {}
     if match.get("status") != "done":
         return _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
@@ -148,13 +150,18 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
         out["finished_at"] = res.get("finished_at")
     else:
         out["verdict"] = res.get("verdict")
-        out["verdict_zh"] = VERDICT_ZH.get(res.get("verdict"), "")
+        verdict = res.get("verdict")
+        row = v2.catalogue().get(j["trial_id"])
+        recruiting = v2.view.recruiting_label(row["recruiting"] if row else t.get("status_zh"))
+        label = VERDICT_ZH.get(verdict, "")
+        if verdict == "eligible" and not v2.view.recruiting_now(recruiting):
+            label = recruiting or "还不知道招不招人"
+        out["verdict_zh"] = label
         counts = res["counts"]
         out["counts"] = counts
         unknown = counts["unknown"]
-        verdict = res.get("verdict")
         if verdict in ("eligible", "ineligible"):
-            out["label"] = VERDICT_SHORT[verdict]
+            out["label"] = label
         else:
             out["label"] = f"还有 {unknown} 条说不准" if unknown else "还说不准"
         if counts["total"]:
@@ -188,10 +195,9 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
     return out
 
 
-def _match_say(title: str, result: dict) -> str:
+def _match_say(title: str, result: dict, label: str) -> str:
     counts = result["counts"]
-    verdict = VERDICT_ZH.get(result["verdict"], VERDICT_ZH["uncertain"])
-    parts = [f"《{_short(title, 65)}》对完了：{verdict}。"]
+    parts = [f"《{_short(title, 65)}》对完了：{label}。"]
     if counts["blocks"]:
         blockers = [c for c in result["criteria"] if c["effect"] == "blocks"]
         inclusion = sum(c["kind"] == "inclusion" for c in blockers)
@@ -206,8 +212,7 @@ def _match_say(title: str, result: dict) -> str:
     if counts["unknown"]:
         parts.append(f"还有 {counts['unknown']} 条还说不准。")
     if counts["pass"] and not counts["blocks"] and not counts["unknown"]:
-        parts.append(f"其余 {counts['pass']} 条都没问题。" if counts["blocks"] or counts["unknown"]
-                     else f"{_count_text(counts)}。")
+        parts.append(f"{_count_text(counts)}。")
     parts.append(f"{NOTICE}。")
     return "".join(parts)
 
@@ -247,6 +252,8 @@ async def trial_prescreen(ctx, args: dict) -> dict:
             "notice": NOTICE}
     say = (f"按现在的资料粗看，有 {len(fits)} 个试验你可能合适，或者还说不准。" if fits
            else "按现在的资料粗看，暂时没有适合你的试验。")
+    if fits:
+        say += f"{NOTICE}。"
     out = {"data": _fit_size(data, "trials"), "say": say, "as_of": clock.real.iso()}
     if shown and (card := _make_card(ctx.patient, "push.trial", shown[0]["title"], shown[0])):
         out["card"] = card
@@ -272,7 +279,8 @@ async def trial_match_start(ctx, args: dict) -> dict:
             card = cards_mod.create(ctx.patient, "push.trial", result["title"], result)
             data = {**_run_summary(current, with_criteria=False), "status": "already_current",
                     "already": True, "historical": False}
-            return {"data": data, "card": card, "say": _match_say(trial["title_zh"], matching.public_result(current)),
+            return {"data": data, "card": card,
+                    "say": _match_say(trial["title_zh"], matching.public_result(current), match["verdict_zh"]),
                     "as_of": clock.real.iso()}
     if "confirm_token" not in args:
         summary = cat.consent_summary(trial_id, store, trial=trial)
@@ -317,8 +325,7 @@ def _historical_say(job, title):
     if job["status"] == "done":
         finished = _finished_at(job)
         when = f"{finished[:10]} 核对过一次（用的旧资料）" if finished else "以前核对过一次（日期不详）"
-        return (f"{when}。{_match_say(title, matching.public_result(job))}"
-                "现在以新资料粗看的结果为准；要重新核对，得你点同意。")
+        return f"{when}。现在以新资料粗看的结果为准。要重新核对，得你点同意。"
     return f"{job['started_at'][:10]} 那次核对用的是旧资料，要按新资料再对一遍，得你点同意。"
 
 
@@ -389,7 +396,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
     elif head["status"] == "failed":
         say = f"《{head['title']}》{head['error']['message']}"
     else:
-        say = _match_say(head["title"], matching.public_result(jobs[0]))
+        say = _match_say(head["title"], matching.public_result(jobs[0]), head["verdict_zh"])
     out.update(data=_fit_size(data, "runs"), say=say)
     return out
 
@@ -430,7 +437,7 @@ def notify_done(job: dict) -> None:
         card = _make_card(patient, "push.trial", title, trial) if trial else None
         finished = _finished_at(job)
         when = f"{finished[:10]} " if finished else ""
-        summary = f"{when}核对完了：{VERDICT_ZH[verdict]}。"
+        summary = f"{when}核对完了：{match['verdict_zh']}。"
         if count_text:
             summary += f"{count_text}。"
         summary += f"{NOTICE}。"

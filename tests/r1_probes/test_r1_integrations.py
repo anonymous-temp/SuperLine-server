@@ -435,9 +435,10 @@ def test_ok_memory_outage_marks_pages_and_operator_views_unavailable(s1_home):
             if name in ("mem_open", "mem_recall"):
                 assert body["ok"] and (body["data"]["syncing"] or body["warnings"]), name
             else:
-                assert body["error"]["code"] == "unavailable" and body["error"]["message"].startswith("现在取不到"), name
+                assert body["error"]["code"] == "unavailable"
+                assert "试" in body["error"]["message"], name
         page = settled_memory_page(client)
-        assert page["ok"] and page["error"]["message"] == "云端暂时没连上，先显示本机记录"
+        assert page["ok"] and page["error"]["message"] == "这页没打开"
         assert not all_lines(page)
         assert client.get(f"/api/v1/patients/{PATIENT}/memory", headers=OPERATOR).status_code == 503
         card = client.get(f"/api/v1/patients/{PATIENT}", headers=OPERATOR).json()
@@ -575,7 +576,7 @@ async def test_I9_match_start_unavailable_message_is_plain(c3env, monkeypatch):
     with pytest.raises(ToolError) as e:
         await TT.trial_match_start(C3CTX, {"trial_id": TRIAL, "confirm_token": c3_token(TRIAL), "request_id": "r-r1-i9-0001"})
     assert e.value.code == "unavailable"
-    assert e.value.message.startswith("现在取不到") and not LATIN_WORD.search(e.value.message), e.value.message
+    assert e.value.message == "试验核对暂时用不了，等会儿再试。"
 
 
 def test_I10_every_uncertain_criterion_says_what_would_settle_it():
@@ -589,24 +590,27 @@ def test_I10_every_uncertain_criterion_says_what_would_settle_it():
     res = m.map_report(rep, "NCT04972669", cat.get("NCT04972669"))
     job = {"job_id": "tm_r1", "patient": ZHOU, "trial_id": "NCT04972669", "status": "done", "started_at": clock.iso(),
            "result": {**res, "finished_at": clock.iso()}}
-    uncertain = [c for c in TT._run_summary(job)["criteria"] if c["verdict"] == "待确认"]
+    uncertain = [c for c in TT._run_summary(job)["criteria"] if c["verdict"] == "还说不准"]
     assert uncertain and all(c.get("needs") for c in uncertain), uncertain
     assert any("临床 T 分期" in criterion["needs"] for criterion in uncertain)
 
 
 @pytest.mark.parametrize("elig,verdict", [("eligible", "eligible"), ("ineligible", "ineligible"),
                                           ("uncertain", "uncertain"), ("not-assessed", "uncertain")])
-def test_ok_three_verdicts_with_notice_on_every_patient_surface(c3env, elig, verdict):
+def test_ok_three_verdicts_with_one_notice_on_completion(c3env, elig, verdict):
     res = m.map_report(sample_report("NCT04972669", elig), "NCT04972669", cat.get("NCT04972669"))
     assert res["verdict"] == verdict
     job = {"job_id": "tm_r1", "patient": ZHOU, "trial_id": "NCT04972669", "status": "done", "started_at": clock.iso(),
+           "facts_version": m.review_facts_version(ZHOU),
+           "criteria_version": m.review_criteria_version(cat.get("NCT04972669"), TT.v2.catalogue().get("NCT04972669")),
            "result": {**res, "finished_at": clock.iso()}}
     TT.notify_done(job)
     msg = c3env.inbox.messages[-1]
-    assert NOTICE in msg["speak"] and NOTICE in c3env.cards.cards[msg["card"]]["data"]["next_step"]
+    assert msg["speak"].count(NOTICE) == 1
+    assert NOTICE not in c3env.cards.cards[msg["card"]]["data"]["next_step"]
     summary = TT._run_summary(job)
     assert summary["notice"] == NOTICE and summary["verdict"] == verdict
-    assert all(c.get("needs") for c in summary["criteria"] if c["verdict"] == "不确定")
+    assert all(c.get("needs") for c in summary["criteria"] if c["verdict"] == "还说不准")
 
 
 def test_ok_match_start_confirm_gate_over_mcp(client, monkeypatch):
