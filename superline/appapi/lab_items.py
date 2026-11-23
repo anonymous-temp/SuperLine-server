@@ -78,6 +78,61 @@ def point_for(name):
 
 NUMBER_EDGE = ".,eE+-−﹣－．，"
 QUALIFIERS = "<>≤≥＜＞≦≧≈~～"
+# A comparator the contract allows on a numeric result. Spellings are normalised to the first key.
+COMPARATORS = {"<": ("<", "＜"), ">": (">", "＞"), "≤": ("≤", "≦", "<=", "＜=", "<＝"), "≥": ("≥", "≧", ">=", "＞=")}
+VALUE_HEAD = re.compile(r"^(<=|>=|[<>≤≥≦≧])?\s*(\d+(?:\.\d+)?)(?=$|[\s(（\[【|↑↓*,，;；])")
+UNIT_RUN = re.compile(r"(?:(?<=[\d\s|:：])|^)((?:\d+\^\d+|[A-Za-zμµ%°])[A-Za-zμµ%°/·^*×0-9.\-]*)")
+SIMPLE_UNITS = {"%", "fl", "pg", "u", "iu", "g", "mg", "ug", "ng", "s", "ml"}
+FLAG_TEXT = re.compile(r"^(?:[↑↓*]|[HL]|偏高|偏低|高|低|是|否|正常|异常)+$")
+
+
+def _unit_like(token):
+    return "/" in token or "%" in token or _normalized(token) in SIMPLE_UNITS
+
+
+def unit_tokens(text):
+    """Every unit-shaped token in a stretch of report text, in order. "0.00-4.00ng/mL" yields ng/mL."""
+    text = unicodedata.normalize("NFKC", text)
+    return [token.rstrip("/.-") for token in UNIT_RUN.findall(text) if _unit_like(token.rstrip("/.-"))]
+
+
+def clean_unit(raw):
+    """Split a model-suggested unit into (unit, note). "ng/mL 未列出" is the unit ng/mL plus the note 未列出;
+    a remark with no unit in it is a note and the unit is unknown."""
+    if raw is None:
+        return None, None
+    text = unicodedata.normalize("NFKC", raw).strip()
+    match = UNIT_RUN.match(text)
+    token = match[1].rstrip("/.-") if match else ""
+    if not token or not _unit_like(token):
+        return None, text or None
+    return token, text[match.end(1):].strip(" ,;，；:：()（）[]") or None
+
+
+def split_value(raw):
+    """Separate a result from what rides along in the same cell: (value, comparator, rest). The value keeps its
+    comparator ("<0.01"); a reference range or flag after it is returned as rest."""
+    text = unicodedata.normalize("NFKC", raw).strip()
+    match = VALUE_HEAD.match(text)
+    if not match:
+        return raw.strip(), None, None
+    comparator = {"<=": "≤", ">=": "≥", "≦": "≤", "≧": "≥"}.get(match[1], match[1])
+    number = match[2]
+    rest = text[match.end():].strip(" |,，;；")
+    rest = rest.strip("()（）[]【】 ").strip()
+    value = f"{comparator or ''}{number}"
+    if not comparator and raw.strip() == number:
+        value = raw.strip()
+    return value, comparator, None if not rest or FLAG_TEXT.fullmatch(rest) else rest
+
+
+def split_reference(raw):
+    """A reference range sometimes carries its unit ("0.00-4.00ng/mL"): return (range, unit)."""
+    text = unicodedata.normalize("NFKC", raw).strip()
+    match = re.search(r"(?<=\d)\s*((?:\d+\^\d+|[A-Za-zμµ%°])[A-Za-zμµ%°/·^*×0-9.\-]*)$", text)
+    if match and _unit_like(match[1]):
+        return text[:match.start()].strip() or None, match[1]
+    return raw.strip(), None
 
 
 def _occurrences(text, value):
@@ -99,6 +154,17 @@ def _occurrences(text, value):
         line_end = text.find("\n", end)
         suffix = text[end:] if line_end < 0 else text[end:line_end]
         yield prefix, value, suffix
+
+
+def _qualified_occurrences(text, comparator, number):
+    """Find a result written with its comparator ("<0.01", "< 0.01", "＜0.01") and never part of a longer number."""
+    forms = "|".join(re.escape(form) for form in sorted(COMPARATORS[comparator], key=len, reverse=True))
+    pattern = re.compile(rf"(?<![\d.,])(?:{forms})\s*{re.escape(number)}(?!\d|[.,．，]\d|[eE]\d)")
+    for match in pattern.finditer(text):
+        line_start = text.rfind("\n", 0, match.start()) + 1
+        line_end = text.find("\n", match.end())
+        yield (text[line_start:match.start()], match[0],
+               text[match.end():] if line_end < 0 else text[match.end():line_end])
 
 
 DATE_LABEL = re.compile(
@@ -145,7 +211,7 @@ def _field(item, key, max_len):
     return field.strip() if 0 < len(field.strip()) <= max_len and len(field.splitlines()) == 1 else None
 
 
-def _ledger_value(point, value, unit, day):
+def _ledger_value(point, number, unit, day):
     if point is None:
         return None, "unknown_point"
     if day is None:
@@ -153,19 +219,21 @@ def _ledger_value(point, value, unit, day):
     if day > clock.real.today().isoformat():
         return None, "future_date"
     canonical_unit = points.ALL[point].unit
+    if unit is None and canonical_unit:
+        return None, "unit_missing"
     if _normalized(unit or "") != _normalized(canonical_unit):
         return None, "unit_mismatch"
     try:
-        literal = unicodedata.normalize("NFKC", value).replace("−", "-")
+        literal = unicodedata.normalize("NFKC", number).replace("−", "-")
         if any(char not in "0123456789.eE+-" for char in literal):
             raise ValueError
-        number = float(literal)
-        if not math.isfinite(number):
+        value = float(literal)
+        if not math.isfinite(value):
             raise ValueError
-        ledger.validate(point, number)
+        ledger.validate(point, value)
     except (ValueError, ledger.RuleError):
         return None, "unsupported_value"
-    return number, None
+    return value, None
 
 
 def _row_label(prefix):
@@ -185,6 +253,10 @@ def _row_fields(suffix):
     return tail, None
 
 
+def _row_unit_ok(suffix, unit):
+    return unit is None or _normalized(unit) in {_normalized(token) for token in unit_tokens(suffix)}
+
+
 def verified_items(text, output):
     try:
         raw = json.loads(output, parse_float=str, parse_int=str)
@@ -201,11 +273,32 @@ def verified_items(text, output):
         if not isinstance(suggestion, dict):
             continue
         name = _field(suggestion, "name", 120)
-        value = _field(suggestion, "value", 80)
-        unit = _field(suggestion, "unit", 48)
+        raw_value = _field(suggestion, "value", 80)
+        # Clean what the model packed together: the result alone in value, a bare unit with its remark in the note,
+        # a reference range apart from both.
+        value, comparator, extra = split_value(raw_value) if raw_value else (None, None, None)
+        unit, unit_note = clean_unit(_field(suggestion, "unit", 48))
         reference = _field(suggestion, "ref_range", 100)
+        reference_unit = None
+        if reference:
+            reference, reference_unit = split_reference(reference)
+        if extra:
+            if reference is None and re.search(r"\d", extra) and not re.search(r"[\u3400-\u9fff]{3}", extra):
+                reference, reference_unit_2 = split_reference(extra)
+                reference_unit = reference_unit or reference_unit_2
+            elif unit is None and unit_tokens(extra):
+                unit = unit_tokens(extra)[0]
+        unit = unit or reference_unit
         item = {"name": name, "value": value, "unit": unit, "ref_range": None, "date": None}
-        occurrences = _occurrences(text, value) if value else iter(())
+        if comparator:
+            item["qualifier"] = comparator
+        if unit_note:
+            item["unit_note"] = unit_note
+        number = value[len(comparator):] if comparator else value
+        if value and comparator:
+            occurrences = _qualified_occurrences(text, comparator, number)
+        else:
+            occurrences = _occurrences(text, value) if value else iter(())
         evidence = next(occurrences, None)
         if not name or evidence is None:
             unmatched.append({**item, "writable": False, "reason": "value_not_in_text" if name else "missing_name"})
@@ -218,23 +311,30 @@ def verified_items(text, output):
             label = _row_label(prefix)
             if point_for(label) != point or (point is None and _normalized(label) != _normalized(name)):
                 continue
-            row = prefix + literal + suffix
-            rows[row] = _row_fields(suffix)
-        matched = [(row, actual_unit, actual_ref) for row, (actual_unit, actual_ref) in rows.items()
-                   if _normalized(actual_unit) == _normalized(unit or "")
-                   and (reference is None or _normalized(actual_ref or "") == _normalized(reference))]
+            rows[prefix + literal + suffix] = suffix
+        norm_reference = _normalized(reference or "")
+        matched = [(row, suffix) for row, suffix in rows.items()
+                   if _row_unit_ok(suffix, unit) and (not norm_reference or norm_reference in _normalized(suffix))]
+
+        def fields(suffix):
+            tokens = list(dict.fromkeys(_normalized(token) for token in unit_tokens(suffix)))
+            actual = next((t for t in unit_tokens(suffix) if _normalized(t) == tokens[0]), None) if len(tokens) == 1 else None
+            return actual, _row_fields(suffix)[1]
+
         day = None
         if len(matched) == 1:
-            row, actual_unit, actual_ref = matched[0]
+            row, suffix = matched[0]
+            actual_unit, actual_ref = fields(suffix)
             dates = row_days.get(row, {None})
             day = next(iter(dates)) if len(dates) == 1 else None
-            item.update(unit=actual_unit or None, date=day, ref_range=actual_ref)
+            item.update(unit=unit or actual_unit, date=day, ref_range=reference or actual_ref)
         elif len(rows) == 1:
-            row, (actual_unit, actual_ref) = next(iter(rows.items()))
+            row, suffix = next(iter(rows.items()))
+            actual_unit, actual_ref = fields(suffix)
             dates = row_days.get(row, {None})
-            item.update(unit=actual_unit or None, ref_range=actual_ref,
+            item.update(unit=unit or actual_unit, ref_range=reference or actual_ref,
                         date=next(iter(dates)) if len(dates) == 1 else None)
-        number, reason = _ledger_value(point, value, unit, day)
+        number_value, reason = _ledger_value(point, number, item["unit"], day)
         if not matched or len(matched) != 1 or day is None:
             if rows:
                 item["source_lines"] = [line.strip()[:200] for line in list(rows)[:3]]
@@ -245,14 +345,17 @@ def verified_items(text, output):
         item.update(writable=reason is None, reason=reason)
         items.append(item)
         if reason is None:
-            candidates.setdefault((day, point), []).append((item, number, row.strip()))
+            candidates.setdefault((day, point), []).append((item, number_value, matched[0][0].strip()))
     entries = {}
     for (day, point), matched in candidates.items():
-        if len({number for _, number, _ in matched}) != 1:
+        if len({(number, item.get("qualifier")) for item, number, _ in matched}) != 1:
             reason = "conflicting_values"
         else:
-            _, number, evidence = matched[0]
-            entries.setdefault(day, {})[point] = {"value": number, "source": evidence[:200]}
+            item, number, evidence = matched[0]
+            entry = {"value": number, "source": evidence[:200]}
+            if item.get("qualifier"):
+                entry["qualifier"] = item["qualifier"]
+            entries.setdefault(day, {})[point] = entry
             reason = "duplicate_item"
             matched = matched[1:]
         for item, _, _ in matched:

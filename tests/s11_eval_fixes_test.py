@@ -131,7 +131,7 @@ def test_declined_upload_can_be_resubmitted_without_reopening_old_proposal(clien
     assert second["status"] == "pending" and second["proposal_id"] != first["proposal_id"]
     assert upload(client)["proposal_id"] == second["proposal_id"]
     assert decide(client, first).status_code == 403
-    assert decide(client, second).json()["receipt"]["written"] == 3
+    assert decide(client, second).json()["receipt"]["written"] == 4
     assert upload(client)["status"] == "confirm"
 
 
