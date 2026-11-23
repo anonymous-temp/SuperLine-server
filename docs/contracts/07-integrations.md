@@ -54,6 +54,7 @@ identity. The app never talks to the platform.
 | After every turn | the app posts the turn to `POST /app/v1/turns` (A2); the server keeps only the patient's own words, his confirmations and corrections, and forwards them with `submit_turn` |
 | "你记得我什么" | `mem_list` (mirror first, same as 我的记忆: `GET /m/api/memory` answers from the mirror and reports `syncing`/`synced_at`; a reset deletes the platform subject with `DELETE /subject`) |
 | "忘掉……" | `mem_forget` → `forget` → event `xiaoyin.memory_forget`; restore from 我的记忆 |
+| "把……改成……" | `mem_update` → forget old + remember new (rolled back on failure) → events `xiaoyin.memory_add` |
 
 Facts (labs, drugs, scales, check-ins) go to the ledger. Tools, memory page writes, and turn
 forwarding share the ledger-fact filter for numbers with units, drug names and doses, and check-in

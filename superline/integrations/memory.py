@@ -135,10 +135,14 @@ _OTHER_DRUGS = ("度他雄胺", "非那雄胺", "坦索罗辛", "他达拉非", 
 _DRUG_PATTERN = "|".join(re.escape(term) for term in sorted(_DRUG_TERMS.union(_OTHER_DRUGS)))
 _CHECKIN_COUNT = re.compile(rf"(?:{_NUM}\s*[个块次组].{{0,8}}(?:垫子|尿垫|起夜|夜尿|提肛|盆底)|"
                             rf"(?:垫子|尿垫|起夜|夜尿|提肛|盆底).{{0,8}}{_NUM}\s*[个块次组])")
+# Latin names match whole words only: "ALT"/"AST" inside "last", "fast" or "alternative" once dropped ordinary
+# English statements (an old sneakers shelf, a trip "last summer") before they could be remembered.
+_LATIN_LEDGER = r"PSA|ALT|AST|eGFR|testosterone|ICIQ|EPIC|SSRS"
 _LEDGER_TERMS = re.compile(
-    r"PSA|前列腺特异|血糖|血压|肌酐|血红蛋白|糖化|尿酸|胆固醇|甘油三酯|白细胞|转氨酶|ALT|AST|eGFR|睾酮|testosterone|"
-    r"化验|检验|血常规|尿常规|血脂|尿垫|垫片|护垫|漏尿量|尿流|"
-    rf"{_DRUG_PATTERN}|ICIQ|EPIC|SSRS|量表", re.IGNORECASE)
+    r"前列腺特异|血糖|血压|肌酐|血红蛋白|糖化|尿酸|胆固醇|甘油三酯|白细胞|转氨酶|睾酮|"
+    r"化验|检验|血常规|尿常规|血脂|尿垫|垫片|护垫|漏尿量|尿流|量表|"
+    rf"(?<![A-Za-z])(?:{_LATIN_LEDGER})(?![A-Za-z])|"
+    rf"(?<![A-Za-z])(?:{_DRUG_PATTERN})(?![A-Za-z])", re.IGNORECASE)
 
 
 def looks_like_ledger_fact(text: str) -> bool:
@@ -161,7 +165,7 @@ _ISO_DAY = re.compile(r"\b\d{4}-(\d{2})-(\d{2})(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})
 def looks_like_one_off_request(text, action=None):
     if _EXPLICIT_MEMORY.search(text):
         return False
-    return (action in {"delegated", "booking", "reminder"}
+    return (action in {"delegated", "booking", "reminder", "memory"}
             or bool(_ONE_OFF.search(text) and not _REPEATED.search(text)))
 
 

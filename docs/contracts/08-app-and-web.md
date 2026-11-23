@@ -95,7 +95,7 @@ minimum rows. Keep the native title and the three web bottom tabs.
   `POST /m/api/memory/use` and `{"enabled": false}` or `{"enabled": true}`. Changes
   apply to subsequent chat writes and automatic learning. A disabled `mem_remember`
   returns `data.status: "disabled"` and `data.save_stage: "not_remembered"`.
-- `POST /app/v1/turns` accepts optional `action: "delegated" | "booking" | "reminder"`
+- `POST /app/v1/turns` accepts optional `action: "delegated" | "booking" | "reminder" | "memory"`
   on a user message or on the turn envelope as a default. These messages are skipped by
   automatic memory learning unless the patient expressly asks to remember them. Older clients
   may omit the field.

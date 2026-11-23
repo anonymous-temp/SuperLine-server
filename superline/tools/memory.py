@@ -449,15 +449,117 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
     return _memory_receipt(data, as_of, cloud_checked=cloud_checked, degraded=degraded, found=bool(items))
 
 
+def _squash(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text).casefold() if ch.isalnum())
+
+
+def _similarity(query: str, text: str) -> float:
+    """How well a described line matches a stored one: 1.0+ for containment, else shared two-character runs."""
+    q, t = _squash(query), _squash(text)
+    if not q or not t:
+        return 0.0
+    if q in t or t in q:
+        return 1.0 + min(len(q), len(t)) / max(len(q), len(t))
+    if len(q) < 2 or len(t) < 2:
+        return 0.0
+    grams = {q[i:i + 2] for i in range(len(q) - 1)}
+    return len(grams & {t[i:i + 2] for i in range(len(t) - 1)}) / len(grams)
+
+
+MATCH_FLOOR = 0.6
+MATCH_MARGIN = 0.2
+_LEADING = ("我的", "关于", "有关")
+
+
+def _resolve_lines(patient: str, line_id: str | None, text: str | None) -> list[dict]:
+    """Visible lines the patient meant: the exact id, else the best match, or several if they are close."""
+    lines = memory_items.project(patient, mirror.state(patient)["snapshot"])
+    if line_id:
+        return [line for line in lines if line["line_id"] == line_id]
+    query = str(text or "").strip()
+    for lead in _LEADING:
+        query = query.removeprefix(lead)
+    scored = sorted(((_similarity(query, line["text"]), line) for line in lines),
+                    key=lambda pair: (-pair[0], pair[1]["line_id"]))
+    scored = [(score, line) for score, line in scored if score >= MATCH_FLOOR]
+    if not scored:
+        return []
+    top = scored[0][0]
+    return [line for score, line in scored if score >= top - MATCH_MARGIN][:4]
+
+
+def _ambiguous(lines: list[dict], verb: str) -> dict:
+    shown = "；".join(f"“{line['text'][:30]}”" for line in lines)
+    return {"data": {"status": "ambiguous",
+                     "candidates": [{"line_id": line["line_id"], "text": line["text"]} for line in lines]},
+            "say": f"有几条像：{shown}。{verb}哪一条？", "as_of": clock.real.iso()}
+
+
 async def mem_forget(ctx: ToolContext, args: dict) -> dict:
     line_id = args.get("line_id") or None
     text = str(args.get("text") or "").strip() or None
     if not line_id and not text:
         raise ToolError("invalid_argument", "你想忘掉哪一件事？")
-    r = await forget_line(ctx.patient, line_id, text)
-    return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True))},
+    target = None
+    if text and not line_id:
+        found = _resolve_lines(ctx.patient, None, text)
+        if len(found) > 1:
+            return _ambiguous(found, "忘掉")
+        if found:
+            target, line_id = found[0], found[0]["line_id"]
+        elif memory_items.project(ctx.patient, mirror.state(ctx.patient)["snapshot"]):
+            # A described line that matches nothing we hold is never guessed at by the looser platform matcher.
+            raise ToolError("not_found", "没找到你说的这条，我没记过。")
+    elif line_id:
+        target = next(iter(_resolve_lines(ctx.patient, line_id, None)), None)
+    r = await forget_line(ctx.patient, line_id, text if target is None else None)
+    shown = target["text"] if target else None
+    return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True)),
+                     "text": shown, "original": ((target or {}).get("source") or {}).get("text")},
             "say": "好，忘掉了。",
             "as_of": clock.real.iso()}
+
+
+async def mem_update(ctx: ToolContext, args: dict) -> dict:
+    """Change one remembered line to a new value in one step: the new line is written before the old one is
+    given up for good, and a failed write puts the old line back."""
+    line_id = args.get("line_id") or None
+    locator = str(args.get("text") or "").strip() or None
+    old_value = str(args.get("old_value") or "").strip() or None
+    new_value = str(args.get("new_value") or "").strip() or None
+    new_text = str(args.get("new_text") or "").strip() or None
+    if not line_id and not locator:
+        raise ToolError("invalid_argument", "你想改哪一条？")
+    if not new_text and not new_value:
+        raise ToolError("invalid_argument", "要改成什么？")
+    found = _resolve_lines(ctx.patient, line_id, (locator + (old_value or "")) if locator and not line_id else None)
+    if not found and old_value and locator and not line_id:
+        found = _resolve_lines(ctx.patient, None, locator)
+    if len(found) > 1:
+        return _ambiguous(found, "改")
+    if not found:
+        raise ToolError("not_found", "没找到你说的这条，我没记过。")
+    line = found[0]
+    if old_value and new_value and old_value in line["text"]:
+        replacement = line["text"].replace(old_value, new_value)
+    else:
+        replacement = new_text or (f"{locator}是{new_value}" if locator else None)
+        if not replacement:
+            raise ToolError("invalid_argument", "要改成什么？")
+    if _squash(replacement) == _squash(line["text"]):
+        return {"data": {"status": "unchanged", "line_id": line["line_id"], "text": line["text"]},
+                "say": "这条本来就是这样。", "as_of": clock.real.iso()}
+    source = str(args.get("source_text") or "").strip() or None
+    r = await edit_line(ctx.patient, line["line_id"], replacement, None, source)
+    new_id = r["remembered"].get("line_id")
+    kept = r.get("forgotten") or {}
+    _publish("xiaoyin.memory_add", ctx.patient, {"line_id": new_id, "category": line.get("category"),
+                                                  "text_preview": _preview(replacement)},
+             f"小茵改了{_who(ctx.patient)}的一条记忆")
+    return {"data": {"status": "updated", "line_id": new_id, "old_line_id": kept.get("line_id", line["line_id"]),
+                     "text": replacement, "old_text": line["text"], "original": (line.get("source") or {}).get("text"),
+                     "restorable": True},
+            "say": "改好了。", "as_of": clock.real.iso()}
 
 
 async def mem_list(ctx: ToolContext, args: dict) -> dict:
@@ -480,7 +582,7 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
 
 
 HANDLERS = {"mem_open": mem_open, "mem_remember": mem_remember, "mem_recall": mem_recall,
-            "mem_forget": mem_forget, "mem_list": mem_list}
+            "mem_forget": mem_forget, "mem_update": mem_update, "mem_list": mem_list}
 
 
 # --------------------------------------------------------------------------- in-process API

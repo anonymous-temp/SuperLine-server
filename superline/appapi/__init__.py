@@ -269,7 +269,7 @@ def _validate_turn(data):
                and isinstance(part.get("text"), str) and len(part["text"]) <= 12000
                and isinstance(part.get("ts"), (str, int, float)) and not isinstance(part["ts"], bool) for part in turn):
         raise ledger.RuleError("invalid_argument", "会话内容格式有误")
-    actions = {"delegated", "booking", "reminder"}
+    actions = {"delegated", "booking", "reminder", "memory"}
     cleaned = []
     for part in turn:
         message = {key: part[key] for key in ("role", "text", "ts")}
