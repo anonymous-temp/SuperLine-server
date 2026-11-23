@@ -50,7 +50,7 @@ async def test_memory_acknowledgment_distinguishes_mirror_and_readable(s1_home, 
     try:
         first = await memory.mem_remember(ToolContext("P000043", "sds-memory-01"), text)
         assert first["data"]["status"] == "remembered" and first["data"]["save_stage"] == "local_accepted"
-        assert first["data"]["pending"] and "过一会儿" in first["say"]
+        assert first["data"]["pending"] and "喜欢听京剧" in first["say"] and "过一会儿" not in first["say"]
         assert not (await adapter.list("P000043"))["groups"]["habit"]
         adapter.tick(4)
         assert (await adapter.list("P000043"))["groups"]["habit"]
