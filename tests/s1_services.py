@@ -107,7 +107,7 @@ def test_evimed_paths_filters_and_missing_evidence(client, s1_home, monkeypatch)
     assert item["fields"] == {"medicalInsurance": "乙类", "paymentRestrictions": "限支付条件"}
     assert item["updated_at"] == "2026-05-01" and item["source_url"].startswith("https://")
     missing = call(client, "kb_insurance", {"drug": "无索引药物"})
-    assert missing["data"]["results"] == [] and "没有提供" in missing["say"]
+    assert missing["data"]["results"] == [] and "没写医保" in missing["say"]
     assert [path.rsplit("/", 1)[1] for path, _ in seen] == ["literature", "guide-block", "instruction", "instruction", "instruction"]
     assert seen[0][1]["count"] == 2 and all(args["source"] == ["nmpa"] for _, args in seen[2:])
 
@@ -164,7 +164,7 @@ def test_booking_from_hospital_then_reports_cards_and_visits(client, wall_clock)
     assert client.get("/static/hospital/hospital.css").is_success
     assert client.get("/hospital/reports").status_code == 401
     client.post("/hospital/login", data={"card": "8843 0217", "name": "周建国"})
-    assert "保留时段" in client.get("/hospital/book/lab").text
+    assert "约这个时间" in client.get("/hospital/book/lab").text
     assert client.post("/hospital/hold", data={"service": "lab", "date": "2026-11-19", "time": "07:30"}).is_success
     ref = db.connect().execute("SELECT id FROM proposals").fetchone()[0]
     token = confirm(client, ref).json()["confirm_token"]
@@ -179,7 +179,7 @@ def test_booking_from_hospital_then_reports_cards_and_visits(client, wall_clock)
     finally:
         unsubscribe()
     assert booking in client.get("/hospital/reports").text and "空腹血糖" in client.get(f"/hospital/report/{booking}").text
-    assert "已完成" in client.get("/hospital/visits").text
+    assert "办好了" in client.get("/hospital/visits").text
     result = client.get("/app/v1/inbox?wait=0", headers=DEVICE).json()
     message = next(msg for msg in result["messages"] if msg["kind"] == "lab_result")
     validator("message").validate(message)

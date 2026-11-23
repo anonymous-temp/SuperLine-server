@@ -129,7 +129,7 @@ def _peers(patient, args):
 
 def _curves(result):
     quantiles = result["quantiles"]
-    return {key: quantiles[key] for key in ("p50", "p10", "p25", "p75", "p90")}
+    return {key: quantiles[key] for key in ("p50", "p10", "p25", "p75", "p90") if key in quantiles}
 
 
 def _forecast(patient, args):
