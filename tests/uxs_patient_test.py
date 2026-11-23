@@ -184,3 +184,18 @@ def test_memory_switch_disables_remember_and_marked_turns(client):
     assert client.post("/m/api/memory/use", json={"enabled": True}).json()["enabled"] is True
     assert send("uxs-auto-one-off", "帮我看看天气", "delegated") == "skipped"
     assert send("uxs-auto-explicit", "记住以后都约第一个号", "booking") != "skipped"
+
+
+def test_newer_booking_preference_replaces_older_one_and_can_be_restored(client, wall_clock):
+    page_session(client, "memory")
+    assert call(client, "mem_remember", {"request_id": "uxs-older-preference", "text": "抽血偏好早上 7 点半"})["ok"]
+    wall_clock.set("2026-11-18T09:00:00+08:00")
+    assert call(client, "mem_remember", {"request_id": "uxs-newer-preference", "text": "抽血都约早上第一个号"})["ok"]
+    current = client.get("/m/api/memory?poll=1").json()
+    assert [item["text"] for item in current["items"]] == ["抽血都约早上第一个号"]
+    prior = next(item for item in current["forgotten"] if item["text"] == "抽血偏好早上 7 点半")
+    assert prior["restorable"]
+    wall_clock.set("2026-11-18T10:00:00+08:00")
+    restored = client.post("/m/api/memory/restore", json={"line_id": prior["line_id"]})
+    assert restored.is_success
+    assert [item["text"] for item in client.get("/m/api/memory?poll=1").json()["items"]] == ["抽血偏好早上 7 点半"]

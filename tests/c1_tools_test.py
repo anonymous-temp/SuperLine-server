@@ -49,7 +49,7 @@ async def test_remember_list_forget_restore_flow_with_events(fake):
 
 async def test_ledger_facts_are_refused_with_pointer_to_ledger_add(fake):
     r = await T.mem_remember(ctx("PT-led"), {"text": "他每天吃 50mg 比卡鲁胺", "request_id": "req-led-000000001"})
-    assert r["data"]["status"] == "not_remembered" and r["data"]["use_tool"] == "ledger_add" and "ledger_add" in r["say"]
+    assert r["data"]["status"] == "not_remembered" and r["data"]["use_tool"] == "ledger_add" and "ledger_add" not in r["say"]
     assert not events("xiaoyin.memory_add", "PT-led")
     assert (await fake.list("PT-led"))["groups"]["about"] == []
 
@@ -95,7 +95,7 @@ async def test_unavailable_maps_to_chinese_message(monkeypatch, name, args):
         return
     with pytest.raises(ToolError) as e:
         await T.HANDLERS[name](ctx("PT-d"), args)
-    assert e.value.code == "unavailable" and e.value.message.startswith("现在取不到")
+    assert e.value.code == "unavailable" and "等会儿再试" in e.value.message
 
 
 async def test_submit_turn_for_keeps_only_patient_words(fake):

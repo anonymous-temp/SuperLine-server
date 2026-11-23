@@ -44,12 +44,11 @@ def _parts(line):
     text = line['text']
     explicit = _explicit(line)
     raw = memory_sentences(text)
-    for index, statement in enumerate(raw):
+    for statement in raw:
         if not explicit and looks_like_one_off_request(statement):
             continue
-        # The parent content anchors a clause identity across a refresh, and invalidates it if
-        # the platform merges or changes the original record.
-        suffix = sha256(f'{index}:{text}'.encode()).hexdigest()[:20]
+        # An unchanged clause keeps its ID if another part of the record changes.
+        suffix = sha256(statement.encode()).hexdigest()[:20]
         line_id = f"{line['line_id']}~{suffix}" if len(raw) > 1 else line['line_id']
         yield {**line, 'line_id': line_id, 'text': statement, 'explicit': explicit}
 
@@ -73,26 +72,27 @@ def project(patient, snapshot, *, hidden=False):
         for line in _parts(parent):
             change = changes.get(line['line_id'])
             if change:
-                if change['forgotten'] and not hidden:
-                    continue
                 line.update(text=change['text'], updated_at=change['updated_at'], forgotten=bool(change['forgotten']))
             lines.append(line)
     lines.sort(key=lambda line: (_stamp(line), line['line_id']), reverse=True)
-    if hidden:
-        return lines
-    seen, visible = set(), []
+    # A forgotten latest preference still supersedes the previous one until explicitly restored.
+    seen = {key: _stamp(line) for line in sorted(snapshot.get('forgotten', []), key=_stamp)
+            if (key := preference_key(line['text']))}
+    visible = []
     for line in lines:
         key = preference_key(line['text'])
-        if key is None or key not in seen:
+        if key and key in seen and seen[key] >= _stamp(line) and not line.get('forgotten'):
+            line.update(forgotten=True, superseded=True)
+        if hidden or not line.get('forgotten'):
             visible.append(line)
         if key:
-            seen.add(key)
+            seen[key] = max(seen.get(key, ''), _stamp(line))
     return visible
 
 
-def public(patient, snapshot):
+def public(lines):
     items = []
-    for line in project(patient, snapshot):
+    for line in lines:
         source = line.get('source') or {}
         item = {'line_id': line['line_id'], 'text': line['text'], 'date': source.get('date') or _stamp(line)[:10] or None,
                 'said': 'you' if line['explicit'] else 'chat', 'pending': bool(line.get('pending'))}

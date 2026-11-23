@@ -456,7 +456,7 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
         raise ToolError("invalid_argument", "你想忘掉哪一件事？")
     r = await forget_line(ctx.patient, line_id, text)
     return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True))},
-            "say": "忘掉了。要找回来，去“我的记忆”里点恢复。" if r.get("restorable", True) else "好，忘掉了。",
+            "say": "好，忘掉了。",
             "as_of": clock.real.iso()}
 
 
@@ -470,7 +470,8 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
         raise _unavailable() from None
     except MemoryRejected as e:
         raise _rejected(e) from None
-    groups = {c: [_out_line(ln) for ln in data["groups"].get(c, [])] for c in CATEGORIES}
+    projected = memory_items.groups(ctx.patient, data)
+    groups = {c: [_out_line(ln) for ln in projected[c]] for c in CATEGORIES}
     total = sum(len(v) for v in groups.values())
     res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total}, "as_of": clock.real.iso()}
     if not total:
@@ -651,7 +652,7 @@ async def orbit_view(patient: str) -> dict:
     """Star-map view: active lines with category and created_at only (no text)."""
     data = await _list_cached(patient)
     lines = [{"line_id": ln["line_id"], "category": ln["category"], "created_at": ln.get("created_at")}
-             for ln in _lines_flat(data["groups"])]
+             for ln in memory_items.project(patient, data)]
     counts = {c: sum(1 for x in lines if x["category"] == c) for c in CATEGORIES}
     return {"patient": patient, "lines": lines, "counts": counts, "server_time": clock.real.iso()}
 
@@ -733,7 +734,10 @@ async def _forget_line(patient, line_id, text=None):
         if match:
             line_id = match["line_id"]
     if line_id and "~" in line_id:
-        return memory_items.change(patient, line_id, forgotten=True)
+        result = memory_items.change(patient, line_id, forgotten=True)
+        if not result["already"]:
+            _publish("xiaoyin.memory_forget", patient, {"line_id": line_id}, f"小茵忘掉了{_who(patient)}的一条记忆")
+        return result
     try:
         r = await _platform(_adapter().forget(patient, line_id, text), WRITE_TIMEOUT)
     except Unavailable:
@@ -760,7 +764,9 @@ async def restore_line(patient: str, line_id: str) -> dict:
 
 
 async def _restore_line(patient, line_id):
-    if "~" in line_id:
+    local = next((line for line in memory_items.project(patient, mirror.state(patient)["snapshot"], hidden=True)
+                  if line["line_id"] == line_id), None)
+    if "~" in line_id or local and local.get("forgotten"):
         return memory_items.change(patient, line_id, forgotten=False)
     try:
         r = await _platform(_adapter().restore(patient, line_id), WRITE_TIMEOUT)
