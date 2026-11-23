@@ -34,7 +34,7 @@ SCREEN_PROMPT = (
     "prostatectomy; a documented prostate adenocarcinoma does not meet a requirement that the cancer being "
     "studied be bladder cancer; documented exposure to a drug rules out a requirement for no prior use of that drug. "
     "If the exclusion explicitly names such a documented fact (for example prior prostatectomy), mark it met. "
-    "Preserve patient-reported and simulated provenance in the rationale. Use uncertain only if the record lacks sufficient evidence and the result cannot be inferred. Missing records "
+    "Write the reason in one short Chinese sentence (at most 40 characters), addressing the patient as 你. Use 你说过 for patient reports and 临江医院 for hospital records. Use uncertain only if the record lacks sufficient evidence and the result cannot be inferred. Missing records "
     "alone do not prove that a condition is absent. Return one JSON object with what (short plain Simplified Chinese "
     "describing what the study tests) and criteria (one object per supplied id). Each criterion object has id, "
     "verdict met|not_met|uncertain, reason in Simplified Chinese naming the supporting evidence or the gap, "

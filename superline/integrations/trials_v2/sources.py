@@ -29,14 +29,28 @@ EVIMED_QUERIES = (
     "prostate cancer", "prostatectomy incontinence", "prostate cancer androgen deprivation",
 )
 RECRUITING = {"RECRUITING": "招募中", "NOT_YET_RECRUITING": "尚未招募", "ENROLLING_BY_INVITATION": "邀请入组",
-              "ACTIVE_NOT_RECRUITING": "进行中（不再招募）", "COMPLETED": "已完成", "TERMINATED": "已终止",
+              "ACTIVE_NOT_RECRUITING": "在进行，不再招人", "COMPLETED": "已完成", "TERMINATED": "已终止",
               "WITHDRAWN": "已撤回", "SUSPENDED": "已暂停", "UNKNOWN": "状态未知",
               "AVAILABLE": "可申请", "NO_LONGER_AVAILABLE": "不再开放", "TEMPORARILY_NOT_AVAILABLE": "暂不开放",
               "APPROVED_FOR_MARKETING": "已获准上市", "WITHHELD": "暂缓公开"}
 ACTIVE = {"RECRUITING", "NOT_YET_RECRUITING", "ENROLLING_BY_INVITATION", "ACTIVE_NOT_RECRUITING"}
-CHI_STATUS = {"正在进行": "进行中（招募状态未确认）", "尚未开始": "尚未招募", "尚未招募": "尚未招募",
+CHI_STATUS = {"正在进行": "在进行，没写还招不招人", "尚未开始": "尚未招募", "尚未招募": "尚未招募",
               "招募中": "招募中", "结束": "已完成", "已完成": "已完成", "终止": "已终止"}
 CHI_ACTIVE = {"正在进行", "尚未开始", "尚未招募", "招募中"}
+
+def recruiting_label(value):
+    labels = {
+        "招募中": "正在招人", "尚未招募": "还没开始招人",
+        "尚未开始招募": "还没开始招人", "尚未开始": "还没开始招人",
+        "邀请入组": "只接受邀请", "进行中（不再招募）": "在进行，不再招人",
+        "状态未知": "状态不清楚", "进行中（招募状态未确认）": "在进行，没写还招不招人",
+        "进行中": "在进行，没写还招不招人",
+    }
+    value = RECRUITING.get(value, value)
+    return labels.get(value, value)
+
+
+
 PHASE = {"NA": "不适用", "EARLY_PHASE1": "早期1期", **{f"PHASE{i}": f"{i}期" for i in range(1, 5)}}
 MASKING = {"NONE": "开放标签", "SINGLE": "单盲", "DOUBLE": "双盲", "TRIPLE": "三盲", "QUADRUPLE": "四盲"}
 ROLES = {"EXPERIMENTAL": "experimental", "ACTIVE_COMPARATOR": "control", "PLACEBO_COMPARATOR": "control",

@@ -12,6 +12,7 @@ from superline.appapi import admin, bootstrap
 from superline.config import CONFIG
 from superline.integrations import base
 from superline.integrations.memory import PlatformAdapter
+from superline.tools.registry import ToolError
 from superline.tools import memory
 from superline.tools.registry import ToolContext
 
@@ -130,9 +131,8 @@ def lines(response):
 
 async def test_concurrent_memory_pages_return_before_one_platform_pull(setup):
     client, platform = setup
-    saved = await client.post(PATH + "/remember", json={"text": "爱喝热茶", "category": "habit"})
-    assert saved.is_success
-    platform.materialize("tea", saved.json()["result"]["message_id"])
+    saved = await memory.remember_line(PATIENT, "爱喝热茶", "habit", None)
+    platform.materialize("tea", saved["message_id"])
     platform.seed("walk", "喜欢散步")
     platform.read_gate = asyncio.Event()
 
@@ -168,7 +168,7 @@ async def test_background_warmup_preserves_mirror_on_platform_error(setup):
     assert failed.is_success
     assert [row["line_id"] for row in lines(failed)] == ["mem:old"]
     assert failed.json()["synced_at"] == fresh.json()["synced_at"]
-    assert failed.json()["error"]["message"] == "云端暂时没连上，先显示本机记录"
+    assert failed.json()["error"]["message"] == "这页没打开"
     records_calls = platform.calls.count(("GET", "/records"))
     assert (await client.get(PATH)).json()["syncing"]
     failed_again = await until(lambda: client.get(PATH + "?poll=1"), lambda response: not response.json()["syncing"])
@@ -246,8 +246,8 @@ async def test_snapshot_started_before_forget_cannot_put_line_back(setup):
 
 async def test_forget_keeps_other_records_extracted_from_same_statement(setup):
     client, platform = setup
-    saved = await client.post(PATH + "/remember", json={"text": "喜欢散步和听戏", "category": "habit"})
-    message_id = saved.json()["result"]["message_id"]
+    saved = await memory.remember_line(PATIENT, "喜欢散步和听戏", "habit", None)
+    message_id = saved["message_id"]
     platform.materialize("walk", message_id)
     platform.materialize("opera", message_id)
     await client.get(PATH)
@@ -270,7 +270,7 @@ async def test_admin_reset_clears_local_and_platform_or_reports_failure(setup, o
     hospital.init()
     ledger.init()
     platform.seed("old", "喜欢早上散步")
-    await client.post(PATH + "/remember", json={"text": "喜欢听戏"})
+    await memory.remember_line(PATIENT, "喜欢听戏", None, None)
     await until(lambda: client.get(PATH + "?poll=1"), lambda response: not response.json()["syncing"])
     ledger.add_fact(PATIENT, "x_note", "临时随访记录", str(clock.today()), "doc", request_id="slb-reset-fact")
     if outcome == "failure":
@@ -292,8 +292,8 @@ async def test_admin_reset_clears_local_and_platform_or_reports_failure(setup, o
         pending = await poll_reset(client, "正在清除平台记忆")
         assert "/admin/reset/status" in pending.headers["Refresh"]
         assert "old" in platform.subjects[PATIENT]
-        refused = await client.post(PATH + "/remember", json={"text": "喜欢喝茶"})
-        assert refused.status_code == 503
+        with pytest.raises(ToolError, match="暂时打不开"):
+            await memory.remember_line(PATIENT, "喜欢喝茶", None, None)
         await asyncio.wait_for(platform.delete_started.wait(), 1)
         assert platform.calls.count(("DELETE", "/subject")) == 1
         platform.delete_gate.set()
@@ -310,8 +310,8 @@ async def test_admin_reset_clears_local_and_platform_or_reports_failure(setup, o
     assert "other" in platform.subjects["P000044"]
     assert not db.connect().execute("SELECT 1 FROM memory_sources WHERE patient=?", (PATIENT,)).fetchone()
     assert lines(await client.get(PATH)) == []
-    saved = await client.post(PATH + "/remember", json={"text": "喜欢下棋"})
-    assert saved.is_success, saved.text
+    saved = await memory.remember_line(PATIENT, "喜欢下棋", None, None)
+    assert saved["line_id"].startswith("mem:")
     assert [(method, path) for method, path in platform.calls if method in ("PUT", "POST")][-2:] == [
         ("PUT", "/settings"), ("POST", "/remember")]
 
@@ -373,4 +373,4 @@ async def test_bootstrap_serves_xiaoyin_greeting(setup):
     assert reply.is_success
     assistant = reply.json()["assistant"]
     assert assistant["name"] == "小茵"
-    assert all(word in assistant["greeting"] for word in ("周叔", "打卡", "化验", "检查", "习惯", "新进展", "试验"))
+    assert assistant["greeting"] == "周叔，我是小茵。今天感觉怎么样？"

@@ -20,9 +20,9 @@ def open_foryou(client):
 
 
 def patient_matches(client):
-    response = client.get("/m/api/foryou")
-    assert response.is_success
-    return [item["match"] for item in response.json()["trials"] if item["match"]]
+    cards = [client.get("/m/api/foryou", params={"trial_id": tid}) for tid in (TRIAL, OTHER_TRIAL)]
+    assert all(response.is_success for response in cards)
+    return [match for response in cards if (match := response.json()["trial"]["match"])]
 
 
 def test_latest_match_per_trial_and_separate_blockers(client, monkeypatch):
@@ -73,7 +73,7 @@ def test_latest_match_per_trial_and_separate_blockers(client, monkeypatch):
     assert match["job_id"] == latest
     assert match["blocks"] == [
         {"label": "不符合", "reason": "超过规定时间。其他资料见报告。"},
-        {"label": "有排除情况", "reason": "目前有感染"},
+        {"label": "碰到排除条件", "reason": "目前有感染"},
     ]
     assert match["open_questions"] == ["病理报告", "最近一次检查日期"]
 
@@ -169,8 +169,8 @@ def test_zhou_prescreen_patient_copy_has_no_python_literals(client):
             copy.extend(criterion[key] for key in ("text_zh", "evidence_zh", "needs_zh") if criterion[key])
             evidence.append(criterion["evidence_zh"])
         assert all(not forbidden.search(value) for value in copy), (trial["trial_id"], copy)
-    assert "您的情况：双羟萘酸曲普瑞林、瑞维鲁胺" in evidence
-    assert "您的情况：68 岁" in evidence
-    assert "您的情况：最近 PSA 0.03 ng/mL" in evidence
-    assert "您的情况：1 分" in evidence
-    assert "您的情况：有" in evidence and "您的情况：没有" in evidence
+    assert "你的情况：双羟萘酸曲普瑞林、瑞维鲁胺" in evidence
+    assert "你的情况：68 岁" in evidence
+    assert "你的情况：最近 PSA 0.03 ng/mL" in evidence
+    assert "你的情况：1 分" in evidence
+    assert "你的情况：有" in evidence and "你的情况：没有" in evidence

@@ -24,7 +24,7 @@ LAB_GROUPS = {"lab", "labs"}
 LAB_POINTS = {"x_leak_g", "point_409", "point_637", "point_638"} | {
     key for key, point in points.ALL.items() if point.group in LAB_GROUPS
 }
-SOURCE_LABELS = {"patient_report": "自述", "lab": "报告", "sim_hospital": "模拟医院"}
+SOURCE_LABELS = {"patient_report": "你说的", "lab": "化验单", "sim_hospital": "临江医院"}
 RELATIVE_DAYS = {"今天": 0, "今早": 0, "昨晚": -1, "昨天": -1, "昨早": -1, "昨日": -1, "前天": -2}
 SPOKEN_DAY = re.compile(r"^\s*(?:我\s*)?(\d{4}-\d{2}-\d{2}|今天|今早|昨晚|昨天|昨早|昨日|前天)")
 log = logging.getLogger(__name__)
@@ -66,18 +66,19 @@ def observation_date(value, source_text=None):
 
 
 def dated_result(data):
-    day = data["observed_at"][5:10]
-    say = f"{day} 已有记录，可用更正功能修改。" if data.get("status") == "already_recorded" else f"已记为 {day}。"
+    observed_day = date.fromisoformat(data["observed_at"][:10])
+    day = f"{observed_day.month} 月 {observed_day.day} 日"
+    say = f"{day} 已经记过了，要改跟我说。" if data.get("status") == "already_recorded" else f"记下了，算 {day} 的。"
     fact = data.get("fact") or data.get("existing") or {}
     if fact.get("source_kind") == "patient_report":
-        say = f"{day} 已有自述记录，可用更正功能修改。" if data.get("status") == "already_recorded" else f"已记为 {day} 自述。"
+        say = f"{day} 你说过的已经记了，要改跟我说。" if data.get("status") == "already_recorded" else f"记下了，算 {day}，是你自己说的。"
     return {"data": data, "say": say}
 
 
 def validate(point, value):
     info = points.ALL.get(point) if isinstance(point, str) else None
     if info is None:
-        raise RuleError("invalid_point", "找不到这个点位", point=point)
+        raise RuleError("invalid_point", "这一项记不了", point=point)
     lo, hi = (0, 10) if point == "point_631" else (info.lo, info.hi)
     bad = info.check(value)
     if info.kind == "number" and not bad:
@@ -132,7 +133,7 @@ def facts(patient, point=None, since=None, until=None, status="active", *, group
         values.append(status)
     if group and group != "all":
         if group not in GROUPS:
-            raise RuleError("invalid_argument", "找不到这个点位分组")
+            raise RuleError("invalid_argument", "这一项记不了分组")
         keys = sorted(LAB_POINTS) if group == "labs" else [key for key, info in points.ALL.items() if info.group in GROUPS[group]]
         clauses.append(f"point IN ({','.join('?' for _ in keys)})")
         values.extend(keys)
@@ -470,9 +471,9 @@ def add_fact(patient, point, value, observed_at, source_kind, source_ref=None,
     def operation(conn, effects):
         old = _correction_target(conn, patient, supersedes) if supersedes is not None else None
         if old is not None and point != old["point"]:
-            raise RuleError("invalid_point", "更正必须使用原来的点位")
+            raise RuleError("invalid_point", "要改哪一项，跟我说一声")
         if not isinstance(point, str):
-            raise RuleError("invalid_point", "找不到这个点位")
+            raise RuleError("invalid_point", "这一项记不了")
         result = store_batch(conn, effects, patient, {point: value}, observed_at, source_kind,
                              source_ref=source_ref, source_text=source_text, request_id=request_id, old=old)
         return result["facts"][0] if "facts" in result else result

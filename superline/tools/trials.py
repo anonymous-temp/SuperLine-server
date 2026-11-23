@@ -22,11 +22,11 @@ from ..appapi.store import get_card
 from .registry import ToolError
 
 NOTICE = cat.NOTICE
-VERDICT_ZH = {"eligible": "看起来符合", "ineligible": "看起来不符合", "uncertain": "还不能确定"}
-VERDICT_SHORT = {"eligible": "符合", "ineligible": "不符合", "uncertain": "不确定"}
+VERDICT_ZH = {"eligible": "可能符合", "ineligible": "不符合", "uncertain": "还说不准"}
+VERDICT_SHORT = {"eligible": "符合", "ineligible": "不符合", "uncertain": "还说不准"}
 CRIT_ZH = {
-    "inclusion": {"pass": "符合", "blocks": "不符合", "unknown": "待确认"},
-    "exclusion": {"pass": "未发现排除情况", "blocks": "有排除情况", "unknown": "待确认"},
+    "inclusion": {"pass": "符合", "blocks": "不符合", "unknown": "还说不准"},
+    "exclusion": {"pass": "没碰到排除条件", "blocks": "碰到排除条件", "unknown": "还说不准"},
 }
 EFFECT_ORDER = {"blocks": 0, "unknown": 1, "pass": 2}
 MAX_BODY = 3000          # characters of JSON a result may carry (the transport truncates at 3,500)
@@ -60,25 +60,25 @@ def _fit_item(r: dict) -> dict:
     unknown = r["needs"][:3]
     item = {"trial_id": t["trial_id"], "title": t["title_zh"], "original_title": _short(t["title"], 90), "phase": t["phase"],
             "recruiting": t["status_zh"], "url": t["url"], "sites": _short(t["sites"], 90),
-            "fit": "可能符合" if r["status"] == "eligible" else "还不确定",
+            "fit": "可能符合" if r["status"] == "eligible" else "还说不准",
             "why": why, "unknown": unknown, "overseas": t["access"] == "overseas"}
     if t["criteria_source"] == "title_only":
-        item["note"] = "只依据标题和病种初筛，完整入选标准没有取到"
+        item["note"] = "只看了题目和病种，完整的参加条件没拿到"
     return item
 
 
 def _next_step(status: str) -> str:
     if status == "eligible":
-        return f"您可以在确认卡上同意逐条核对。{NOTICE}。"
-    return f"补上这些信息后更好判断。您也可以在确认卡上同意逐条核对。{NOTICE}。"
+        return f"想细看的话，点下面卡片上的同意，我把条件一条条对一遍。"
+    return f"把这几项补上更好判断。也可以点下面卡片上的同意，我一条条对一遍。"
 
 
 def _count_text(counts: dict) -> str:
     total, blocks, unknown = counts["total"], counts["blocks"], counts["unknown"]
     if blocks == unknown == 0:
-        return f"{total} 条都没发现问题"
+        return f"{total} 条都没问题"
     text = f"{total} 条里 {blocks} 条不符合"
-    return f"{text}、{unknown} 条待确认" if unknown else text
+    return f"{text}，{unknown} 条还说不准" if unknown else text
 
 
 def _legacy_record(tid):
@@ -122,11 +122,11 @@ def _card_next_step(card):
     match = card.get("match") or {}
     if match.get("status") != "done":
         return _next_step("eligible" if card["fit_status"] == "possible" else "uncertain")
-    step = {"eligible": "可以联系研究团队了解入组流程。",
-            "ineligible": "目前有不符合的条目，可以问问研究医生是否有例外。"}.get(
-                match["verdict"], "把还缺的检查结果告诉研究医生，由医生判断。")
+    step = {"eligible": "可以找研究团队问问怎么参加。",
+            "ineligible": "有几条不符合，可以问问研究医生有没有例外。"}.get(
+                match["verdict"], "把还缺的检查结果给研究医生看，让医生定。")
     count = match.get("count_text")
-    return (f"{count}。" if count else "") + step + NOTICE + "。"
+    return (f"{count}。" if count else "") + step
 
 
 def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10, *, for_page=False,
@@ -139,11 +139,11 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
         out["historical"] = True
     res = matching.public_result(j)
     if j["status"] in ("queued", "running"):
-        out["progress"] = "排队中" if j["status"] == "queued" else "平台正在逐条核对"
-        out["label"] = "正在逐条核对"
+        out["progress"] = "排着队" if j["status"] == "queued" else "正在一条条核对"
+        out["label"] = "正在一条条核对"
     elif j["status"] == "failed":
         err = res.get("error") or {}
-        out["label"] = "核对未完成"
+        out["label"] = "这次没核对完"
         out["error"] = {"message": matching.failure_message(err.get("code"))}
         out["finished_at"] = res.get("finished_at")
     else:
@@ -156,7 +156,7 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
         if verdict in ("eligible", "ineligible"):
             out["label"] = VERDICT_SHORT[verdict]
         else:
-            out["label"] = f"还有 {unknown} 条待确认" if unknown else "还需确认"
+            out["label"] = f"还有 {unknown} 条说不准" if unknown else "还说不准"
         if counts["total"]:
             out["count_text"] = _count_text(counts)
         out["finished_at"] = _finished_at(j)
@@ -191,22 +191,22 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
 def _match_say(title: str, result: dict) -> str:
     counts = result["counts"]
     verdict = VERDICT_ZH.get(result["verdict"], VERDICT_ZH["uncertain"])
-    parts = [f"《{_short(title, 65)}》逐条核对结果：{verdict}。"]
+    parts = [f"《{_short(title, 65)}》对完了：{verdict}。"]
     if counts["blocks"]:
         blockers = [c for c in result["criteria"] if c["effect"] == "blocks"]
         inclusion = sum(c["kind"] == "inclusion" for c in blockers)
         exclusion = len(blockers) - inclusion
         groups = []
         if inclusion:
-            groups.append(f"{inclusion} 条入选条件不符合")
+            groups.append(f"{inclusion} 条参加条件不符合")
         if exclusion:
-            groups.append(f"{exclusion} 条有排除情况")
-        reasons = [_short(c["evidence"] or c["text"], 48).rstrip("。；") for c in blockers[:3]]
+            groups.append(f"{exclusion} 条碰到排除条件")
+        reasons = [_short(c["evidence"] or c["text"], 48).rstrip("。；") for c in blockers[:2]]
         parts.append(f"主要是 {'、'.join(groups)}：{'；'.join(reasons)}。")
     if counts["unknown"]:
-        parts.append(f"还有 {counts['unknown']} 条待确认。")
-    if counts["pass"]:
-        parts.append(f"其余 {counts['pass']} 条符合或没有发现排除情况。" if counts["blocks"] or counts["unknown"]
+        parts.append(f"还有 {counts['unknown']} 条还说不准。")
+    if counts["pass"] and not counts["blocks"] and not counts["unknown"]:
+        parts.append(f"其余 {counts['pass']} 条都没问题。" if counts["blocks"] or counts["unknown"]
                      else f"{_count_text(counts)}。")
     parts.append(f"{NOTICE}。")
     return "".join(parts)
@@ -240,12 +240,13 @@ def _fit_size(data: dict, key: str) -> dict:
 async def trial_prescreen(ctx, args: dict) -> dict:
     limit = max(1, min(10, int(args.get("limit") or 5)))
     res = trials_view(ctx.patient, with_match=False, prostate_only=False)
-    fits = [card for card in res["trials"] if card["fit_status"] != "ineligible"]
+    fits = [card for card in res["trials"] if card["fit_status"] != "ineligible"
+            and v2.view.recruiting_now(card.get("recruiting"))]
     shown = fits[:limit]
     data = {"trials": [v2.summary(card) for card in shown], "counts": res["counts"], "total_trials": len(res["trials"]),
-            "notice": f"这只是初筛，不代表能入组。{NOTICE}。"}
-    say = (f"按现有资料初筛，有 {len(fits)} 个试验您可能适合或还要确认。" if fits
-           else "按现有资料初筛，目前没有您可能适合的试验。") + f"{NOTICE}。"
+            "notice": NOTICE}
+    say = (f"按现在的资料粗看，有 {len(fits)} 个试验你可能合适，或者还说不准。" if fits
+           else "按现在的资料粗看，暂时没有适合你的试验。")
     out = {"data": _fit_size(data, "trials"), "say": say, "as_of": clock.real.iso()}
     if shown and (card := _make_card(ctx.patient, "push.trial", shown[0]["title"], shown[0])):
         out["card"] = card
@@ -279,19 +280,17 @@ async def trial_match_start(ctx, args: dict) -> dict:
         if force:
             data["force"] = summary["force"] = True
         card = cards_mod.create(ctx.patient, "confirm.trial", summary["title"], summary)
-        return {"data": data, "card": card, "cards": [card], "say": "请在确认卡上选择是否开始逐条核对。"}
+        return {"data": data, "card": card, "cards": [card], "say": "要不要一条条核对，点下面卡片选一下。"}
     confirmations.consume(ctx.patient, "trial", trial_id, args["confirm_token"])
     minutes = cat.match_duration(trial, store)
-    eta = f"大约 {minutes} 分钟"
     title = trial["title_zh"]
     if store is not None and not force:
         for j in store.for_patient(ctx.patient, trial_id, latest_only=True):
             if not _current(j, trial=trial):
                 continue
             if j["status"] in ("queued", "running"):
-                progress = "已在排队" if j["status"] == "queued" else "正在逐条核对"
                 return {"data": {**_run_summary(j), "already": True, "historical": False, "duration_min_est": minutes},
-                        "say": f"《{title}》的核对{progress}，沿用原来的任务。{NOTICE}。",
+                        "say": f"《{title}》已经在核对了，不用重新开始。",
                         "as_of": clock.real.iso()}
     summary = cat.patient_summary(ctx.patient)
     try:
@@ -299,7 +298,7 @@ async def trial_match_start(ctx, args: dict) -> dict:
             r = await ad.start(summary, trial, patient=ctx.patient)
     except TimeoutError:
         log.warning("timed out waiting for trial submission")
-        raise ToolError("unavailable", "核对请求已尝试提交，现在还无法确认是否受理。请先查看核对进度。",
+        raise ToolError("unavailable", "已经发出去了，还没收到回音，过一会儿再问我进度。",
                         stage="unknown", trial_id=trial_id) from None
     except Unavailable:
         log.warning("trial matching service unavailable")
@@ -309,18 +308,18 @@ async def trial_match_start(ctx, args: dict) -> dict:
     data = {"job_id": r["job_id"], "trial_id": trial_id, "title": title, "status": r["status"],
             "queue_position": pos, "eta_min": [minutes, minutes], "duration_min_est": minutes, "notice": NOTICE,
             "already": False, "historical": False}
-    progress = "正在逐条核对" if r["status"] == "running" else f"已进入核对队列，开始后预计{eta}出结果"
-    say = f"《{title}》{progress}。{NOTICE}。"
+    progress = "正在一条条核对" if r["status"] == "running" else f"排上了，开始后大约 {minutes} 分钟出结果"
+    say = f"《{title}》{progress}。"
     return {"data": data, "say": say, "as_of": clock.real.iso()}
 
 
 def _historical_say(job, title):
     if job["status"] == "done":
         finished = _finished_at(job)
-        when = f"{finished[:10]} 完成的历史核对" if finished else "完成日期待核对的历史核对"
+        when = f"{finished[:10]} 核对过一次（用的旧资料）" if finished else "以前核对过一次（日期不详）"
         return (f"{when}。{_match_say(title, matching.public_result(job))}"
-                "请以当前初筛为准，重新核对需要您同意。")
-    return f"{job['started_at'][:10]} 开始的逐条核对用的是旧资料。按当前资料重新核对需要您同意。"
+                "现在以新资料粗看的结果为准；要重新核对，得你点同意。")
+    return f"{job['started_at'][:10]} 那次核对用的是旧资料，要按新资料再对一遍，得你点同意。"
 
 
 def refresh_start_replay(patient, result):
@@ -332,14 +331,14 @@ def refresh_start_replay(patient, result):
             return {key: value for key, value in result.items() if key not in {"card", "cards"}} | {
                 "data": {**data, "status": "declined", "already": True}, "say": "好，那先不核对了。"}
         return {**result, "data": {**data, "already": True},
-                "say": "已生成这项核对的确认卡，仍需您本人确认。"}
+                "say": "卡片已经在下面了，点同意才开始。"}
     store = _store(adapter()) if job_id else None
     job = store.get(job_id) if store else None
     if data.get("status") == "already_current" and job and job["patient"] == patient and _current(job):
         return result
     if not job or job["patient"] != patient or job["status"] == "failed" or _current(job):
         return {**result, "data": {**data, "already": True},
-                "say": "这项核对已经提交过。请查看已有核对进度。"} if job_id else result
+                "say": "这个已经在核对了。"} if job_id else result
     run = {**_run_summary(job, historical=True, with_criteria=False), "already": True}
     return {**result, "data": run, "say": _historical_say(job, run["title"])}
 
@@ -377,7 +376,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
         if trial := _card_for(ctx.patient, run["trial_id"], store=catalogue):
             run.update({key: trial[key] for key in ("registry", "title_zh", "title_en", "fit_status", "assessment_status", "plain")})
     if not runs:
-        out["say"] = trial["plain"] + "还没有做过平台逐条核对。" if trial_id else "还没有做过逐条核对。您可以先看看初筛结果。"
+        out["say"] = trial["plain"] + "还没一条条核对过。" if trial_id else "还没一条条核对过，可以先看粗看的结果。"
         return out
 
     head = runs[0]
@@ -386,7 +385,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
     elif head["status"] in ("queued", "running"):
         minutes = cat.match_duration(cat.get(head["trial_id"], catalogue=catalogue) or {}, store)
         head["duration_min_est"] = minutes
-        say = f"《{head['title']}》的核对已安排，开始后大约 {minutes} 分钟出结果，我会告诉您。{NOTICE}。"
+        say = f"《{head['title']}》排上了，开始后大约 {minutes} 分钟出结果，好了告诉你。"
     elif head["status"] == "failed":
         say = f"《{head['title']}》{head['error']['message']}"
     else:
@@ -416,11 +415,11 @@ def notify_done(job: dict) -> None:
     res = matching.public_result(job)
     if job["status"] == "done" and not _current(job):
         finished = _finished_at(job)
-        when = f"{finished[:10]} 的" if finished else "日期待核对的"
+        when = f"{finished[:10]} 的" if finished else "早先的"
         history = [_run_summary(job, max_criteria=None, for_page=True, historical=True)]
         trial = _card_for(patient, tid, history=history)
         card = _make_card(patient, "push.trial", title, trial) if trial else None
-        _post(patient, f"《{_short(title, 64)}》有一次{when}历史核对。{NOTICE}。",
+        _post(patient, f"《{_short(title, 64)}》有一次{when}旧核对，资料已经更新了，以新的为准。",
               "资料已更新。用 trial_match_result 查看注明日期的历史结果，当前结论以初筛为准。", card)
     elif job["status"] == "done":
         verdict = res.get("verdict", "uncertain")
@@ -436,8 +435,8 @@ def notify_done(job: dict) -> None:
             summary += f"{count_text}。"
         summary += f"{NOTICE}。"
         speak = f"“{_short(title, 116 - len(summary))}”{summary}"
-        hint = _short("试验逐条核对已完成。先用 trial_match_result 现查，按 say 告诉他结论和挡住入组的原因，再说明待确认的项目；"
-                      f"要说明“{NOTICE}”。不要说他能入组。", 590)
+        hint = _short("核对完了。先用 trial_match_result 现查，说结论、主要挡住的条件，还有缺什么。"
+                      "只有问能不能参加时才补一句由研究医生定，不要保证能参加。", 590)
         _post(patient, speak, hint, card)
         bus.publish({"kind": "trial.match_result", "source": "system", "actor": {"type": "trial", "id": tid},
                      "target": {"type": "patient", "id": patient}, "data": {"trial_id": tid, "verdict": verdict},

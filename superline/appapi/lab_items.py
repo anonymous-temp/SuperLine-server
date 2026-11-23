@@ -188,7 +188,7 @@ def verified_items(text, output):
         if not isinstance(suggestions, list) or len(suggestions) > 300:
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
-        raise ledger.RuleError("unavailable", "现在无法整理这份报告", retry=True) from exc
+        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。", retry=True) from exc
     items, unmatched, candidates = [], [], {}
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     row_days = _sampling_days(text)

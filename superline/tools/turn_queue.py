@@ -11,7 +11,7 @@ from time import time
 from .. import clock, db, ledger
 from ..integrations.base import Unavailable
 from ..integrations.memory import EpisodeCandidate, MemoryRejected, patient_messages
-from . import memory, memory_mirror
+from . import memory, memory_items, memory_mirror
 
 RETRY_DELAYS = (5.0, 10.0, 20.0, 40.0)
 VERIFY_DELAYS = (30.0, 60.0, 120.0, 300.0, 600.0, 1800.0)
@@ -67,7 +67,7 @@ def enqueue(patient, request_id, turn, args_hash):
             raise ledger.RuleError("unavailable", "正在清除记忆，请稍后再试。", retry=True)
         now = clock.real.now()
         messages = [{"role": "user", "text": message["text"].strip(), "ts": _said_at(message["ts"], now)}
-                    for message in patient_messages(turn)]
+                    for message in patient_messages(turn)] if memory_items.enabled(patient, conn) else []
         _table(conn).execute(
             """INSERT INTO memory_turn_queue(patient,request_id,messages,status,next_attempt)
                VALUES (?,?,?,?,?)""",

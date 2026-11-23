@@ -10,11 +10,11 @@ from ..integrations.base import Unavailable
 from .registry import ToolError
 
 log = logging.getLogger("superline.news")
-NOT_ADVICE = "这些是公开的研究进展，不是治疗建议。是否适用于您，请与医生确认。"
+NOT_ADVICE = "这不是治疗建议。"
 
 
 def _unavailable() -> ToolError:
-    return ToolError("unavailable", "现在取不到前沿动态，稍后再试。", True)
+    return ToolError("unavailable", "新进展暂时查不了，等会儿再问我。", True)
 
 
 async def news_search(ctx, args: dict) -> dict:
@@ -26,11 +26,11 @@ async def news_search(ctx, args: dict) -> dict:
         log.info("news_search unavailable: %s", e)
         raise _unavailable()
     if timed_out:
-        say = "前沿检索超时，只列出已核对的进展。" if items else "前沿检索超时，暂时没有可返回的已核对进展。"
+        say = "查得有点慢，先说已经看过的这几条。" if items else "这会儿没查出来，等会儿再问我。"
     elif items:
         say = NOT_ADVICE
     else:
-        say = "没有找到符合这个话题的新进展。" if query else "没有找到和您的病情、用药直接相关的新进展。"
+        say = "这方面最近没有新进展。" if query else "最近没有跟你的病和用药直接相关的新进展。"
     return {"data": {"items": items, "disclaimer": frontier.DISCLAIMER, "timed_out": timed_out},
             "say": say, "as_of": clock.real.iso()}
 
@@ -43,7 +43,7 @@ async def news_for_me(ctx, args: dict) -> dict:
         if items[-1].get("card"):
             res["card"] = items[-1]["card"]
     else:
-        res["say"] = "今天没有新的进展可以分享。"
+        res["say"] = "今天没有新进展要跟你说。"
     return res
 
 
@@ -54,10 +54,10 @@ async def news_feedback(ctx, args: dict) -> dict:
     try:
         r = frontier.record_feedback(ctx.patient, fb, args.get("item_id"))
     except KeyError:
-        raise ToolError("not_found", "没有找到这条推送。")
+        raise ToolError("not_found", "这条找不到了。")
     if fb == "not_this_kind" and r["topic"] is None:
-        return {"data": {"status": "not_recorded", **r}, "say": "请指出具体哪条推送，才能记下不想看的主题。"}
-    say = {"less": "记下了，以后少推一些。", "not_this_kind": "记下了，这一类以后不再推。", "useful": "记下了，这条对您有用。"}[fb]
+        return {"data": {"status": "not_recorded", **r}, "say": "你说的是哪一条？告诉我，这类就少给你看。"}
+    say = {"less": "记下了，以后少给你看一些。", "not_this_kind": "记下了，这类以后少给你看。", "useful": "好，记下了。"}[fb]
     return {"data": {"status": "recorded", **r}, "say": say}
 
 

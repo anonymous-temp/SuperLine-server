@@ -296,13 +296,13 @@ async def call_tool(request, params):
             elif name == "mem_remember":
                 stage = result.get("data", {}).get("save_stage")
                 if stage == "saving":
-                    result["say"] = "已收到过这条保存请求，当时仍在保存。"
+                    result["say"] = "正在记。"
                 elif stage == "local_accepted":
-                    result["say"] = "已接收过这条记忆，请查看同步结果。"
+                    result["say"] = "之前记过了。"
                 elif stage == "platform_readable":
                     result["say"] = "这句话已记过。"
             elif name == "booking_submit":
-                result["say"] = "这份预约已提交过，请查看已有预约。"
+                result["say"] = "这个已经约好了，不用再约。"
             elif name == "booking_propose":
                 from ..hospital import bookings
 
@@ -310,30 +310,30 @@ async def call_tool(request, params):
                 result["data"]["items"] = proposal["items"]
                 status = proposal["status"]
                 if status == "held":
-                    result["say"] = "已有这份预约方案，仍在等待您确认。"
+                    result["say"] = "卡片还在，点同意就约上。"
                 else:
                     result.pop("card", None)
                     result.pop("cards", None)
                     result["data"].update(status=status, booking_ids=proposal["booking_ids"])
-                    result["say"] = {"declined": "好，那先不约了。", "expired": "这份预约方案已过期。",
-                                     "submitted": "这份预约已提交过，请查看已有预约。"}[status]
+                    result["say"] = {"declined": "好，那先不约了。", "expired": "刚才留的号过时了，要约的话我再帮你找。",
+                                     "submitted": "这个已经约好了，不用再约。"}[status]
         stamp = datetime.fromisoformat(result["as_of"]) if name in overview.HANDLERS else None
         body = _envelope(result, warnings, stamp=stamp)
         _json(body)
     except ledger.RuleError as exc:
         result = {"error": exc.error}
         if name == "mem_remember" and exc.error.get("stage") == "unavailable":
-            result["say"] = "记忆服务暂时不可用，这次还无法确认保存结果。"
+            result["say"] = "这次不确定记上没有，等会儿再说一次吧。"
         elif exc.error.get("stage") in {"unknown", "unavailable"} or exc.error.get("closed_reason"):
             result["say"] = exc.message
         elif exc.error["code"].startswith("confirm_"):
             result["say"] = confirmations.PROMPT
         body = _envelope(result, warnings)
     except (Unavailable, NotImplementedError):
-        body = _envelope({"error": {"code": "unavailable", "message": "现在取不到这项功能", "retry": True}}, warnings)
+        body = _envelope({"error": {"code": "unavailable", "message": "这个暂时用不了。", "retry": True}}, warnings)
     except Exception:
         log.exception("tool handler failed")
-        body = _envelope({"error": {"code": "internal", "message": "服务暂时无法完成请求", "retry": False}}, warnings)
+        body = _envelope({"error": {"code": "internal", "message": "没办成，等会儿再试。", "retry": False}}, warnings)
     _record(request, name if isinstance(name, str) else "", req, reason, body["ok"], started)
     return {"content": [{"type": "text", "text": _json(body)}], "structuredContent": body, "isError": not body["ok"]}
 

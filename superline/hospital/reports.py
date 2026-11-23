@@ -6,10 +6,10 @@ from datetime import date, datetime, time, timedelta
 from .. import clock, ids, ledger, points
 from ..appapi import store
 
-PANEL = "术后随访检验"
+PANEL = "术后复查化验"
 MARKERS = [
-    ("x_tpsa", "总 PSA", "未提供"),
-    ("x_testosterone", "睾酮", "未提供"),
+    ("x_tpsa", "总 PSA", "单子上没写"),
+    ("x_testosterone", "睾酮", "单子上没写"),
     ("x_glucose", "空腹血糖", "3.9–6.1"),
 ]
 
@@ -32,13 +32,13 @@ def clean_legacy_copy():
                             SELECT 1 FROM facts WHERE source_ref=bookings.id AND patient=bookings.patient
                             AND source_kind='sim_hospital' AND point='x_injection' AND status='superseded')""")
         conn.execute("""UPDATE cards SET data_json=json_set(data_json, '$.source_kind', 'sim_hospital',
-                            '$.source_label', '模拟医院')
-                        WHERE type='lab.diff' AND json_type(data_json, '$.source_kind') IS NULL""")
+                            '$.source_label', '临江医院')
+                        WHERE type='lab.diff' AND coalesce(json_extract(data_json, '$.source_label'), '') <> '临江医院'""")
         conn.execute("""UPDATE inbox SET
-                            prompt_hint='模拟医院随访检验，可在临江医院查看。请注明来源和采样日期。',
-                            speak='模拟医院的随访检验报告可在临江医院查看。'
+                            prompt_hint='临江医院的复查化验结果出来了。说的时候带上临江医院和抽血日期。',
+                            speak='复查化验结果出来了，跟上次比的情况在下面。'
                         WHERE kind='lab_result' AND card IN (SELECT id FROM cards WHERE type='lab.diff')
-                        AND instr(speak, '模拟医院')=0""")
+                        AND (instr(speak, '模拟')>0 OR instr(prompt_hint, '模拟')>0)""")
 
 
 def _report(conn, effects, booking, due):
@@ -68,20 +68,20 @@ def _report(conn, effects, booking, due):
                       "baseline": statistics.median(values) if values else None,
                       "flag": "↑" if point == "x_glucose" and value > 6.1 else ""})
     report_id = booking["id"]
-    origin = {"source_kind": "sim_hospital", "source_label": "模拟医院"}
+    origin = {"source_kind": "sim_hospital", "source_label": "临江医院"}
     body = {"id": report_id, "panel": PANEL, "date": booking["date"], "ready_at": due, "items": items, **origin}
     conn.execute("INSERT INTO hospital_reports VALUES (?,?,?,?,?)",
                  (report_id, patient, booking["date"], due, json.dumps(body, ensure_ascii=False)))
     event_items = [{key: item[key] for key in ("point", "value", "unit", "flag")} for item in items]
     event_items.append({**event_items[-1], "point": "point_409"})
     result = ledger.store_batch(conn, effects, patient, {item["point"]: item["value"] for item in event_items},
-                                observed_at, "sim_hospital", source_ref=report_id, source_text="模拟医院随访检验",
+                                observed_at, "sim_hospital", source_ref=report_id, source_text="临江医院随访检验",
                                 panel=PANEL, event_data=event_items)
-    card = store.create_card(patient, "lab.diff", "随访检验报告", {"panel": PANEL, "items": items, "date": booking["date"], **origin}, conn=conn, at=due)
-    hint = "模拟医院的随访检验结果已入账。引用时注明模拟医院来源和采样日期。"
+    card = store.create_card(patient, "lab.diff", "复查化验结果", {"panel": PANEL, "items": items, "date": booking["date"], **origin}, conn=conn, at=due)
+    hint = "临江医院的复查化验结果出来了。说的时候带上“临江医院”和抽血日期。"
     if result.get("status") == "already_recorded":
-        hint = "随访检验报告可在临江医院查看。账本当天已有检验记录，请提醒他核对报告和账本。"
-    store.enqueue(patient, "lab_result", "模拟医院的随访检验报告可在临江医院查看。",
+        hint = "那天已经记过一次化验，请他对一下两边的数是不是一样。"
+    store.enqueue(patient, "lab_result", "复查化验结果出来了，跟上次比的情况在下面。",
                   hint, card=card, due_at=due, conn=conn)
 
 
@@ -112,7 +112,7 @@ def settle(conn, effects, now):
 
 
 def _report_data(row):
-    return {"source_kind": "sim_hospital", "source_label": "模拟医院", **json.loads(row[0])}
+    return {**json.loads(row[0]), "source_kind": "sim_hospital", "source_label": "临江医院"}
 
 
 def list_reports(conn, patient):

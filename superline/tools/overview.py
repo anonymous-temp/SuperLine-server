@@ -7,14 +7,14 @@ from ..appapi.date_context import WEEKDAYS, date_table
 from ..hospital import bookings
 from ..integrations import trials_catalogue
 from ..integrations.memory import opening_from_groups
-from . import care, memory_mirror
+from . import care, memory_items, memory_mirror
 
 INDICATORS = {"pads": ("x_pads", "point_639"), "psa": ("x_tpsa",), "testosterone": ("x_testosterone",),
               "glucose": ("x_glucose", "point_409")}
 SCALE_NAMES = {"ICIQ": "ICIQ-SF", "EPIC26": "EPIC-26", "SSRS": "SSRS", "PFMT": "PFMT"}
 SCALE_TREND_POINTS = {"ICIQ": "point_631", "EPIC26": "point_643", "SSRS": "point_683", "PFMT": "point_716"}
-BOOKING_NAMES = {"lab": "抽血", "clinic": "复诊", "inject": "注射"}
-TRIAL_LABELS = {"eligible": "符合", "ineligible": "不符合", "uncertain": "待确认"}
+BOOKING_NAMES = {"lab": "抽血", "clinic": "复诊", "inject": "打针"}
+TRIAL_LABELS = {"eligible": "符合", "ineligible": "不符合", "uncertain": "还说不准"}
 SIDE_EFFECT_CONTEXT = ("副作用", "不良反应", "用药后", "服药后", "吃药后", "打针后", "注射后", "服用后")
 MCP_DATA_LIMIT = 3200
 DUE_WINDOW_DAYS = 7
@@ -88,11 +88,11 @@ def _checks(patient, now, maximum):
     for row in rows:
         trial = trials_catalogue.get(row["trial_id"]) or {}
         status = "running" if row["status"] == "queued" else row["status"]
-        label = {"running": "核对中", "failed": "核对未完成"}.get(status)
+        label = {"running": "核对中", "failed": "这次没核对完"}.get(status)
         if status == "done":
             label = TRIAL_LABELS.get(row["verdict"])
             if not _current(matching.JobStore().get(row["job_id"]), trial=trial):
-                status, label = "historical", f"历史核对（{label or '已完成'}）"
+                status, label = "historical", f"以前核对过（旧资料）（{label or '已完成'}）"
         result.append({"trial_id": row["trial_id"], "title": _compact(trial.get("title_zh"), 64), "status": status,
                        "label": label, "date": (row["finished_at"] or row["started_at"])[:10]})
     return result
@@ -102,7 +102,7 @@ def _memory(patient, maximum):
     row = memory_mirror.state(patient)
     if memory_mirror.blocked(row):
         return None
-    groups = row["snapshot"].get("groups", {})
+    groups = memory_items.groups(patient, row["snapshot"])
     if not any(groups.values()):
         return None
     address = opening_from_groups(groups)["address_as"]
@@ -127,16 +127,16 @@ def _summary(data, maximum=600):
     context = "\n".join([f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）。", "未来14天日期表",
                          *date_table(now.date()), ""])
     phrases = []
-    for key, label in (("pads", "垫片"), ("psa", "总PSA"), ("testosterone", "睾酮"), ("glucose", "空腹血糖")):
+    for key, label in (("pads", "垫片"), ("psa", "PSA"), ("testosterone", "睾酮"), ("glucose", "空腹血糖")):
         if item := data[key]:
             source = f"（{item['source_label']}）" if item.get("source_label") else ""
             phrases.append(f"{item['date']} {label}{source} {item['value']} {item.get('unit', '')}".strip())
     if item := data["next_injection"]:
         drug = f"（{item['drug']}）" if item["drug"] else ""
-        label = "已约注射" if item["source"] == "booking" else "按周期计算的注射日"
+        label = "已约打针" if item["source"] == "booking" else "按间隔估的打针日期"
         phrases.append(f"{label} {item['date']}{drug}")
     for item in data["scales_due"] or ():
-        when = f"{item['due']} 到期" if item["due"] else "到期日待确认"
+        when = f"{item['due']} 到期" if item["due"] else "到期日还说不准"
         last = f"上次填 {item['last_done']}" if item["last_done"] else "暂无填写记录"
         phrases.append(f"{item['name']} 问卷 {when}（{last}）")
     for item in data["bookings"] or ():

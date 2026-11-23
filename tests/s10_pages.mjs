@@ -38,7 +38,7 @@ function restoreGlobal(t, key, value) {
 }
 
 async function loadPage(t, data) {
-  const nodes = Object.fromEntries(["#status", "#news", "#trials"].map(id => [id, new Element(id)]));
+  const nodes = Object.fromEntries(["#status", "#news", "#trials", "#page-loading", "#feed-content", "#news-section", "#trials-section", "#trial-notice", "#news-notice"].map(id => [id, new Element(id)]));
   restoreGlobal(t, "document", {querySelector: id => nodes[id], createElement: tag => new Element(tag)});
   restoreGlobal(t, "fetch", async url => {
     assert.equal(url, "/m/api/foryou");
@@ -58,8 +58,8 @@ test("trial v2 card renders every professional field and all five assessment lab
     "随机", "多中心", "双盲", "康复治疗组", "盆底肌训练联合生物反馈", "常规随访组", "常规随访",
     "治疗后12周24小时垫片试验漏尿量", "ICIQ-SF评分变化", "生活质量评分变化", "120",
     "2026-01-15", "2027-12-31", "2026-11-18", "临江医院", "上海", "协和医院", "北京",
-    "王医生", "李研究护士", "021-12345678", "trial@example.org", "入选", "排除", "原文", "理由", "还缺什么",
-    "符合", "不符合", "待确认", "未发现排除情况", "有排除情况", "最近一周垫片记录", "整理给医生",
+    "王医生", "李研究护士", "021-12345678", "trial@example.org", "入选", "排除", "条件", "依据", "还缺什么",
+    "符合", "不符合", "还说不准", "没碰到排除条件", "碰到排除条件", "最近一周垫片记录", "整理给医生",
   ]) assert.ok(card.text.includes(text), `missing trial content: ${text}`);
   assert.equal(descendants(card, node => node.tag === "summary" && node.textContent === "专业信息").length, 1);
   const registryLink = descendants(card, node => node.tag === "a" && node.textContent === "NCT04972669")[0];
@@ -70,12 +70,12 @@ test("trial v2 card renders every professional field and all five assessment lab
 test("trial v2 card uses the registry missing-value label for absent fields", async t => {
   const {nodes, module} = await loadPage(t, {trials: [trials[1]], news: []});
   const card = nodes["#trials"].children[0];
-  assert.ok(descendants(card, node => node.textContent === "登记信息未提供").length >= 15);
+  assert.ok(descendants(card, node => node.textContent === "登记里没写").length >= 15);
   assert.match(card.text, /不符合/);
   const text = module.trialDoctorText(trials[1]);
-  assert.match(text, /英文题目：登记信息未提供/);
-  assert.match(text, /联系方式：登记信息未提供/);
-  assert.match(text, /入排逐条判定：\n登记信息未提供/);
+  assert.match(text, /英文题目：登记里没写/);
+  assert.match(text, /联系方式：登记里没写/);
+  assert.match(text, /参加条件逐条看：\n登记里没写/);
 });
 
 test("latest platform criteria replace screening rows and determine fit status", async t => {
@@ -83,12 +83,12 @@ test("latest platform criteria replace screening rows and determine fit status",
   const card = nodes["#trials"].children[0];
   assert.match(card.text, /不符合/);
   assert.match(card.text, /术后时间/);
-  assert.match(card.text, /活动性感染.*待确认.*缺少近期检查.*感染指标/);
+  assert.match(card.text, /活动性感染.*还说不准.*缺少近期检查.*感染指标/);
   assert.doesNotMatch(card.text, /初筛条件/);
-  assert.equal(module.fitLabel({fit_status: "possible"}), "可能符合");
+  assert.equal(module.fitLabel({fit_status: "possible", recruiting: "招募中"}), "可能符合");
   assert.equal(module.fitLabel({fit_status: "ineligible"}), "不符合");
-  assert.equal(module.fitLabel({fit_status: "unknown"}), "待确认");
-  assert.equal(module.fitLabel({fit_status: "possible", match: {status: "done", label: "待确认"}}), "待确认");
+  assert.equal(module.fitLabel({fit_status: "unknown"}), "还说不准");
+  assert.equal(module.fitLabel({fit_status: "possible", match: {status: "done", label: "还说不准"}}), "还说不准");
 });
 
 test("doctor summary contains professional information and every criterion", async t => {
@@ -103,7 +103,7 @@ test("doctor summary contains professional information and every criterion", asy
     "计划人数：120",
     "中心与城市：临江医院（上海）；协和医院（北京）",
     "1. 入选｜前列腺癌根治术后｜符合｜理由：病历记录已完成根治术｜还缺什么：无",
-    "5. 排除｜既往接受同类康复治疗｜有排除情况｜理由：既往治疗记录中提到同类治疗｜还缺什么：既往治疗明细",
+    "5. 排除｜既往接受同类康复治疗｜碰到排除条件｜理由：既往治疗记录中提到同类治疗｜还缺什么：既往治疗明细",
   ]) assert.ok(text.includes(expected), `missing doctor summary line: ${expected}`);
 });
 
@@ -123,22 +123,23 @@ test("doctor action copies the same text and opens system sharing", async t => {
   assert.match(nodes["#status"].text, /已复制/);
 });
 
-test("frontier list renders conclusion, source, date, original link and pushed badge", async t => {
+test("frontier list renders conclusion, source, date, original link without a pushed badge", async t => {
   const news = [
     {item_id: "fr:1", title: "新进展一", one_line: "一句结论一", source: "期刊甲", date: "2026-11-20", url: "https://example.org/1", pushed: true, also_count: 3},
     {item_id: "fr:2", title: "新进展二", one_line: "一句结论二", source: "期刊乙", date: "2026-11-19", url: "https://example.org/2", pushed: false},
   ];
   const {nodes} = await loadPage(t, {news, trials: []});
   const [first, second] = nodes["#news"].children;
-  for (const text of ["新进展一", "一句结论一", "期刊甲", "11月20日", "已推送", "查看原文", "另见 3 条"]) {
+  for (const text of ["新进展一", "一句结论一", "期刊甲", "11 月 20 日", "看原文", "还有 3 篇讲同一件事"]) {
     assert.ok(first.text.includes(text), `missing frontier content: ${text}`);
   }
+  assert.doesNotMatch(first.text, /已推送/);
   assert.doesNotMatch(second.text, /已推送|另见/);
   assert.equal(descendants(first, node => node.tag === "a")[0].href, "https://example.org/1");
   assert.doesNotMatch(first.text, /这不是治疗建议/);
 });
 
-test("old explanatory copy is absent and each page has at most one footer note", async () => {
+test("old explanatory copy is absent and each disclaimer appears once", async () => {
   const blacklist = [
     "小茵挑来的新消息和可能适合的研究。有兴趣就看看，不用急着做决定。",
     "内容都有来源；看懂大意就好，不用自己调整治疗。",
@@ -158,13 +159,14 @@ test("old explanatory copy is absent and each page has at most one footer note",
       assert.equal(html.includes(old), false, `${name}.html retains old copy`);
       assert.equal(js.includes(old), false, `${name}.js retains old copy`);
     }
-    assert.ok((html.match(/class="page-footnote"/g) || []).length <= 1);
+    assert.ok((html.match(/这不是治疗建议/g) || []).length <= 1);
+    assert.ok((html.match(/怎么治听医生的/g) || []).length <= 1);
   }
 });
 
 test("shared page styles use Mika sizing and light and dark neutral palettes", async () => {
   const css = await readFile(new URL("../web/m/pages.css", import.meta.url), "utf8");
-  for (const token of ["--body: 15.5px", "--page-title: 21px", "--caption: 13px", "--radius-card: 16px", "#f7f7f8", "#0a7cff", "#0e0e10", "#3d97ff"]) {
+  for (const token of ["--t-body: 15.5px", "--t-title: 17px", "--t-caption: 13px", "--radius-card: 16px", "#f7f7f8", "#0a7cff", "#0e0e10", "#3d97ff"]) {
     assert.ok(css.includes(token), `missing Mika token: ${token}`);
   }
 });
@@ -176,7 +178,7 @@ test("dated review history stays out of the doctor summary and current screening
       criteria: [{kind: "入选", text: "旧入选条件", verdict: "不符合", reason: "旧记录"}]}],
   };
   const {nodes, module} = await loadPage(t, {trials: [trial], news: []});
-  assert.match(nodes["#trials"].text, /11月17日 历史核对.*旧入选条件/);
+  assert.match(nodes["#trials"].text, /11 月 17 日 以前核对过.*旧入选条件/);
   assert.equal(module.fitLabel(trial), "可能符合");
   const text = module.trialDoctorText(trial);
   assert.match(text, /状态：可能符合/);
@@ -199,7 +201,7 @@ test("trial details prioritize Chinese, disclose original data and keep complete
     assert.ok(descendants(card, node => node.tag === "dd").some(node => node.textContent.includes(zh) && node.children[0] === disclosure));
   }
   const cell = descendants(card, node => node.tag === "td" && node.children[1]?.textContent === reason)[0];
-  assert.equal(cell?.children[0].textContent, "理由");
+  assert.equal(cell?.children[0].textContent, "依据");
 });
 
 test("all three patient pages share a fixed bottom bar and the assessment has a narrow layout", async () => {

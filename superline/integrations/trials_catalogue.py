@@ -24,12 +24,12 @@ KERNEL_FIELDS = {"condition", "stage_in", "metastatic", "prior_prostatectomy", "
 DIAGNOSIS_AND_AGE_FIELDS = {"condition", "age_min", "age_max"}
 OPS = {"eq", "ge", "le", "between", "contains"}
 ADT_DRUGS = ("曲普瑞林", "戈舍瑞林", "亮丙瑞林", "地加瑞克", "瑞维鲁胺", "比卡鲁胺", "阿帕他胺", "达罗他胺", "恩扎卢胺", "阿比特龙")
-NOTICE = "最终能否参加由研究医生判断"
+NOTICE = "能不能参加，最后由研究医生定"
 DAYS_PER_MONTH = 30.4375
 
 # What would settle a patient attribute that the ledger does not hold.
 ATTR_NEEDS = {
-    "age": "出生日期或年龄", "ecog": "门诊医生评估的 ECOG 体力状态评分", "metastatic": "影像分期报告（有无转移）",
+    "age": "出生日期或年龄", "ecog": "医生评的体力状况分（ECOG）", "metastatic": "影像分期报告（有无转移）",
     "prior_prostatectomy": "手术记录", "months_since_surgery": "手术日期", "on_adt": "当前用药清单", "adt_months": "内分泌治疗起始日期",
     "psa_latest": "最近一次 PSA 化验", "incontinence": "排尿日记或尿垫使用记录", "neoadjuvant_adt": "用药起始日期与手术日期",
     "urgency_incontinence": "排尿日记（漏尿发生在咳嗽、活动时还是尿急时）", "dx_date": "确诊日期", "regimen": "当前用药清单",
@@ -124,9 +124,9 @@ def get(trial_id: str, *, catalogue=None) -> dict | None:
         display = translated_title(row, store)
     display = display or trials_v2.title(row)
     defaults = {
-        "checks": [], "unresolved": [{"kind": "inclusion", "text_zh": "需逐条核对登记标准",
+        "checks": [], "unresolved": [{"kind": "inclusion", "text_zh": "要对照登记的条件一条条看",
                                      "source": "Registration criteria require verification",
-                                     "needs_zh": "由研究团队核对完整的入选和排除标准"}],
+                                     "needs_zh": "完整的参加条件要研究团队来对"}],
         "criteria": {}, "criteria_source": "title_only",
     }
     return {**(old or defaults), "trial_id": tid, "title": row["title_en"] or display,
@@ -303,12 +303,12 @@ def evaluate_check(c: dict, attrs: dict) -> dict:
     attr, actual = c["attr"], attrs.get(c["attr"])
     # A surgery-relative window or limit means "applies if he had surgery": no surgery decides it directly.
     if attr == "months_since_surgery" and actual is None and attrs.get("prior_prostatectomy") is False:
-        res, evidence = "not_met", "您没有做过前列腺手术"
+        res, evidence = "not_met", "你没做过前列腺手术"
     elif actual is None:
         res, evidence = "unknown", ""
     else:
         res = "met" if _eval_op(c["op"], actual, c["value"]) else "not_met"
-        evidence = f"您的情况：{_format_actual(attr, actual)}"
+        evidence = f"你的情况：{_format_actual(attr, actual)}"
     if res == "unknown":
         effect = "unknown"
     elif c["kind"] == "inclusion":
@@ -400,13 +400,13 @@ def consent_summary(trial_id: str, store=None, *, trial=None) -> dict:
     t = get(trial_id) if trial is None else trial
     if t is None:
         raise KeyError(trial_id)
-    purpose = t.get("what_happens") or (f"平台逐条对照《{t['title_zh']}》的入选和排除标准，"
-                                       "告诉您哪些符合、哪些不符合、哪些还要补检查。")
+    purpose = t.get("what_happens") or (f"对照《{t['title_zh']}》的参加条件一条条看，"
+                                       "告诉你哪些符合、哪些不符合、哪些还要补检查。")
     if not purpose.endswith(("。", "！", "？")):
         purpose += "。"
     return {"trial_id": t["trial_id"], "title": t["title_zh"],
-            "what_happens": ("我会把您的病情摘要（不含姓名，只含诊断、分期、手术时间、用药、PSA、体力状态、合并症和漏尿情况）发给 EviMed 平台。"
-                             + purpose + NOTICE + "。"),
+            "what_happens": ("我会把你的病情要点发给 EviMed 帮忙核对：不带名字，只有诊断、分期、手术时间、用药、PSA、体力情况、其他病和漏尿情况。"
+                             + purpose),
             "duration_min_est": match_duration(t, store)}
 
 

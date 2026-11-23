@@ -57,9 +57,18 @@ def _checkin(patient, args):
             result["existing_items"] = existing
             items = "、".join(f"{row['name']} {row['value']}{' ' + row['unit'] if row['unit'] else ''}"
                              for row in existing)
-            reply["say"] = f"{when[5:10]} 已记过：{items}。可用更正功能修改。"
+            reply["say"] = f"{when[5:10]} 已经记过：{items}。要改跟我说。"
+        if result.get("recorded"):
+            labels = {"pads": ("用了", " 片垫"), "nocturia": ("夜里起了", " 次"),
+                      "pfmt_sets": ("练了", " 组盆底肌")}
+            parts = [f"{prefix} {args[key]}{unit}" for key, (prefix, unit) in labels.items() if key in args]
+            if "symptoms" in args:
+                parts.append("还有你说的症状")
+            if parts:
+                day = date.fromisoformat(when[:10])
+                reply["say"] = f"记下了，{day.month} 月 {day.day} 日" + "、".join(parts) + "。"
         if due:
-            reply["say"] += " 可以问一下到期的问卷。"
+            reply["say"] += " 还有份问卷该填了。"
         return reply
 
     return ledger.write(patient, args["request_id"], "checkin", operation, arguments=args)
@@ -70,7 +79,7 @@ def _scale_submit(patient, args):
         scale, answers = args["scale"], args["answers"]
         invalid = next((key for key in answers if key not in SCALES[scale]), None)
         if invalid is not None:
-            raise ledger.RuleError("invalid_point", "这个点位不属于所选问卷", point=invalid, allowed=SCALES[scale])
+            raise ledger.RuleError("invalid_point", "这一项记不了", point=invalid, allowed=SCALES[scale])
         result = ledger.store_batch(conn, effects, patient, answers, args.get("observed_at"), "scale",
                                     request_id=args["request_id"], scale=scale)
         result.pop("facts", None)
@@ -95,13 +104,13 @@ def _state(patient, args):
                  "latest": latest, "next_injection": injection["date"] if injection else None,
                  "next_visit": next((item for item in upcoming if item["service"] == "clinic"), None),
                  "beacons": population.patient_beacons(patient)},
-        "say": "恢复状态为估计，近期记录与预约可分别查看。",
+        "say": "恢复情况是估计的。",
     }
 
 
 def _known_point(key):
     if key not in points.ALL:
-        raise ledger.RuleError("invalid_point", "找不到这个点位", point=key)
+        raise ledger.RuleError("invalid_point", "这一项记不了", point=key)
 
 
 def _baseline(patient, args):
@@ -115,12 +124,12 @@ def _peers(patient, args):
     key = args.get("point", "x_pads")
     _known_point(key)
     return {"data": {**wm.peers({"patient": patient}, now=clock.real.now()), "requested_point": key, "estimate": True},
-            "say": "同伴比较为估计。"}
+            "say": "和别人比是估计的。"}
 
 
 def _curves(result):
     quantiles = result["quantiles"]
-    return {key: quantiles[key] for key in ("p50", "p10", "p90")}
+    return {key: quantiles[key] for key in ("p50", "p10", "p25", "p75", "p90")}
 
 
 def _forecast(patient, args):
@@ -136,7 +145,7 @@ def _forecast(patient, args):
              "start": reference["start"], "note": "估计"}
     if scenario is not None:
         chart["scenario"] = {"label": f"每天 {sets} 组", **_curves(result)}
-    card = store.create_card(patient, "chart.recovery", "恢复推演", chart)
+    card = store.create_card(patient, "chart.recovery", "往后会怎样（估计）", chart)
     if scenario is not None:
         event = ledger.forecast_event(patient, "what_if")
         event["source"] = "app"
@@ -146,23 +155,23 @@ def _forecast(patient, args):
             "start": result["start"], "goal": result["goal"]}
     if current is not None:
         data["current_goal"] = current["goal"]
-    say = "这是基于现有记录的恢复估计。每个人的恢复速度会有变化。"
+    say = "这是按你现在的记录估的，每个人恢复快慢不一样。"
     if source := result["start"].get("lab_input"):
-        say += f"漏尿量使用 {source['observed_at'][:10]} 的{source['source_label']}记录。"
+        say += f"漏尿量用的是 {source['observed_at'][:10]} 的数（{source['source_label']}）。"
     return {"data": data, "card": card, "say": say}
 
 
 # The rules identify reported warning signs without assigning a diagnosis.
 URGENT = (
-    (r"血尿|尿血|尿里有血|尿液带血|小便带血|小便有血|尿中带血|尿中有血|尿里有血块|尿液.*鲜红|hematuria", "肉眼看到尿中有血需要尽快当面评估。"),
-    (r"尿潴留|尿不出来|尿不出|排不出尿|完全排不了尿|无法排尿|不能排尿|unable to urinate", "完全排不出尿需要尽快处理。"),
-    (r"剧烈腹痛|腹痛剧烈|腹痛难忍|肚子.{0,5}(?:剧痛|疼得厉害)|severe abdominal pain", "突然或剧烈的腹痛需要当面评估。"),
-    (r"(?:注射|打针|针眼).{0,16}(?:化脓|流脓|有脓|红肿.{0,5}加重)", "注射处流脓或红肿加重需要及时检查。"),
-    (r"呼吸困难|喘不上气|胸痛|意识不清|昏厥|昏倒", "呼吸困难、胸痛或意识改变需要紧急评估。"),
+    (r"血尿|尿血|尿里有血|尿液带血|小便带血|小便有血|尿中带血|尿中有血|尿里有血块|尿液.*鲜红|hematuria", "尿里看得见血，要尽快去医院看。"),
+    (r"尿潴留|尿不出来|尿不出|排不出尿|完全排不了尿|无法排尿|不能排尿|unable to urinate", "一点尿都排不出来，要尽快去医院。"),
+    (r"剧烈腹痛|腹痛剧烈|腹痛难忍|肚子.{0,5}(?:剧痛|疼得厉害)|severe abdominal pain", "肚子突然很疼或疼得厉害，要去医院看。"),
+    (r"(?:注射|打针|针眼).{0,16}(?:化脓|流脓|有脓|红肿.{0,5}加重)", "打针的地方流脓，或者越来越红肿，要尽快去看。"),
+    (r"呼吸困难|喘不上气|胸痛|意识不清|昏厥|昏倒", "喘不上气、胸口疼或人发迷糊，要马上去急诊。"),
 )
 CONTACT = (
-    (r"发热|发烧|体温|寒战", "持续发热、寒战或体温不明时，需要请医护人员评估。"),
-    (r"尿痛|尿急|灼痛|烧灼|红肿|伤口|头晕|持续|加重", "症状持续或加重时，医护人员可以核对病情和用药。"),
+    (r"发热|发烧|体温|寒战", "一直发烧、打寒战，或者不知道体温多少，要找医生护士看看。"),
+    (r"尿痛|尿急|灼痛|烧灼|红肿|伤口|头晕|持续|加重", "一直不好或更重了，找医生护士看看病情和用药。"),
 )
 TEMP = re.compile(r"(?<![\d.])(3[5-9]|4[0-3])(?:(?:[.．]|度)(\d+))?(?:\s*(?:℃|°\s*[Cc]?|度))?(?![\d.])")
 
@@ -185,18 +194,18 @@ def _triage(patient, args):
     temperatures = [float(f"{m[1]}.{m[2] or 0}") for m in TEMP.finditer(symptom)] if context else []
     reasons = [basis for pattern, basis in URGENT if _reported(pattern, symptom)]
     if any(value >= 38.5 for value in temperatures):
-        reasons.insert(0, "本次报告的体温达到 38.5 ℃，需要及时评估。")
+        reasons.insert(0, "体温到了 38.5 ℃，要尽快看医生。")
     if reasons:
-        action, say = "go_now", "请马上就医。"
+        action, say = "go_now", "马上去医院。"
     else:
         reasons = [basis for pattern, basis in CONTACT if _reported(pattern, symptom)]
         if not reasons and re.search(r"轻微|短暂|已经缓解|已经好了", symptom):
-            action, say = "self_care", "可以先观察变化。症状持续、复发或加重时，请联系门诊。"
-            reasons = ["报告的症状较轻或已经缓解，可以继续留意变化。"]
+            action, say = "self_care", "可以先看看。要是一直不好、又犯了或更重了，就给门诊打电话。"
+            reasons = ["你说的情况比较轻，或者已经好了，留意着就行。"]
         else:
-            action, say = "call_clinic", "请联系门诊，由医护人员评估。"
+            action, say = "call_clinic", "给门诊打个电话，让医生护士看看。"
             if not reasons:
-                reasons = ["现有描述不足以判断，门诊可以进一步询问和评估。"]
+                reasons = ["光听这些判断不了，门诊可以细问。"]
     return {"data": {"action": action, "reasons": reasons, "since": args.get("since")}, "say": say}
 
 

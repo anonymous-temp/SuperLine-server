@@ -21,7 +21,7 @@ def add(patient, args):
 def query(patient, args):
     point = args.get("point")
     if point is not None and point not in points.ALL and point != "x_age":
-        raise ledger.RuleError("invalid_point", "找不到这个点位", point=point)
+        raise ledger.RuleError("invalid_point", "这一项记不了", point=point)
     return {"data": {"facts": ledger.patient_facts(patient, point, since=args.get("since"), group=args.get("group"),
                                            limit=args.get("limit", 20))}}
 

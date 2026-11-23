@@ -8,7 +8,7 @@ from ..ledger import RuleError
 
 REFS = {"proposal": re.compile(r"prop_[0-9a-f]{12}"), "trial": re.compile(r"[A-Za-z0-9_.:-]{1,80}")}
 TOKEN = re.compile(r"cfm_[A-Za-z0-9_-]{32}")
-PROMPT = "请先在 Super-Line 里点确认"
+PROMPT = "先在下面卡片上点「同意」。"
 
 
 def reference(kind, ref):

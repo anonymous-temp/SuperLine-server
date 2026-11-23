@@ -118,9 +118,7 @@ async def bootstrap(request):
     stamp = clock.real.now()
     base = CONFIG.public_base_for(request)
     alias = "周叔" if patient == ids.ZHOU else patient
-    hello = "周叔，您好" if patient == ids.ZHOU else "您好"
-    greeting = (f"{hello}，我是小茵。您可以找我记打卡和化验、约检查，我也能记住您的习惯，"
-                "帮您看看和您有关的新进展和试验。")
+    greeting = "周叔，我是小茵。今天感觉怎么样？" if patient == ids.ZHOU else "你好，我是小茵。今天感觉怎么样？"
     return respond({
         **bootstrap_fields(base),
         "patient": {"id": patient, "alias": alias},
@@ -182,7 +180,7 @@ async def card(request):
     elif data and data["type"] == "push.trial":
         from ..tools import trials
         data["data"] = trials.refresh_stored_review(request.state.patient, data["data"])
-    return respond(data) if data else respond({"error": "找不到这张卡片"}, 404)
+    return respond(data) if data else respond({"error": "这张卡没打开，再试一次。"}, 404)
 
 
 @device_required
@@ -192,7 +190,7 @@ async def proposal(request):
     except ledger.RuleError as exc:
         return problem(exc)
     data["total_on_site_min_est"] = bookings.capacity.simulate(data["items"])["minutes_median"]
-    return respond({**data, "what_happens": "确认后预约生效，请按时到院。"})
+    return respond({**data, "what_happens": "点同意就约好了，记得按时去。"})
 
 
 @device_required
@@ -237,7 +235,7 @@ async def confirm(request):
                     return respond({"decision": "decline", "status": "declined", "ref": ref,
                                     "proposal_id": ref, "say": "好，那先不约了。"})
                 if status != "held":
-                    raise ledger.RuleError("not_found", "这份预约单已失效")
+                    raise ledger.RuleError("not_found", "这个号没了，重新挑个时间吧。")
             if decision == "confirm":
                 return respond({"confirm_token": confirmations.mint(conn, patient, kind, ref)})
             conn.execute("UPDATE confirm_tokens SET used_at=? WHERE patient=? AND kind=? AND ref=? AND used_at IS NULL",
@@ -271,7 +269,15 @@ def _validate_turn(data):
                and isinstance(part.get("text"), str) and len(part["text"]) <= 12000
                and isinstance(part.get("ts"), (str, int, float)) and not isinstance(part["ts"], bool) for part in turn):
         raise ledger.RuleError("invalid_argument", "会话内容格式有误")
-    return req, [{key: part[key] for key in ("role", "text", "ts")} for part in turn]
+    actions = {"delegated", "booking", "reminder"}
+    cleaned = []
+    for part in turn:
+        message = {key: part[key] for key in ("role", "text", "ts")}
+        action = part.get("action", data.get("action"))
+        if part["role"] == "user" and isinstance(action, str) and action in actions:
+            message["action"] = action
+        cleaned.append(message)
+    return req, cleaned
 
 
 @device_required
@@ -301,7 +307,7 @@ async def upload(request):
     except ValueError:
         return respond({"error": "文件大小有误"}, 400)
     if body_size > body_limit:
-        return respond({"error": "单个文件最多 10 MB"}, 413)
+        return respond({"error": "文件太大了，换张小点的照片。"}, 413)
     if request.headers.get("content-type", "").split(";", 1)[0].lower() != "multipart/form-data":
         return respond({"error": "请用 file 字段上传报告"}, 400)
 
@@ -325,15 +331,15 @@ async def upload(request):
                 return respond({"error": "请用 file 字段上传报告"}, 400)
             content = await file.read(uploads.MAX_UPLOAD + 1)
             if len(content) > uploads.MAX_UPLOAD:
-                return respond({"error": "单个文件最多 10 MB"}, 413)
+                return respond({"error": "文件太大了，换张小点的照片。"}, 413)
             name, mime = file.filename, file.content_type
         finally:
             await form.close()
         result = await uploads.process(request, name, mime, content)
     except BodyTooLarge:
-        return respond({"error": "单个文件最多 10 MB"}, 413)
+        return respond({"error": "文件太大了，换张小点的照片。"}, 413)
     except (MultiPartException, MultipartParseError):
-        return respond({"error": "文件上传格式有误"}, 400)
+        return respond({"error": "文件没传上，再发一次。"}, 400)
     except ledger.RuleError as exc:
         return problem(exc)
     return respond({**result, "elapsed_ms": round((time.monotonic() - started) * 1000, 2)}, 201)

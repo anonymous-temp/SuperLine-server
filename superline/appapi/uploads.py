@@ -120,7 +120,7 @@ def _valid_docx(content):
 
 def _outbound(mime, content):
     filename = "report-" + uuid.uuid4().hex
-    invalid = ledger.RuleError("invalid_argument", "请上传 JPEG、PNG、PDF、Word 或文本报告")
+    invalid = ledger.RuleError("invalid_argument", "这种文件打不开，拍张照片或发 PDF 吧。")
     if mime == "application/pdf" and content.startswith(b"%PDF-"):
         return filename + ".pdf", mime, content
     if mime == "text/plain" and content and b"\0" not in content:
@@ -136,12 +136,12 @@ def _outbound(mime, content):
         try:
             pdf = document_pdf.single_page(content, mime)
         except document_pdf.ConversionBusy as exc:
-            raise ledger.RuleError("unavailable", "图片转换繁忙，请稍后再试", retry=True) from exc
+            raise ledger.RuleError("unavailable", "这会儿有点忙，过一会儿再发。", retry=True) from exc
         except (ValueError, zlib.error, struct.error) as exc:
-            raise ledger.RuleError("invalid_argument", "图片无法转换，请另存为 JPEG 或 PDF 后上传") from exc
+            raise ledger.RuleError("invalid_argument", "这张照片打不开，重拍一张试试。") from exc
         return filename + ".pdf", "application/pdf", pdf
     if mime in ("image/webp", "image/heic", "image/heif"):
-        raise ledger.RuleError("invalid_argument", "请将图片另存为 JPEG、PNG 或 PDF 后上传")
+        raise ledger.RuleError("invalid_argument", "这种图片打不开，重拍一张试试。")
     raise invalid
 
 
@@ -205,9 +205,9 @@ async def _ocr(file):
                     raise ValueError
                 return text, pages
     except (httpx.TimeoutException, TimeoutError) as exc:
-        raise ledger.RuleError("unavailable", "报告识别超时，请稍后重试", retry=True, reason="ocr_timeout") from exc
+        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。", retry=True, reason="ocr_timeout") from exc
     except (httpx.HTTPError, ValueError, RecursionError) as exc:
-        raise ledger.RuleError("unavailable", "报告识别服务暂不可用，请稍后重试",
+        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。",
                                retry=True, reason="ocr_unavailable") from exc
 
 
@@ -234,9 +234,9 @@ async def _structure(request, text):
                 raise ValueError
         return await run_in_threadpool(lab_items.verified_items, text, output)
     except (httpx.TimeoutException, TimeoutError) as exc:
-        raise ledger.RuleError("unavailable", "报告整理模型超时，请稍后重试", retry=True, reason="model_timeout") from exc
+        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。", retry=True, reason="model_timeout") from exc
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, RecursionError, ledger.RuleError) as exc:
-        raise ledger.RuleError("unavailable", "报告整理模型暂不可用，请稍后重试",
+        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。",
                                retry=True, reason="model_unavailable") from exc
 
 
@@ -273,7 +273,7 @@ def _receipt(row):
 
 
 def _written_message(count):
-    return f"已写入 {count} 项化验结果"
+    return f"记下了 {count} 项化验"
 
 
 def _payload(row):
@@ -323,7 +323,7 @@ def _persist(patient, digest, filename, mime, content, pages, parsed, uploaded_a
             path.write_bytes(content)
             conn.execute("INSERT INTO uploads VALUES(?,?,?,?,?)",
                          (doc_id, patient, str(path), mime, clock.real.iso(uploaded_at)))
-            card_id = store.create_card(patient, "confirm.labs", "核对化验单",
+            card_id = store.create_card(patient, "confirm.labs", "看看认得对不对",
                                         {"proposal_id": proposal_id, "items": items, "writable_count": writable_count,
                                          "source": {"file_name": filename, "pages": pages}}, conn=conn)
             conn.execute("""INSERT INTO lab_imports(doc_id,patient,digest,proposal_id,card_id,items_json,unmatched_json,
@@ -342,7 +342,7 @@ async def process(request, filename, mime, content):
     from ..tools import request_lock
 
     if len(content) > MAX_UPLOAD:
-        raise ledger.RuleError("invalid_argument", "单个文件最多 10 MB")
+        raise ledger.RuleError("invalid_argument", "文件太大了，换张小点的照片。")
     uploaded_at = clock.real.now().astimezone(clock.WALL_TZ)
     patient = request.state.patient
     mime = (mime or "").split(";", 1)[0].strip().lower()
@@ -368,8 +368,8 @@ def preview(patient, doc_id):
     if row is None:
         legacy = conn.execute("SELECT 1 FROM uploads WHERE patient=? AND id=?", (patient, doc_id)).fetchone()
         if legacy:
-            raise ledger.RuleError("unavailable", "请重新上传原报告以生成确认卡")
-        raise ledger.RuleError("not_found", "找不到这份上传的报告")
+            raise ledger.RuleError("unavailable", "再发一次原单子吧。")
+        raise ledger.RuleError("not_found", "这张单子找不到了，再发一次吧。")
     data = _payload(row)
     pending = data["status"] == "pending"
     return {"data": data, "cards": [row["card_id"]] if pending else []}
@@ -400,18 +400,18 @@ def decide(patient, ref, decision, request_id):
     def operation(conn, effects):
         row = _find(conn, patient, "proposal_id", ref)
         if row is None:
-            raise ledger.RuleError("not_found", "找不到这份化验确认单")
+            raise ledger.RuleError("not_found", "这张单子找不到了，再发一次吧。")
         if row["decision"] is not None:
             if decision == row["decision"]:
                 return {**json.loads(row["result_json"]), "receipt": _receipt(row), "already": True}
-            raise ledger.RuleError("confirm_invalid", "这份化验确认单已处理")
+            raise ledger.RuleError("confirm_invalid", "这张单子已经处理过了。")
         if _status(row) == "expired":
-            raise ledger.RuleError("confirm_expired", "确认已过期，请重新上传报告")
+            raise ledger.RuleError("confirm_expired", "隔得太久了，再发一次单子吧。")
         fact_ids, details, written_items = [], {}, 0
         if decision == "confirm":
             entries = json.loads(row["entries_json"])
             if not _count_entries(entries):
-                raise ledger.RuleError("invalid_argument", "这份报告没有可写入的化验项目")
+                raise ledger.RuleError("invalid_argument", "这张单子上没认出能记的项目。")
             fact_ids, details = _write_entries(conn, effects, patient, row["doc_id"], entries, request_id)
             if fact_ids:
                 written_items = _count_entries(entries)
@@ -430,18 +430,18 @@ def decide(patient, ref, decision, request_id):
             result["receipt"] = _receipt(row)
     count = result["receipt"]["written_items"]
     if decision == "decline":
-        result.update(status="declined", say="好，这份化验单没有写入病程。")
+        result.update(status="declined", say="好，这张单子先不记。")
     elif result.get("status") == "already_recorded":
-        result["say"] = "这些日期已有相关化验记录，这次没有重复写入。"
+        result["say"] = "这几天的化验之前记过了，这次没重复记。"
     elif count:
         message = _written_message(count)
         result["receipt"]["message"] = message
         row = _find(db.connect(), patient, "proposal_id", ref)
         partial = row and any(not item.get("writable") for item in json.loads(row["items_json"]))
         if result.get("duplicate") or result.get("already"):
-            result.update(status="already_recorded", say=f"这份化验单已处理，原来{message}。")
+            result.update(status="already_recorded", say=f"这张单子之前处理过，当时{message}。")
         elif partial:
-            result.update(status="partial", say=f"{message}，其余项目未写入。")
+            result.update(status="partial", say=f"{message}，其余的没记。")
         else:
             result.update(status="written", say=message)
     result["proposal_id"] = ref

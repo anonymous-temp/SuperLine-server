@@ -81,7 +81,7 @@ def test_trajectory_data_matches_ledger_and_peers(app):
     assert data["history"] == sorted(PAD_FACTS, key=lambda row: (row["observed_at"], row["id"]))
     assert data["peers"]["position"] == PEERS["position"]
     assert data["peers"]["estimate"] is True
-    assert "75" in data["peers"]["text"] and "估计" in data["peers"]["text"]
+    assert "约 8 成" in data["peers"]["text"] and "大多数人少" in data["peers"]["text"]
     tasks = {(item["kind"], item["done"]): item for item in data["tasks"]}
     assert tasks["inject", False]["date"] == "2026-11-20"
     assert tasks["clinic", False]["date"] == "2026-11-21"
@@ -152,9 +152,9 @@ def test_page_structures_and_required_medical_wording(app):
         trajectory = client.get("/m/trajectory", params={"t": token()}).text
         client.cookies.clear()
         foryou = client.get("/m/foryou", params={"t": token()}).text
-    for text in ("恢复曲线", "照现在这样", "每天练满三组", "估计", "和相近的人比", "要办的和办好的"):
+    for text in ("恢复曲线", "照现在这样", "每天练满三组", "估计", "和你差不多的人", "要办的", "最近化验"):
         assert text in trajectory
-    for text in ("新进展", "临床试验", "内容来自公开登记库和文献，仅供参考，诊疗听医生的。"):
+    for text in ("和你有关的新进展", "可能适合你的试验", "这不是治疗建议。"):
         assert text in foryou
     assert "小茵挑来的新消息" not in foryou
-    assert "这不是治疗建议" not in foryou
+    assert foryou.count("这不是治疗建议") == 1

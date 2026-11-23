@@ -48,8 +48,8 @@ def rollout(patient, args):
         raise ledger.RuleError("invalid_argument", "请至少选择一项预约服务")
     data = capacity.plans(when, args["services"], bookings.slots)
     closed = next((reason for service in args["services"] if (reason := capacity.closed_reason(when, service))), None)
-    say = ("排队和离院时间是估计值。" if data["routes"] else
-           closed or "当天没有可用的组合，请换一个日期。")
+    say = ("排队多久、几点能走，都是估计。" if data["routes"] else
+           closed or "这天排不开，换一天吧。")
     return {"data": data, "say": say}
 
 
@@ -66,10 +66,10 @@ def reminder(patient, args):
         else:
             parsed = ledger.observed(args["at"], allow_future=True)
             if len(parsed) == 10:
-                raise ledger.RuleError("invalid_argument", "请填写带时区的提醒时间")
+                raise ledger.RuleError("invalid_argument", "几点提醒你？")
             target = datetime.fromisoformat(parsed)
         if not args["text"].strip():
-            raise ledger.RuleError("invalid_argument", "请填写提醒内容和带时区的时间")
+            raise ledger.RuleError("invalid_argument", "要提醒你什么事？")
         when = clock.real.iso(target)
         # Natural-key guard: the same reminder (same time, same text once whitespace is ignored) is set only once,
         # even when the model retries with a new request id.
@@ -87,7 +87,7 @@ def reminder(patient, args):
             (patient, when, args["text"], created_at),
         ).lastrowid
         return {"data": {"id": reminder_id, "at": when, "text": args["text"], "created_at": created_at},
-                "say": "提醒已设置。"}
+                "say": "提醒设好了。"}
 
     return ledger.write(patient, args["request_id"], "reminder_set", operation, arguments=args)
 

@@ -588,6 +588,56 @@ def topic_of(item: dict) -> str:
     return best
 
 
+_RESISTANT = re.compile(r"去势抵抗|\b(?:m|nm)?crpc\b|castration[- ]resistan", re.I)
+_METASTATIC = re.compile(r"(?<!非)转移性|骨转移|远处转移|\bm(?:hspc|cspc|crpc)\b|"
+                         r"\bmetastatic\b|\bmetastases\b", re.I)
+_NONMETASTATIC = re.compile(r"非转移性|无远处转移|\bnon[- ]?metastatic\b", re.I)
+_RECOVERY = re.compile(r"控尿|尿失禁|漏尿|盆底|尿垫|continence|pelvic floor|pad use", re.I)
+_FOLLOWUP = re.compile(r"术[后後]|根治术|复查|生化复发|PSA|prostatectomy|post[- ]?operative|"
+                       r"follow[- ]?up|biochemical recurrence|salvage|adjuvant", re.I)
+_HORMONES = re.compile(r"内分泌|雄激素|激素治疗|睾酮|androgen|hormone|\bADT\b|GnRH", re.I)
+
+
+def patient_topic_matches(text, profile):
+    """Gate suggestions by the current clinical course and the item's study population."""
+    clinical_state = " ".join(str(profile.get(key) or "") for key in ("phase", "stage"))
+    metastatic = bool(_METASTATIC.search(_NONMETASTATIC.sub("", clinical_state))
+                      or re.search(r"\bM1[abc]?\b|\bIVB\b", clinical_state, re.I))
+    if _RESISTANT.search(text) and not _RESISTANT.search(clinical_state):
+        return False
+    if not metastatic and _METASTATIC.search(_NONMETASTATIC.sub("", text)):
+        return False
+    if profile.get("surgery") and _FOLLOWUP.search(text):
+        return True
+    if profile.get("continence") and _RECOVERY.search(text):
+        return True
+    if profile.get("drugs") and (_HORMONES.search(text) or any(
+            _hits(text, drug["terms"]) for drug in TERMS["drugs"] if drug["key"] in profile["drugs"])):
+        return True
+    return bool(metastatic and _METASTATIC.search(text))
+
+
+def title_key(title):
+    return re.sub(r"[\W_]+", "", title.casefold())
+
+
+_STAT = re.compile(r"\b(?:a?HR|a?OR|a?RR|CI)\s*(?=[=:： <>≤≥]*\d)|"
+                   r"\b(?:HR|CI|OR|AUC)\b|置信区间|风险比|优势比|比值比", re.I)
+
+
+def patient_news_sentences(text):
+    from ..medical.patient_copy import plain_text
+
+    text = plain_text(text)
+    text = re.sub(r"[（(]([^()（）]*)[）)]",
+                  lambda match: "" if _STAT.search(match[1]) else match[0], text)
+    clean = []
+    for sentence in re.split(r"(?<=[。！？!?])|(?<=\.)\s+", " ".join(text.split())):
+        if not _STAT.search(sentence) and _has_news_content(sentence):
+            clean.append(sentence)
+    return clean[:3]
+
+
 def score_item(item: dict, prof: dict, interests: list[str]) -> dict:
     """Deterministic relevance. Returns {score, reasons[], topic, relevant: bool}."""
     hay = _hay(item)
@@ -601,26 +651,29 @@ def score_item(item: dict, prof: dict, interests: list[str]) -> dict:
     for d in TERMS["drugs"]:
         if d["key"] in prof.get("drugs", []) and _hits(hay, d["terms"]):
             drug_s += W["drug"]
-            reasons.append(f"提到您在用的药（{d['terms'][0]}）")
+            reasons.append(f"提到你在用的药（{d['terms'][0]}）")
     s += min(drug_s, W["drug_cap"])
     class_s = 0.0
     for cls, terms in TERMS["classes"].items():
         mine = cls == "adt" and prof.get("drugs") or cls in prof.get("classes", [])
         if mine and _hits(hay, terms):
             class_s += W["class"]
-            reasons.append({"adt": "涉及内分泌（雄激素剥夺）治疗", "ar_inhibitor": "涉及雄激素受体抑制剂这类药",
-                            "gnrh_agonist": "涉及促性腺激素释放激素类注射药"}[cls])
+            reasons.append({"adt": "跟内分泌治疗（降雄激素）有关", "ar_inhibitor": "跟你用的这类抗雄激素药有关",
+                            "gnrh_agonist": "跟你打的这类针有关"}[cls])
     s += min(class_s, W["class_cap"])
     cont = bool(prof.get("continence")) and bool(_hits(hay, TERMS["continence"]))
     if cont:
         s += W["continence"]
-        reasons.append("涉及术后控尿和盆底训练")
+        reasons.append("说的是术后漏尿和盆底训练")
+    if disease and prof.get("surgery") and _FOLLOWUP.search(item.get("title") or ""):
+        s += 2
+        reasons.append("说的是术后复查和恢复")
     if disease and prof.get("phase") and _hits(hay, TERMS["phase"].get(prof["phase"], [])):
         s += W["phase"]
-        reasons.append(f"和您所处的{prof['phase']}阶段有关")
+        reasons.append(f"跟你现在的{prof['phase']}阶段有关")
     if disease and prof.get("stage") and _hits(hay, TERMS["stage"].get(prof["stage"], [])):
         s += W["stage"]
-        reasons.append("和您的病情分期有关")
+        reasons.append("跟你的分期有关")
     for c in prof.get("comorbid", []):
         if (disease or drug_s) and _hits(hay, TERMS["comorbid"].get(c, [])):
             s += W["comorbid"]
@@ -628,7 +681,7 @@ def score_item(item: dict, prof: dict, interests: list[str]) -> dict:
     for t in interests:
         if _hits(hay, TERMS["interest_topics"].get(t, [])):
             s += W["interest"]
-            reasons.append(f"您关心{t}")
+            reasons.append(f"你关心{t}")
             break
     if not disease and _hits(hay, TERMS["other_cancers"]):
         s += W["other_cancer_penalty"]
@@ -714,7 +767,7 @@ CHECK_SYSTEM = (
     "只是别的药、别的病种、别的癌分期、或一般性科普，一律回答 false。拿不准就回答 false。"
     "只输出一行 JSON，不要任何其他文字，不要思考过程："
     "{\"yes\": true或false, \"similar\": 资讯讲的是同类别但不是他正在用的药则为true否则false, "
-    "\"why\": \"不超过 30 字的中文理由，用您来称呼读者，说明和读者本人的关系\"}。")
+    "\"why\": \"不超过 30 字的中文理由，用你来称呼读者，说明和读者本人的关系\"}。")
 
 
 def _relevance_key(prof, interests):
@@ -754,8 +807,10 @@ last_reject = ""
 _SENT_SPLIT = re.compile(r"(?<=[。！？!?])")
 
 
-def _respectful_sentences(sentences):
-    return [sentence.replace("你", "您") for sentence in sentences]
+def _plain_sentences(sentences):
+    from ..medical.patient_copy import plain_text
+
+    return [plain_text(sentence).replace("类似的药", "同类的药") for sentence in sentences]
 
 
 def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None, str]:
@@ -776,10 +831,12 @@ def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None
     for s in sents:
         if not re.search(r"[一-鿿]", s):
             return None, "not Chinese"
-        if len(s) > 90 or len(s) < 6:
+        if len(s) > 30 or len(s) < 6:
             return None, "sentence length"
         if not re.search(r"[。！？]$", s):
             sents[sents.index(s)] = s + "。"
+        if _STAT.search(s):
+            return None, "statistical shorthand"
         if "http" in s.lower():
             return None, "link inside a sentence"
         for w in TERMS["banned_words"]:
@@ -788,20 +845,22 @@ def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None
         for p in TERMS["advice_patterns"]:
             if p in s:
                 return None, f"advice wording {p}"
-    sents = _respectful_sentences(sents)
-    if similar and not any("类似" in s and "不是您" in s for s in sents):
+    sents = _plain_sentences(sents)
+    if similar and not any("同类" in s and "不是你" in s for s in sents):
         return None, "must say it is about a similar drug, not his"
     return sents, ""
 
 
-SIMILAR_RULE = ("这条研究讲的是和他在用的药同一类、但不是他在用的药。三句话里必须有一句明确写出“这说的是类似的药，不是您在用的药”，"
+SIMILAR_RULE = ("这条研究讲的是和他在用的药同一类、但不是他在用的药。三句话里必须有一句明确写出“这说的是同类的药，不是你在用的那种”，"
                 "不能让人以为这是他正在用的药。")
 
 
 def _rewrite_variant(cached, similar):
     slot = cached.get("similar") if similar else cached
     if isinstance(slot, dict) and slot.get("sentences"):
-        return {**slot, "sentences": _respectful_sentences(slot["sentences"])}
+        sentences = [part for sentence in _plain_sentences(slot["sentences"]) for part in patient_news_sentences(sentence)]
+        if len(sentences) == 3 and (not similar or any("同类" in s and "不是你" in s for s in sentences)):
+            return {**slot, "sentences": sentences}
 
 
 async def rewrite(item: dict, similar: bool = False) -> dict | None:
@@ -809,14 +868,14 @@ async def rewrite(item: dict, similar: bool = False) -> dict | None:
     cached = _json_col(item["item_id"], "rewrite_json")
     if hit := _rewrite_variant(cached, similar):
         return hit
-    base = [{"role": "system", "content": "你把医学研究进展改写成给老年患者看的大白话。严格写三句中文，每句不超过 50 字，只说研究做了什么、发现了什么、证据有多确定；不要给任何建议、不要出现“建议”“请”“应该”“停药”“服用”等词；不要写链接。称呼患者时用“您”。"
+    base = [{"role": "system", "content": "像和家里长辈聊天，写三句中文，每句不超过 30 字。说做了什么、发现什么、结果有多确定。用“你”，不用“该研究”“表明”“显著”“患者”“受试者”和统计缩写。不要给治疗建议或写链接。"
              + (SIMILAR_RULE if similar else "") + "只输出这三句话。"},
             {"role": "user", "content": f"标题：{item['title']}\n导读：{item.get('summary') or ''}\n来源：{item.get('source') or ''}"}]
     reason = ""
     for attempt in range(2):
         msgs = list(base)
         if attempt:
-            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词" + ("，其中一句要写明这说的是类似的药、不是您在用的药。" if similar else "。")})
+            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词" + ("，其中一句要写明这说的是同类的药，不是你在用的那种。" if similar else "。")})
         sents, reason = validate_rewrite(await llm_chat(msgs, 2000), similar)
         if sents:
             rec = {"sentences": sents, "made_at": clock.real.iso()}
@@ -901,6 +960,8 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
     pushed_ids = {r[0] for r in db.connect().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
     cands = []
     for it in _patient_news(patient, stored_items(now=n)):
+        if not patient_topic_matches(it["title"], prof):
+            continue
         if pushed_ids.intersection([it["item_id"], *it.get("related_ids", [])]):
             continue
         sc = score_item(it, prof, interests)
@@ -934,9 +995,9 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
         sent = conn.execute("SELECT 1 FROM frontier_pushes WHERE patient=? AND item_id=?", (patient, it["item_id"]))
         if sent.fetchone() or not _can_push_today(patient, n) or sc["topic"] in blocked_topics(patient):
             return []
-        card = _make_card(patient, "给您看看一条新进展", data)
-        lead = next((x for x in rw["sentences"] if "类似" in x and "不是您" in x), rw["sentences"][0])
-        speak = "我看到一条和您有关的新进展：" + lead
+        card = _make_card(patient, "一条新进展", data)
+        lead = next((x for x in rw["sentences"] if "同类" in x and "不是你" in x), rw["sentences"][0])
+        speak = "看到一条跟你有关的新进展：" + lead
         hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用两三句大白话告诉他，说明出处（" + (it.get("source") or "") +
                 "），不要给用药或治疗建议；他问细节时可以用 news_search 再查。")
         _post_message(patient, speak, hint, card, conn)
@@ -1062,7 +1123,7 @@ async def poll_loop() -> None:
 
 def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
     pub = _parse_dt(it.get("published_at"))
-    out = {"item_id": it["item_id"], "title": it["title"], "sentences": _respectful_sentences(rw["sentences"]),
+    out = {"item_id": it["item_id"], "title": it["title"], "sentences": _plain_sentences(rw["sentences"]),
            "source": {"name": it.get("source") or "", "url": it.get("url") or "", "date": pub.date().isoformat() if pub else None}}
     if sc:
         out["why"] = "；".join(sc["reasons"])
@@ -1265,39 +1326,46 @@ def foryou_view(patient: str) -> list[dict]:
     )
     pushes = {row["item_id"]: row for row in rows}
     eligible = []
-    for it in stored_items(FEED_DAYS):
-        item_id = it["item_id"]
-        score = score_item(it, profile, interests)
-        if not score["relevant"]:
+    blocked = blocked_topics(patient)
+    for item in stored_items(FEED_DAYS):
+        item_id = item["item_id"]
+        score = score_item(item, profile, interests)
+        if not score["relevant"] or score["topic"] in blocked or not patient_topic_matches(item["title"], profile):
             continue
         verdict = _json_col(item_id, "relevance_json").get(relevance_key)
         if verdict and not verdict["yes"]:
             continue
         push = pushes.get(item_id)
-        rewrite_data = _rewrite_variant(_json_col(item_id, "rewrite_json"), similar_drug(it, profile))
+        similar = similar_drug(item, profile)
+        rewrite_data = _rewrite_variant(_json_col(item_id, "rewrite_json"), similar)
         if push and push["sentences_json"]:
-            one_line = json.loads(push["sentences_json"])[0]
+            sentences = [part for sentence in json.loads(push["sentences_json"]) for part in patient_news_sentences(sentence)]
         elif rewrite_data:
-            one_line = rewrite_data["sentences"][0]
+            sentences = rewrite_data["sentences"]
+        elif not similar:
+            sentences = patient_news_sentences(item.get("summary") or item.get("abstract") or "")
         else:
-            summary = " ".join((it.get("summary") or it.get("abstract") or "").split())
-            sentences = re.split(r"(?<=[。！？!?])|(?<=\.)\s+", summary)
-            one_line = next((sentence.strip() for sentence in sentences if _has_news_content(sentence)), "")
-        if patient == ids.ZHOU and not _has_news_content(one_line):
             continue
-        eligible.append({**it, "one_line": one_line, "relevance": score["score"]})
-    out = []
-    for it in _patient_news(patient, eligible):
-        item_id = it["item_id"]
+        if not sentences:
+            continue
+        eligible.append({**item, "one_line": sentences[0], "sentences": sentences, "relevance": score["score"]})
+    out, titles = [], set()
+    for item in _patient_news(patient, eligible):
+        key = title_key(item["title"])
+        if key in titles:
+            continue
+        titles.add(key)
+        item_id = item["item_id"]
         push = pushes.get(item_id)
-        date = _parse_dt(it["published_at"]).date().isoformat()
-        item = {"item_id": item_id, "title": it["title"], "one_line": it["one_line"], "source": it.get("source") or "",
-                "date": date, "url": it.get("url") or "", "relevance": it["relevance"], "pushed": push is not None}
-        if related := it.get("related_ids"):
-            item["also_count"] = len(related)
+        date = _parse_dt(item["published_at"]).date().isoformat()
+        entry = {"item_id": item_id, "title": item["title"], "one_line": item["one_line"],
+                 "sentences": item["sentences"], "source": item.get("source") or "", "date": date,
+                 "url": item.get("url") or "", "relevance": item["relevance"], "pushed": push is not None}
+        if related := item.get("related_ids"):
+            entry["also_count"] = len(related)
         if push and push["feedback"]:
-            item["feedback"] = push["feedback"]
-        out.append(item)
+            entry["feedback"] = push["feedback"]
+        out.append(entry)
     return sorted(out, key=lambda item: (item["relevance"], item["date"], item["item_id"]), reverse=True)
 
 

@@ -9,21 +9,21 @@ from .. import clock
 
 SERVICES = {
     "lab": {
-        "label": "检验抽血", "capacity": 12, "place": "门诊楼一层检验科",
+        "label": "抽血", "capacity": 12, "place": "门诊楼一层检验科",
         "times": ("07:30", "08:00", "08:30", "09:00", "09:30", "10:00", "10:30"),
-        "prep": "如医嘱要求空腹，请按采血前 8 小时禁食的要求准备。",
+        "prep": "医生要求空腹的话，抽血前 8 小时别吃东西。",
         "service_min": (4, 1.5),
     },
     "inject": {
-        "label": "注射室", "capacity": 6, "place": "门诊楼一层注射室",
+        "label": "打针", "capacity": 6, "place": "门诊楼一层注射室",
         "times": ("08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00", "14:00", "14:30", "15:00", "15:30"),
-        "prep": "请携带药品和注射单，到院后听从注射室安排。",
+        "prep": "带上药和注射单，到了听注射室安排。",
         "service_min": (26, 4),
     },
     "clinic": {
-        "label": "泌尿外科门诊", "capacity": 1, "place": "门诊楼二层泌尿外科",
+        "label": "泌尿外科复诊", "capacity": 1, "place": "门诊楼二层泌尿外科",
         "times": ("08:30", "09:00", "09:30", "10:00", "10:30", "14:00", "14:30", "15:00"),
-        "prep": "请携带就诊卡及近期检验报告。",
+        "prep": "带上就诊卡和最近的化验单。",
         "service_min": (17, 5),
     },
 }
@@ -47,7 +47,7 @@ def closed_reason(day, service=None, doctor=None):
         if not any(key in DOCTORS and day.weekday() in DOCTORS[key]["hours"] and (day.isoformat(), key) not in CLOSURES
                    for key in doctors):
             return next((CLOSURES[(day.isoformat(), key)] for key in doctors
-                         if (day.isoformat(), key) in CLOSURES), "当天没有泌尿外科门诊。")
+                         if (day.isoformat(), key) in CLOSURES), "当天没有泌尿外科复诊。")
     return None
 
 

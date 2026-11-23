@@ -21,14 +21,14 @@ from .. import bus, clock, config, db, ids
 from ..integrations import base
 from ..integrations.base import Unavailable
 from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, LEDGER_REFUSAL, MemoryRejected, PlatformAdapter, clear_sources,
-                                   RememberUnconfirmed, infer_category, looks_like_ledger_fact, opening_from_groups, patient_messages,
+                                   RememberUnconfirmed, infer_category, looks_like_ledger_fact, opening_from_groups, memory_sentences, patient_messages,
                                    readback_timeout, recall_from_lines, remember_message_id)
 
-from . import memory_mirror as mirror
+from . import memory_items, memory_mirror as mirror
 from .registry import ToolContext, ToolError
 
-UNAVAILABLE_MSG = "现在取不到记忆，请稍后再试。"
-MIRROR_ERROR = "云端暂时没连上，先显示本机记录"
+UNAVAILABLE_MSG = "记的东西暂时打不开，等会儿再试。"
+MIRROR_ERROR = "这页没打开"
 XIAOYIN = {"type": "xiaoyin", "id": "xiaoyin"}
 log = logging.getLogger("superline.tools.memory")
 PLATFORM_TIMEOUT = 4.0
@@ -229,7 +229,7 @@ async def patient_snapshot(patient, *, poll=None):
 
 async def _tool_snapshot(patient, *, cold_wait=None):
     row = mirror.state(patient)
-    active = mirror.active(row["snapshot"])
+    active = memory_items.project(patient, row["snapshot"])
     task = _pull_task(patient, row)
     if not active and task:
         try:
@@ -238,7 +238,7 @@ async def _tool_snapshot(patient, *, cold_wait=None):
             # A concurrent write can populate the mirror while the pull is pending.
             pass
         row = mirror.state(patient)
-        active = mirror.active(row["snapshot"])
+        active = memory_items.project(patient, row["snapshot"])
     syncing = task is not None and not task.done()
     if mirror.blocked(row):
         raise _unavailable()
@@ -252,11 +252,9 @@ async def _tool_snapshot(patient, *, cold_wait=None):
 
 def _memory_receipt(data, as_of, *, cloud_checked, degraded, found):
     data["source"] = "cloud_verified" if cloud_checked else "local"
-    if found:
-        say = "这些记忆已与云端核对。" if cloud_checked else "这是本机记录，云端还未核对。"
-    else:
-        say = "与云端核对后，没有找到相关记忆。" if cloud_checked else "本机没有找到相关记忆。"
-    receipt = {"data": data, "as_of": as_of, "say": say}
+    receipt = {"data": data, "as_of": as_of}
+    if not found:
+        receipt["say"] = "我没记过这件事。" if cloud_checked else "我这会儿没找到。"
     if degraded:
         receipt["warnings"] = [MIRROR_ERROR]
     return receipt
@@ -267,9 +265,9 @@ def local_habits(patient):
     row = mirror.state(patient)
     if mirror.blocked(row):
         return []
-    habits = [line["text"] for line in row["snapshot"].get("groups", {}).get("habit", [])]
+    habits = [line["text"] for line in memory_items.groups(patient, row["snapshot"]).get("habit", [])]
     hit = _contexts.get(patient)
-    if not habits and hit and hit[0] is _adapter() and monotonic() - hit[1] < CONTEXT_MAX_AGE_S:
+    if not row["snapshot"] and hit and hit[0] is _adapter() and monotonic() - hit[1] < CONTEXT_MAX_AGE_S:
         habits = hit[2].get("habits", [])
     _pull_task(patient, row)
     return habits
@@ -280,6 +278,7 @@ def begin_reset(conn, patient):
 
     mirror.begin_reset(conn, patient)
     clear_sources(conn, patient)
+    memory_items.clear(conn, patient)
     turn_queue.clear(conn, patient)
 
 
@@ -337,12 +336,12 @@ def _unavailable() -> ToolError:
 
 def _rejected(e: MemoryRejected) -> ToolError:
     if e.code == "not_found" or e.status == 404:
-        return ToolError("not_found", "没有找到这条记忆。它可能还没写好，过一会儿再试。")
+        return ToolError("not_found", "没找到这条，可能还没记好，过会儿再看。")
     if e.code in ("memory_content_refused",):
-        return ToolError("invalid_argument", "这句话不能记（可能含身份证号、银行卡号之类的隐私信息），不要重试。")
+        return ToolError("invalid_argument", "这句话里像有身份证号、银行卡号这类信息，不能记。")
     if e.code == "memory_conflict":
-        return ToolError("invalid_argument", "这条记忆的内容已变更，请刷新后再试。")
-    return ToolError("invalid_argument", "这次没有记成，请换个说法再试。")
+        return ToolError("invalid_argument", "这条刚被改过，刷新一下再改。")
+    return ToolError("invalid_argument", "这次没记上，换个说法试试。")
 
 
 def _lines_flat(groups: dict) -> list[dict]:
@@ -359,12 +358,15 @@ def _out_line(ln: dict) -> dict:
 
 async def mem_open(ctx: ToolContext, args: dict) -> dict:
     snapshot, lines, syncing, as_of, degraded, cloud_checked = await _tool_snapshot(ctx.patient)
-    out = {**opening_from_groups(snapshot.get("groups", {})), "syncing": syncing}
+    out = {**opening_from_groups(memory_items.groups(ctx.patient, snapshot)), "syncing": syncing}
     cloud_checked = cloud_checked and not any(line.get("pending") for line in lines)
     return _memory_receipt(out, as_of, cloud_checked=cloud_checked, degraded=degraded, found=bool(lines))
 
 
 async def mem_remember(ctx: ToolContext, args: dict) -> dict:
+    if not memory_items.enabled(ctx.patient):
+        return {"data": {"status": "disabled", "save_stage": "not_remembered"},
+                "say": "你关了记忆，在‘我的记忆’底下能打开。"}
     text = str(args.get("text") or "").strip()
     source_text = str(args.get("source_text") or "").strip() or None
     category = args.get("category")
@@ -376,7 +378,7 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
     def saving():
         return {"data": {"status": "saving", "save_stage": "saving",
                          "category": category or infer_category(source_text or text), "pending": True},
-                "say": "正在保存这件事。", "as_of": clock.real.iso()}
+                "say": "正在记。", "as_of": clock.real.iso()}
 
     acknowledged = False
     show_pending = None
@@ -428,16 +430,16 @@ async def mem_remember(ctx: ToolContext, args: dict) -> dict:
             "save_stage": "platform_readable" if readable else "local_accepted"}
     if readable:
         data["readable_line_id"] = readable
-        say = "这句话已记过。" if already else "已经记下，可以在“我的记忆”里看到。"
+        say = "这句话已记过。" if already else "记住了，在“我的记忆”里能看到。"
     else:
-        say = "服务端之前已接收这条记忆，还在同步。" if already else "服务端已接收这条记忆，还在同步。"
+        say = "之前记过了。" if already else "记下了，过一会儿在“我的记忆”里能看到。"
     return {"data": data, "say": say, "as_of": clock.real.iso()}
 
 
 async def mem_recall(ctx: ToolContext, args: dict) -> dict:
     query = str(args.get("query") or "").strip()
     if not query:
-        raise ToolError("invalid_argument", "要找什么，请给出 query。")
+        raise ToolError("invalid_argument", "你想找哪一件事？")
     limit = int(args.get("limit") or 8)
     _, active, syncing, as_of, degraded, cloud_checked = await _tool_snapshot(ctx.patient, cold_wait=0.1)
     items = recall_from_lines(active, query, max(1, min(limit, 20)))
@@ -451,10 +453,10 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
     line_id = args.get("line_id") or None
     text = str(args.get("text") or "").strip() or None
     if not line_id and not text:
-        raise ToolError("invalid_argument", "请给出 line_id，或者用原话描述要忘掉哪条。")
+        raise ToolError("invalid_argument", "你想忘掉哪一件事？")
     r = await forget_line(ctx.patient, line_id, text)
     return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True))},
-            "say": "已经忘掉，需要的话可以在“我的记忆”里恢复。" if r.get("restorable", True) else "已经忘掉。",
+            "say": "忘掉了。要找回来，去“我的记忆”里点恢复。" if r.get("restorable", True) else "好，忘掉了。",
             "as_of": clock.real.iso()}
 
 
@@ -472,7 +474,7 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
     total = sum(len(v) for v in groups.values())
     res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total}, "as_of": clock.real.iso()}
     if not total:
-        res["say"] = "目前还没有记下什么。"
+        res["say"] = "我还没记什么。"
     return res
 
 
@@ -572,12 +574,16 @@ async def submit_turn_for(patient: str, turn: list[dict], *, request_id: str | N
                           candidate=None, save_candidate=None) -> dict:
     """Forward one finished turn: only the patient's own words go to memory.
     Returns {accepted, job_id?, state?, kept, dropped}. Raises Unavailable when the platform is down."""
+    if not memory_items.enabled(patient):
+        return {"accepted": False, "reason": "disabled", "kept": 0, "dropped": len(turn)}
     messages = patient_messages(turn)
     dropped = sum(1 for m in turn or [] if m.get("role") == "user") - len(messages)
     if not messages:
         return {"accepted": False, "reason": "no_patient_words", "kept": 0, "dropped": max(dropped, 0)}
     try:
         async with _mutation(patient):
+            if not memory_items.enabled(patient):
+                return {"accepted": False, "reason": "disabled", "kept": 0, "dropped": len(turn)}
             adapter = _adapter()
             if isinstance(adapter, PlatformAdapter):
                 operation = adapter.submit_turn(patient, messages, candidate=candidate, save_candidate=save_candidate)
@@ -652,7 +658,7 @@ async def orbit_view(patient: str) -> dict:
 
 def check_remember_text(text: str, source_text: str | None) -> None:
     if looks_like_ledger_fact(text) or (source_text and looks_like_ledger_fact(source_text)):
-        raise ToolError("invalid_argument", "这是病程数据，请记到账本。", reason="ledger_fact")
+        raise ToolError("invalid_argument", "数字、化验、用药不放这里，跟小茵说一声，记进健康记录。", reason="ledger_fact")
 
 
 def _remember_key(text):
@@ -663,9 +669,14 @@ def _remember_key(text):
 async def remember_line(patient: str, text: str, category: str | None, source_text: str | None,
                         *, request_id: str | None = None, on_start=None) -> dict:
     check_remember_text(text, source_text)
+    normalized = "；".join(memory_sentences(text))
+    if not normalized:
+        raise ToolError("invalid_argument", "想记什么？再说一次吧。")
     try:
         async with _mutation(patient) as epoch:
-            return await _remember_line(patient, text, category, source_text, request_id, epoch, on_start=on_start)
+            if not memory_items.enabled(patient):
+                raise ToolError("disabled", "你关了记忆，在‘我的记忆’底下能打开。")
+            return await _remember_line(patient, normalized, category, source_text or text, request_id, epoch, on_start=on_start)
     except Unavailable:
         raise _unavailable() from None
 
@@ -716,6 +727,13 @@ async def forget_line(patient: str, line_id: str | None, text: str | None = None
 
 
 async def _forget_line(patient, line_id, text=None):
+    if not line_id and text:
+        match = next((item for item in memory_items.project(patient, mirror.state(patient)["snapshot"])
+                      if item["text"] == text), None)
+        if match:
+            line_id = match["line_id"]
+    if line_id and "~" in line_id:
+        return memory_items.change(patient, line_id, forgotten=True)
     try:
         r = await _platform(_adapter().forget(patient, line_id, text), WRITE_TIMEOUT)
     except Unavailable:
@@ -742,6 +760,8 @@ async def restore_line(patient: str, line_id: str) -> dict:
 
 
 async def _restore_line(patient, line_id):
+    if "~" in line_id:
+        return memory_items.change(patient, line_id, forgotten=False)
     try:
         r = await _platform(_adapter().restore(patient, line_id), WRITE_TIMEOUT)
     except Unavailable:
@@ -776,11 +796,30 @@ def _move_line(patient, result, old_id, *, forgetting=False, statement=None):
 
 async def edit_line(patient, line_id, text, category, source_text):
     check_remember_text(text, source_text)
+    normalized = memory_sentences(text)
+    if not normalized:
+        raise ToolError("invalid_argument", "这条还没填内容。")
     try:
         async with _mutation(patient) as epoch:
+            if "~" in line_id:
+                if len(normalized) != 1 or category is not None and category != memory_items.choose(patient, line_id)["category"]:
+                    raise ToolError("invalid_argument", "这里一次改一件事。")
+                return {"remembered": memory_items.change(patient, line_id, text=normalized[0])}
+            if category is None or source_text is None:
+                lines = mirror.active(mirror.state(patient)["snapshot"])
+                original = next((item for item in lines if item["line_id"] == line_id), None)
+                if original is None and category is None:
+                    stored = await _platform(_adapter().list(patient), WRITE_TIMEOUT)
+                    original = next((item for item in mirror.active(stored) if item["line_id"] == line_id), None)
+                if category is None:
+                    if original is None:
+                        raise ToolError("not_found", "这条暂时找不到了，再打开看看。")
+                    category = original["category"]
+                if source_text is None and original:
+                    source_text = (original.get("source") or {}).get("text")
             forgotten = await _forget_line(patient, line_id)
             try:
-                remembered = await _remember_line(patient, text, category, source_text, None, epoch)
+                remembered = await _remember_line(patient, "；".join(normalized), category, source_text, None, epoch)
             except Exception:
                 if not forgotten.get("already") and not mirror.blocked(mirror.state(patient)):
                     try:

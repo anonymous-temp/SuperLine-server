@@ -63,7 +63,7 @@ def _login_form(message="", status=401):
 async def home(request):
     return page("线上就诊服务", """
 <div class="tile-grid">
-<a class="tile" href="/hospital/book/lab">检验抽血预约</a>
+<a class="tile" href="/hospital/book/lab">抽血预约</a>
 <a class="tile" href="/hospital/book/inject">注射室预约</a>
 <a class="tile" href="/hospital/book/clinic">门诊预约</a>
 <a class="tile" href="/hospital/mine">我的预约</a>
@@ -126,7 +126,7 @@ async def book(request):
             rows.append(f"""<form class="slot" action="/hospital/hold" method="post">
 <span>{desc}</span><input type="hidden" name="service" value="{service}">
 <input type="hidden" name="date" value="{day}"><input type="hidden" name="time" value="{item['time']}">
-<input type="hidden" name="dept" value="{item.get('doctor', '')}"><button>保留时段</button>
+<input type="hidden" name="dept" value="{item.get('doctor', '')}"><button>约这个时间</button>
 </form>""")
         else:
             rows.append(f'<p class="slot">{desc}</p>')
@@ -147,12 +147,12 @@ async def hold(request):
     try:
         bookings.propose(patient, {"items": [item], "request_id": "web-hold-" + secrets.token_hex(12)})
     except (ledger.RuleError, ValueError):
-        return page("时段无法保留", '<a href="/hospital/">请返回重新选择时段</a>', status=400)
+        return page("这个时间约不了", '<a href="/hospital/">请返回重新选择时段</a>', status=400)
     return RedirectResponse("/hospital/mine", status_code=303, headers=PRIVATE)
 
 
 def _booking_rows(rows):
-    status = {"attended": "已完成", "booked": "已预约", "pending_confirmation": "待确认"}
+    status = {"attended": "办好了", "booked": "要办", "pending_confirmation": "打了没？跟小茵说一声"}
     return "".join(
         f"<li><strong>{capacity.SERVICES[row['service']]['label']}</strong>　{status.get(row['status'], '已结束')}"
         f"<br>{row['date']} {row['time']}<br>预约号 {escape(row['id'])}</li>" for row in rows
@@ -165,14 +165,9 @@ async def mine(request):
         return _login_form()
     drafts = []
     for draft in bookings.list_proposals(patient):
-        ref = draft["proposal_id"]
         items = "".join(f"<li>{item['label']}　{item['date']} {item['time']}</li>" for item in draft["items"])
-        drafts.append(f"""<section class="panel"><h2>待确认预约</h2><ul>{items}</ul>
-<p>请在 Super-Line 里确认后提交。</p>
-<form action="/hospital/confirm" method="post">
-<input type="hidden" name="proposal_id" value="{ref}">
-<label>确认凭证<input type="password" name="confirm_token" autocomplete="off"></label>
-<button>确认提交</button></form></section>""")
+        drafts.append(f"""<section class="panel"><h2>等你点同意</h2><ul>{items}</ul>
+<p>回 Super-Line 点同意就约上。</p></section>""")
     rows = _booking_rows(bookings.list_bookings(patient))
     entries = f"<ul>{rows}</ul>" if rows else "<p>暂无预约。</p>"
     return page("我的预约", f"""<p>{NAME} · 就诊卡尾号 0217</p>{''.join(drafts)}
@@ -190,7 +185,7 @@ async def confirm(request):
         bookings.submit(patient, {"request_id": "web-book-" + secrets.token_hex(12), "proposal_id": ref, "confirm_token": token})
     except ledger.RuleError as exc:
         if exc.error["code"].startswith("confirm"):
-            return page("请在 Super-Line 里确认后提交", '<a href="/hospital/mine">返回我的预约</a>', status=403)
+            return page("回 Super-Line 点同意就约上。", '<a href="/hospital/mine">返回我的预约</a>', status=403)
         return page(str(exc), '<a href="/hospital/mine">返回我的预约</a>', status=400)
     return RedirectResponse("/hospital/mine", status_code=303, headers=PRIVATE)
 

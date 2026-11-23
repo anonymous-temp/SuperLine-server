@@ -209,7 +209,7 @@ def normalize(raw):
         row["relevance_tier"] = raw["relevance_tier"]
         row["topic_tags"] = strings(raw.get("topic_tags"))
     if row["registry"] == "chictr" and row.get("recruiting_raw") == "正在进行":
-        row["recruiting"] = "进行中（招募状态未确认）"
+        row["recruiting"] = "在进行，没写还招不招人"
     row["missing_fields"] = missing_fields(row)
     return row
 

@@ -72,7 +72,44 @@ the HTTP status, returns a fixed Chinese JSON error, and logs only call metadata
 | `/admin/` | S1 | operator console: clock (advance, rate), mint test confirm token, reset 周叔 to the seed, usage |
 | `/api/v1/*` | S1/S2/S3/C* | operator data APIs listed in 02, 05, 06 |
 
-Mobile pages: 360–430 px wide, system Chinese font stack, large type (≥ 17 px body) for a 68-year-old,
+Mobile pages: 360–430 px wide, system Chinese font stack, Mika body type (15.5 px) for a 68-year-old,
 no external network requests (fonts and libraries vendored), work inside Mika's WebView and a phone browser.
 S4's `superline/pages/` owns every patient page and data route under `/m/*`. S1's
 `/app/v1/page-link` only issues the signed entry URL.
+
+### Round 5 patient pages
+
+The embedded pages use the Mika 15.5 px body, 16 px page inset, 16 px cards and 52 px
+minimum rows. Keep the native title and the three web bottom tabs.
+
+- `GET /m/api/memory` adds `items`, sorted by the most recent write or edit, with
+  `{line_id, text, date, said: "you" | "chat", original?, pending}` per active item.
+  Treat `line_id` as opaque, including suffixes for clauses in an older compound record.
+  `date` is an ISO date or null. A pending item has no edit or forget action. The legacy
+  `groups`, `forgotten`, `syncing` and `synced_at` fields remain for transition.
+- `POST /m/api/memory/remember` is removed. Chat uses the existing `mem_remember` tool.
+  `POST /m/api/memory/edit` requires `line_id` and `text`; omitting `category` preserves
+  its current value. Forget returns `result.line_id` and `result.restorable`. Use that
+  returned ID with the existing restore route for the six-second undo affordance.
+- `GET /m/api/memory` adds `memory_enabled` (default true). Set it with
+  `POST /m/api/memory/use` and `{"enabled": false}` or `{"enabled": true}`. Changes
+  apply to subsequent chat writes and automatic learning. A disabled `mem_remember`
+  returns `data.status: "disabled"` and `data.save_stage: "not_remembered"`.
+- `POST /app/v1/turns` accepts optional `action: "delegated" | "booking" | "reminder"`
+  on a user message or on the turn envelope as a default. These messages are skipped by
+  automatic memory learning unless the patient expressly asks to remember them. Older clients
+  may omit the field.
+- `GET /m/api/foryou` returns at most three items each in `news` and `trials`, and
+  `news_more` and `trials_more` are the additional counts. Use `?all=news` or `?all=trials`
+  to expand that section. News adds `sentences` alongside `one_line`. Suggestions exclude
+  nonrecruiting and ineligible trials. `?trial_id=<registry ID>` reads an individual
+  `trial` with its available review and history, even if it does not belong in the feed.
+- `GET /m/api/trajectory` adds `labs`, recent dated lab rows with their numeric display
+  value in `detail` and unit, reference range when available, and source in `reference`.
+  `tasks` remains available for older consumers.
+- A successful `booking_submit` returns the existing `confirm.booking` card ID. Its
+  state is now `submitted`, with `booking_id`, `booking_ids`, `when`, `where`, and
+  `reminders` on the same card. Refresh by card ID and render one card for that ID.
+  This request no longer creates a separate `receipt` card.
+- A `chart.recovery` card also exposes `p25` and `p75` under `current` and, when
+  present, `scenario`. These are the 50% band bounds. The earlier quantiles remain.

@@ -70,7 +70,7 @@ def _settings():
 async def _search(endpoint, payload, *, timeout=None):
     settings = _settings()
     if settings is None:
-        raise RuleError("unavailable", "现在取不到 EviMed 的证据")
+        raise RuleError("unavailable", "资料暂时查不了。")
     base, key = settings
     if timeout is None:
         timeout = min(SEARCH_TIMEOUT, ENDPOINT_TIMEOUTS.get(endpoint, SEARCH_TIMEOUT))
@@ -79,18 +79,18 @@ async def _search(endpoint, payload, *, timeout=None):
             result = await client.post(f"{base}/review/api/{endpoint}", json=payload,
                                        headers={"Authorization": f"Bearer {key}"})
             if result.status_code == 429:
-                raise RuleError("rate_limited", "证据检索请求过多，请稍后再试", retry=True)
+                raise RuleError("rate_limited", "查的人有点多，等会儿再问我。", retry=True)
             result.raise_for_status()
             envelope = result.json()
             if isinstance(envelope, dict) and envelope.get("code") == 429:
-                raise RuleError("rate_limited", "证据检索请求过多，请稍后再试", retry=True)
+                raise RuleError("rate_limited", "查的人有点多，等会儿再问我。", retry=True)
             if not isinstance(envelope, dict) or envelope.get("code") != 200:
                 raise ValueError
             return envelope.get("data")
     except (TimeoutError, httpx.TimeoutException) as exc:
-        raise RuleError("unavailable", "EviMed 证据检索超时，请稍后再试", retry=True) from exc
+        raise RuleError("unavailable", "查得太慢没结果，等会儿再问我。", retry=True) from exc
     except (httpx.HTTPError, ValueError) as exc:
-        raise RuleError("unavailable", "现在取不到 EviMed 的证据", retry=True) from exc
+        raise RuleError("unavailable", "资料暂时查不了。", retry=True) from exc
 
 
 def _query(value):
@@ -278,7 +278,7 @@ async def label(patient, args):
     drug = _query(args["drug"])
     rows, truncated = _compact(await _nmpa(drug), "label", drug, 5, section=args.get("section", "all"))
     return {"data": {"source": "NMPA", "results": rows, "truncated": truncated},
-            "say": "检索结果来自说明书索引，请核对现行正式说明书。" if rows else "说明书索引没有返回这一项。"}
+            "say": "这是从说明书里查到的，以药盒里最新的说明书为准。" if rows else "说明书里没查到这一项。"}
 
 
 async def insurance(patient, args):
@@ -291,9 +291,9 @@ async def insurance(patient, args):
             evidence.append({"drug": row.get("genericNames"), "source_url": row.get("url"),
                              "updated_at": updated, "fields": fields})
     region = args.get("region")
-    say = "说明书索引没有提供医保或支付限制信息。"
+    say = "说明书资料里没写医保报销的事。"
     if evidence:
-        say = "查到了说明书索引中的医保或支付限制字段。当地报销政策请向医保部门核实。"
+        say = "查到了医保报销的说明。具体能报多少，问当地医保。"
     return {"data": {"source": "NMPA", "region": region, "results": evidence}, "say": say}
 
 

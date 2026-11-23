@@ -36,38 +36,36 @@ function mockPage(t, ids) {
 const json = data => ({ok: true, json: async () => data});
 
 test("trial cards render blocking and missing information in the professional details", async t => {
-  const nodes = mockPage(t, ["#status", "#news", "#trials"]);
+  const nodes = mockPage(t, ["#status", "#news", "#trials", "#page-loading", "#feed-content", "#news-section", "#trials-section", "#trial-notice", "#news-notice"]);
   globalThis.fetch = async () => json({trials: [
-    {title: "试验一", plain: "这项试验有两项阻碍。", match: {status: "done", label: "不符合", count_text: "9 条里 2 条不符合",
+    {title: "试验一", recruiting: "正在招人", plain: "这项试验有两项阻碍。", match: {status: "done", label: "不符合", count_text: "9 条里 2 条不符合",
       criteria: [
         {kind: "inclusion", text: "术后时间", verdict: "not-satisfied", reason: "超过规定时间"},
         {kind: "exclusion", text: "目前有感染", verdict: "satisfied", reason: "目前有感染"},
       ], open_questions: ["病理报告", "检查日期"]}},
-    {title: "试验二", plain: "初筛可能符合。", match: {status: "done", label: "符合", criteria: [
+    {title: "试验二", recruiting: "正在招人", plain: "初筛可能符合。", match: {status: "done", label: "符合", criteria: [
       {kind: "inclusion", text: "术后时间", verdict: "satisfied", reason: "在方案范围内"},
     ], open_questions: []}},
   ]});
   await import("../web/m/foryou.js");
   await setImmediate();
   const [blocked, clear] = nodes["#trials"].children;
-  assert.match(blocked.text, /不符合.*术后时间.*超过规定时间.*有排除情况.*目前有感染/);
+  assert.match(blocked.text, /不符合.*术后时间.*超过规定时间.*碰到排除条件.*目前有感染/);
   assert.match(blocked.text, /还缺什么：病理报告；检查日期/);
-  assert.ok(blocked.children.some(node => node.tag === "details"));
+  assert.ok(blocked.children[0].children.some(node => node.tag === "details"));
   assert.match(clear.text, /可能符合.*术后时间.*在方案范围内/);
   assert.doesNotMatch(clear.text, /还缺什么：/);
 });
 
-test("trajectory draws history before either stream or the peers response and coalesces stream redraws", async t => {
-  const nodes = mockPage(t, ["#status", "#forecast-status", "#recovery-chart", "#forecast-summary", "#peers-text", "#peers-chart", "#tasks"]);
-  const frames = [];
-  globalThis.requestAnimationFrame = callback => frames.push(callback);
+test("trajectory draws history before either stream or peers and draws only the median and interquartile band", async t => {
+  const nodes = mockPage(t, ["#status", "#forecast-status", "#recovery-chart", "#forecast-summary", "#peers-text", "#peers-chart", "#tasks", "#labs", "#page-loading", "#trajectory-content", "#peers-status"]);
   const peers = Promise.withResolvers();
   const streams = new Map();
   const requests = [];
   globalThis.fetch = async url => {
     requests.push(url);
     if (url === "/m/api/trajectory?include_peers=0") {
-      return json({history: [{value: 2}], tasks: [{label: "抽血", date: "2026-11-19"}]});
+      return json({history: [{value: 2}], tasks: [{id: "booking:B", kind: "lab", label: "抽血", date: "2026-11-19"}]});
     }
     if (url === "/m/api/trajectory/peers") return peers.promise;
     if (url.startsWith("/m/api/forecast?")) {
@@ -85,7 +83,7 @@ test("trajectory draws history before either stream or the peers response and co
   assert.match(chart.text, /过去 31 天/);
   assert.ok(chart.children.some(node => node.tag === "circle"));
   assert.match(nodes["#tasks"].text, /抽血/);
-  assert.equal(nodes["#peers-chart"].draws, 0);
+  assert.equal(nodes["#peers-chart"].draws, 1);
 
   const encoder = new TextEncoder();
   for (const stream of streams.values()) {
@@ -93,23 +91,22 @@ test("trajectory draws history before either stream or the peers response and co
   }
   await setImmediate();
   assert.equal(chart.draws, 1);
-  assert.equal(frames.length, 1);
-  frames.shift()();
-  assert.equal(chart.draws, 2);
-  assert.match(chart.text, /往后 26 周/);
-  assert.match(nodes["#forecast-status"].text, /已收到 6 条/);
+  assert.match(nodes["#forecast-status"].text, /正在算/);
+  assert.equal(chart.children.find(node => node.tag === "g").children.length, 0);
 
-  peers.resolve(json({peers: {text: "估计位置", position: {percentile: 75}}}));
+  peers.resolve(json({ok: true, peers: {text: "估计位置", position: {percentile: 75}}}));
   for (const stream of streams.values()) {
-    stream.enqueue(encoder.encode('{"type":"summary","goal":{"weeks_to_goal":{"median":9}}}\n{"type":"end"}\n'));
+    stream.enqueue(encoder.encode('{"type":"summary","quantiles":{"p25":[2,1],"p50":[2,1.5],"p75":[2,2]},"goal":{"weeks_to_goal":{"median":9}}}\n{"type":"end"}\n'));
     stream.close();
   }
   await setImmediate();
-  assert.equal(frames.length, 1);
-  frames.shift()();
-  assert.equal(chart.draws, 3);
-  assert.match(nodes["#forecast-summary"].text, /估计约 9 周后/);
+  assert.equal(chart.draws, 2);
+  const paths = chart.children.find(node => node.tag === "g").children;
+  assert.equal(paths.filter(node => node.tag === "polygon").length, 2);
+  assert.equal(paths.filter(node => node.tag === "path").length, 2);
+  assert.match(chart.text, /往后 26 周/);
+  assert.match(nodes["#forecast-summary"].text, /大约 9 周能做到/);
   assert.equal(nodes["#forecast-status"].textContent, "");
-  assert.equal(nodes["#forecast-status"].hidden, true);
+  assert.equal(nodes["#forecast-status"].children.length, 0);
   assert.match(nodes["#peers-text"].text, /估计位置/);
 });

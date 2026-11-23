@@ -146,7 +146,44 @@ def looks_like_ledger_fact(text: str) -> bool:
     return bool(_LEDGER_NUMBER.search(text) or _LEDGER_TERMS.search(text) or _CHECKIN_COUNT.search(text))
 
 
-LEDGER_REFUSAL = "这是病程数据（数值、剂量、化验或用药），不记在记忆里，请改用 ledger_add 记进账本。"
+LEDGER_REFUSAL = "数字、化验和用药我记在健康记录里，不放进记忆。"
+
+_EXPLICIT_MEMORY = re.compile(r"记住|帮我记|别忘|记一下|记下来")
+_REPEATED = re.compile(r"每天|每[次周月早晚]|以后|总是|一直|通常|平时|习惯|偏好|一律|固定")
+_ONE_OFF = re.compile(
+    r"(?:定|设|调|开|加).{0,24}(?:闹钟|计时器|提醒)|(?:闹钟|计时器).{0,12}(?:定|设|调|放在)|"
+    r"(?:帮我|给我|请|要求).{0,18}(?:提醒|预约|约号|约.{0,8}(?:抽血|打针|检查|复诊)|打开|查一下|打电话)|"
+    r"(?:明[早天晚]|后天|次日|今天|下周|\d+点).{0,20}(?:提醒|闹钟|预约|约.{0,8}(?:抽血|打针|复诊))"
+)
+_ISO_DAY = re.compile(r"\b\d{4}-(\d{2})-(\d{2})(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?")
+
+
+def looks_like_one_off_request(text, action=None):
+    if _EXPLICIT_MEMORY.search(text):
+        return False
+    return (action in {"delegated", "booking", "reminder"}
+            or bool(_ONE_OFF.search(text) and not _REPEATED.search(text)))
+
+
+def memory_sentences(text, *, distilled=False):
+    """Turn legacy clauses into independently displayable statements."""
+    from ..medical.patient_copy import plain_text
+
+    text = re.sub(r"[（(](?:[^()（）]*)(?:提出|要求|提到|说过|\d{4}-\d{2}-\d{2})[^()（）]*[）)]", "", text)
+    lines = []
+    for sentence in re.split(r"[；;。！？!?\n]+", text):
+        sentence = re.sub(r"^\s*(?:[-*•]|\d+[.、])\s*", "", sentence.strip())
+        if not sentence or (distilled and looks_like_one_off_request(sentence)):
+            continue
+        sentence = re.sub(r"^(?:用户|患者|他)\s*[：:，,]?\s*", "", sentence)
+        sentence = re.sub(r"^有(.+)的习惯$", r"\1", sentence)
+        sentence = re.sub(r"^(?:请|帮我|请帮我)?记住[：:，, ]*", "", sentence)
+        sentence = sentence.replace("预约时间偏好", "偏好")
+        sentence = _ISO_DAY.sub(lambda match: f"{int(match[1])} 月 {int(match[2])} 日", sentence)
+        sentence = plain_text(sentence).strip(" ，,：:。")
+        if sentence and sentence not in lines:
+            lines.append(sentence)
+    return lines
 
 
 def _strip_prefix(line_id: str) -> str:
@@ -236,6 +273,7 @@ def _line_from_record(patient: str, rec: dict) -> dict:
         "text": text,
         "category": category,
         "created_at": to_cn_iso(rec.get("createdAt")) or to_cn_iso(when),
+        "updated_at": to_cn_iso(rec.get("updatedAt")),
         "source": {"date": day_of(when), "text": (src or {}).get("text")},
         "message_id": mid,
         "version": rec.get("version"),
@@ -466,7 +504,7 @@ class PlatformAdapter:
     async def _records(self, subject: str) -> list[dict]:
         data = await self._request("GET", "/records", subject, params={"pageSize": 200}, expected=list)
         records = _rows(data, {"id": str}, {"value": str, "summary": str, "kind": str, "status": str,
-                                             "createdAt": str, "version": int, "evidence": list})
+                                             "createdAt": str, "updatedAt": str, "version": int, "evidence": list})
         for record in records:
             for item in _rows(record.get("evidence") or [], {}, {"externalSource": dict, "observedAt": str}):
                 _fields(item.get("externalSource") or {}, {}, {"client": str, "messageId": str, "saidAt": str})
@@ -507,7 +545,7 @@ class PlatformAdapter:
         await self._ensure_subject(subject)
         save_source(subject, message_id, session_id, statement, said_at, category)
         data = await self._request("POST", "/remember", subject, json_body={
-            "statement": statement,
+            "statement": text.strip() or statement,
             "source": {"client": CLIENT, "sessionId": session_id, "messageId": message_id, "saidAt": said_at}})
         try:
             state = _fields(data.get("pending"), {"state": str})["state"]
@@ -684,7 +722,8 @@ class PlatformAdapter:
 def patient_messages(turn: list[dict]) -> list[dict]:
     """Retain the patient's non-ledger statements and their original timestamps."""
     return [message for message in turn or [] if message.get("role") == "user"
-            and (text := (message.get("text") or "").strip()) and not looks_like_ledger_fact(text)]
+            and (text := (message.get("text") or "").strip()) and not looks_like_ledger_fact(text)
+            and not looks_like_one_off_request(text, message.get("action"))]
 
 
 # --------------------------------------------------------------------------- fake adapter
@@ -850,7 +889,10 @@ class FakeAdapter:
             text = message["text"].strip()
             key = hashlib.sha256(f"turn:{job}:{i}:0".encode()).hexdigest()
             said_at = message.get("ts") if request_id is not None else None
-            result = await self.remember(subject, text, None, text, request_id=key, said_at=said_at)
+            statement = "；".join(memory_sentences(text, distilled=True))
+            if not statement:
+                continue
+            result = await self.remember(subject, statement, None, text, request_id=key, said_at=said_at)
             completed = completed and result["state"] == "completed"
             if result["_line"]:
                 record_ids.append(_strip_prefix(result["_line"]["line_id"]))

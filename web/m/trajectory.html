@@ -6,51 +6,56 @@
   <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
   <title>我的轨迹 · Super-Line</title>
-  <link rel="stylesheet" href="/static/m/pages.css?v=4&amp;r=15">
-  <link rel="modulepreload" href="/static/m/api.js?v=4&amp;r=10">
-  <link rel="modulepreload" href="/static/m/chart.js?v=4&amp;r=10">
+  <link rel="stylesheet" href="/static/m/pages.css?v=5">
+  <link rel="modulepreload" href="/static/m/api.js?v=5">
+  <link rel="modulepreload" href="/static/m/chart.js?v=5">
 </head>
 <body>
-  <header class="page-head">
-    <h1>我的轨迹</h1>
-  </header>
   <main>
-    <p id="status" class="status" role="status" aria-live="polite">正在读取记录…</p>
-    <section class="card" aria-labelledby="recovery-title">
-      <div class="section-title">
-        <h2 id="recovery-title">恢复曲线</h2>
-        <span class="badge">估计</span>
-      </div>
-      <div class="legend" aria-label="图例">
-        <span><i class="line history"></i>已经记录</span>
-        <span><i class="line current"></i>照现在这样（估计）</span>
-        <span><i class="line training"></i>每天练满三组（估计）</span>
-      </div>
-      <svg id="recovery-chart" class="chart" viewBox="0 0 640 330" role="img" aria-label="每天垫片数历史和两种恢复估计"></svg>
-      <p id="forecast-status" class="status" role="status" aria-live="polite">正在计算估计路径…</p>
-      <div id="forecast-summary" class="summary-grid"></div>
-    </section>
-
-    <section class="card" aria-labelledby="peers-title">
-      <div class="section-title">
-        <h2 id="peers-title">和相近的人比</h2>
-        <span class="badge">估计</span>
-      </div>
-      <p id="peers-text">正在读取同伴比较…</p>
-      <svg id="peers-chart" class="peer-chart" viewBox="0 0 600 130" role="img" aria-label="在相近患者中的恢复位置估计"></svg>
-    </section>
-
-    <section class="card" aria-labelledby="tasks-title">
-      <h2 id="tasks-title">要办的和办好的</h2>
-      <ul id="tasks" class="task-list"></ul>
-    </section>
-    <p class="page-footnote">曲线和比较均为估计，仅供参考，诊疗听医生的。</p>
+    <div id="page-loading" class="progress-dots" role="status" aria-label="正在打开"><i></i><i></i><i></i></div>
+    <div id="status"></div>
+    <div id="trajectory-content" hidden>
+      <section class="card" aria-labelledby="recovery-title">
+        <div class="card-body">
+          <div class="section-title">
+            <h2 id="recovery-title">恢复曲线</h2>
+            <span class="badge">估计</span>
+          </div>
+          <div class="legend" aria-label="图例">
+            <span><i class="line history"></i>已经记录</span>
+            <span><i class="line current"></i>照现在这样</span>
+            <span><i class="line training"></i>每天练满三组</span>
+          </div>
+          <svg id="recovery-chart" class="chart" role="img" aria-label="每天用垫数和往后的变化"></svg>
+          <div id="forecast-status"></div>
+        </div>
+        <div id="forecast-summary"></div>
+      </section>
+      <section class="card" aria-labelledby="peers-title">
+        <div class="card-body">
+          <h2 id="peers-title">和你差不多的人</h2>
+          <p id="peers-text"></p>
+          <div id="peers-status"></div>
+          <svg id="peers-chart" class="peer-chart" role="img" aria-label="用垫数比较"></svg>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="recent-title">
+        <div class="card-body"><h2 id="recent-title">最近的事</h2></div>
+        <div class="group-section">
+          <h3 class="group-label">要办的</h3>
+          <ul id="tasks" class="task-list"></ul>
+          <h3 class="group-label">最近化验</h3>
+          <ul id="labs" class="task-list"></ul>
+        </div>
+      </section>
+      <p class="page-footnote">怎么治听医生的。</p>
+    </div>
   </main>
   <nav class="bottom-nav" aria-label="我的页面">
     <a href="/m/trajectory" aria-current="page">我的轨迹</a>
     <a href="/m/memory">我的记忆</a>
     <a href="/m/foryou">给你看看</a>
   </nav>
-  <script type="module" src="/static/m/trajectory.js?v=4&amp;r=13"></script>
+  <script type="module" src="/static/m/trajectory.js?v=5"></script>
 </body>
 </html>

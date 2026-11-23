@@ -300,7 +300,7 @@ def test_I3_patient_page_writes_bypass_the_ledger_fact_filter(client):
     fake = M.FakeAdapter()
     use_memory(fake)
     t = page_token()
-    client.post(f"/m/api/memory/remember?t={t}", json={"text": "PSA 0.02 ng/ml", "category": "about"})
+    assert client.post(f"/m/api/memory/remember?t={t}", json={"text": "PSA 0.02 ng/ml", "category": "about"}).status_code == 404
     asyncio.run(fake.remember(PATIENT, "他喜欢下午散步", "habit", "我喜欢下午散步"))
     line = next(ln["line_id"] for ln in all_lines(asyncio.run(fake.list(PATIENT))) if "散步" in ln["text"])
     edited = client.post(f"/m/api/memory/edit?t={t}", json={"line_id": line, "text": "每天吃一片瑞维鲁胺 80mg", "category": "habit"})

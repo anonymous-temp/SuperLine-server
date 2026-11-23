@@ -5,15 +5,16 @@ import re
 from ... import ids
 from ..matching import review_display_value
 from . import screening
+from .sources import recruiting_label
 from .records import DISPLAY_FIELDS, EXTRAS, missing_fields, strings, title
 
-FIT = {"possible": "可能符合", "unknown": "还不确定", "ineligible": "初筛有不符合项"}
+FIT = {"possible": "可能符合", "unknown": "还说不准", "ineligible": "不符合"}
 RECRUIT_RANK = {value: n for n, value in enumerate(
-    ("招募中", "邀请入组", "尚未招募", "进行中（招募状态未确认）", "进行中（不再招募）"))}
+    ("正在招人", "只接受邀请", "还没开始招人", "在进行，没写还招不招人", "在进行，不再招人"))}
 FIT_RANK = {value: n for n, value in enumerate(FIT)}
 STUDY_TYPES = {"INTERVENTIONAL": "干预性研究", "OBSERVATIONAL": "观察性研究",
                "EXPANDED_ACCESS": "扩展用药研究"}
-NOT_PROVIDED = "初筛没给出"
+NOT_PROVIDED = "登记里没写"
 PROSTATE_DISEASE = re.compile(
     r"\bprostat(?:e|ic) (?:cancers?|carcinomas?|adenocarcinomas?|neoplasms?|and bladder cancers?)\b|"
     r"\b(?:m?CRPC|m?HSPC|m?CSPC)\b|\bPSA progression\b|前列腺(?:癌|腺癌|肿瘤)", re.I,
@@ -32,6 +33,14 @@ def concerns_prostate_cancer(row):
         return True
     return (not any(CANCER_CONDITION.search(condition) for condition in conditions)
             and any(PROSTATE_SURGERY.search(field) for field in conditions + titles))
+
+
+def recruiting_now(value):
+    return value in {"正在招人", "招募中", "RECRUITING"}
+
+
+def patient_fit(fit, recruiting):
+    return "unknown" if fit == "possible" and not recruiting_now(recruiting) else fit
 
 
 def sort_key(card):
@@ -55,7 +64,7 @@ def _description(row, result):
     description = (result or {}).get("what") or row["title_zh"]
     if not description:
         english = row.get("brief_title_en") or row["title_en"]
-        description = f"研究题目为《{english}》" if english else "这项研究的题目待补充"
+        description = f"研究题目为《{english}》" if english else "这项研究没写题目"
     return " ".join(description.split()).rstrip(" 。！？")
 
 
@@ -63,25 +72,25 @@ def _state(row, result):
     eligibility = row["eligibility"]
     description = _description(row, result)
     if not result:
-        reason = "缺登记库完整入排标准" if not screening.criteria_for(row) else "还需核对病历和入排标准"
-        return "unknown", "待判定", f"{description}。初筛待判定，{reason}。", [], [reason]
+        reason = "登记里没有完整的参加条件" if not screening.criteria_for(row) else "还要对照病历和参加条件看"
+        return "unknown", "还说不准", f"{description}。还没粗看，{reason}。", [], [reason]
     assessment = result["assessment"]
     blocks = [a["reason"] for a in assessment if a["effect"] == "blocks"]
     passed = [a["reason"] for a in assessment if a["effect"] == "pass"]
     needs = list(dict.fromkeys(a["needs"] for a in assessment if a["effect"] == "unknown" and a["needs"]))
     incomplete = any(eligibility.get(key) is None for key in ("inclusion", "exclusion"))
     if incomplete:
-        needs.append("缺登记库完整入排标准")
+        needs.append("登记里没有完整的参加条件")
     status = "ineligible" if blocks else ("unknown" if needs else "possible")
-    fit = {"ineligible": "初筛有不符合项", "unknown": "能否参加还需确认", "possible": "按已登记标准初筛可能符合"}[status]
+    fit = {"ineligible": "不符合", "unknown": "能不能参加还说不准", "possible": "按登记的条件粗看，可能符合"}[status]
     if needs:
         detail = needs[0].strip().rstrip(" 。！？")
         detail = NEEDS_PREFIX.sub("", detail) or detail
-        missing = detail if detail.startswith("缺") else f"需补充{detail}"
+        missing = detail if detail.startswith("缺") else f"还缺{detail}"
         plain = f"{description}。{fit}。{missing}。"
     else:
-        plain = f"{description}。{fit}，入组资格由研究医生确认。"
-    return status, "已初筛", plain, passed, needs
+        plain = f"{description}。{fit}。"
+    return status, "粗看过", plain, passed, needs
 
 
 def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None):
@@ -99,16 +108,21 @@ def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None)
     if "primary_endpoints_zh" in fields:
         card["primary_endpoints_zh"] = fields["primary_endpoints_zh"]
     fit, state, plain, why, needs = _state(card, result)
+    card["recruiting"] = recruiting_label(card.get("recruiting"))
     fit_label = FIT[fit]
     if match and match["status"] == "done" and not match.get("historical"):
         fit = {"eligible": "possible", "ineligible": "ineligible"}.get(match["verdict"], "unknown")
-        fit_label = "逐条核对不符合" if fit == "ineligible" else FIT[fit]
+        fit_label = "不符合" if fit == "ineligible" else FIT[fit]
         detail = match.get("count_text")
-        plain = f"{_description(card, result)}。逐条核对结果：{match['verdict_zh']}。"
+        plain = f"{_description(card, result)}。一条条对过：{match['verdict_zh']}。"
         if detail:
             plain += f"{detail}。"
         why = [c["reason"] or c["text"] for c in match["criteria"] if c["effect"] == "pass"]
         needs = match["open_questions"]
+    if not recruiting_now(card.get("recruiting")):
+        fit = patient_fit(fit, card.get("recruiting"))
+        fit_label = FIT[fit]
+        plain = f"{_description(card, result)}。{card['recruiting'] or '还不知道招不招人'}。"
     return {**card, "assessment": result["assessment"] if result else None, "assessment_status": state,
             "plain": plain, "fit_status": fit, "missing_fields": missing_fields(card), "match": match,
             "relevance_tier": row["relevance_tier"], "topic_tags": row["topic_tags"], "sources": row["sources"],

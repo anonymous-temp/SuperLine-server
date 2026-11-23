@@ -5,19 +5,20 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from superline import auth, clock, db, integrations
+from superline import auth, clock, db, ledger
 from superline.config import CONFIG
 from superline.integrations import base, frontier, memory
 from superline.tools import trials
 from superline.integrations.base import Unavailable
 from superline import pages
+from superline.ledger.seed import SURGERY_NAME
 
 PATIENT = "P000043"
 NEWS = [{"item_id": "fr:a1", "title": "术后恢复研究", "one_line": "研究观察了术后患者。",
          "source": "示例医学期刊", "url": "https://example.org/a1", "date": "2026-11-17",
          "relevance": 6, "pushed": True}]
-TRIALS = [{"trial_id": "NCT04972669", "title": "一项术后研究", "why": ["已经接受前列腺手术"],
-           "unknown": ["还缺最近的检查结果"], "next_step": "可以在 Super-Line 里确认后逐条核对。", "match": None}]
+TRIALS = [{"recruiting": "正在招人", "fit_status": "unknown", "trial_id": "NCT04972669", "title": "前列腺癌术后研究", "why": ["已经接受前列腺手术"],
+           "unknown": ["还缺最近的检查结果"], "next_step": "想细看，点同意。", "match": None}]
 
 
 @pytest.fixture
@@ -25,8 +26,9 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(CONFIG, "secrets_dir", tmp_path / "tokens")
     monkeypatch.setattr(CONFIG, "home", tmp_path)
     clock.init("2026-11-18T08:00:00+08:00")
+    ledger.add_fact(PATIENT, "point_182", SURGERY_NAME, "2026-08-23", "doc")
     monkeypatch.setattr(frontier, "foryou_view", lambda patient: NEWS)
-    monkeypatch.setattr(trials, "trials_view", lambda patient: {"trials": TRIALS, "notice": "最终能否参加由研究医生判断"})
+    monkeypatch.setattr(trials, "trials_view", lambda patient: {"trials": TRIALS, "notice": "能不能参加，最后由研究医生定"})
     return Starlette(routes=pages.routes())
 
 
@@ -34,16 +36,16 @@ def token(ttl=3600):
     return auth.mint_page_token(PATIENT, ttl_s=ttl)
 
 
-def test_memory_list_forget_restore_and_edit(app, monkeypatch):
+def test_memory_remember_route_removed_and_list_forget_restore_edit(app, monkeypatch):
     adapter = memory.FakeAdapter()
     monkeypatch.setattr(base, "get_memory", lambda: adapter)
     with TestClient(app) as client:
         assert client.get("/m/api/memory").status_code == 401
         assert client.get("/m/api/memory", params={"t": token(-1)}).status_code == 401
-        created = client.post("/m/api/memory/remember", params={"t": token()}, json={
-            "text": "喜欢早上散步", "category": "habit", "source_text": "我喜欢早上散步"})
-        assert created.status_code == 200, created.text
-        listed = client.get("/m/api/memory").json()
+        assert client.post("/m/api/memory/remember", params={"t": token()}, json={"text": "喜欢早上散步"}).status_code == 404
+        client.portal.call(pages.memory.remember_line, PATIENT, "喜欢早上散步", "habit", "我喜欢早上散步")
+        listed = client.get("/m/api/memory", params={"t": token()}).json()
+        assert [(item["text"], item["said"]) for item in listed["items"]] == [("喜欢早上散步", "you")]
         line = listed["groups"]["habit"][0]
         assert line["text"] == "喜欢早上散步"
         assert line["source"] == {"date": "2026-11-18", "text": "我喜欢早上散步"}
@@ -60,7 +62,7 @@ def test_memory_list_forget_restore_and_edit(app, monkeypatch):
         assert client.get("/m/api/memory").json()["groups"]["habit"][0]["text"] == "喜欢早上散步"
 
         edited = client.post("/m/api/memory/edit", json={
-            "line_id": line["line_id"], "text": "喜欢傍晚散步", "category": "habit", "source_text": "我喜欢傍晚散步"})
+            "line_id": line["line_id"], "text": "喜欢傍晚散步", "source_text": "我喜欢傍晚散步"})
         assert edited.status_code == 200, edited.text
         listed = client.get("/m/api/memory").json()
         assert [row["text"] for row in listed["groups"]["habit"]] == ["喜欢傍晚散步"]
@@ -92,7 +94,6 @@ def test_memory_edit_is_forget_then_remember(app, monkeypatch):
     ("/m/api/memory/forget", {"line_id": "mem:old"}),
     ("/m/api/memory/restore", {"line_id": "mem:old"}),
     ("/m/api/memory/edit", {"line_id": "mem:old", "text": "新内容"}),
-    ("/m/api/memory/remember", {"text": "新内容"}),
     ("/m/api/foryou/feedback", {"item_id": "fr:a1"}),
 ])
 def test_write_apis_require_valid_token(app, path, payload):
@@ -107,7 +108,7 @@ def test_foryou_data_has_sources_disclaimers_and_trial_notice(app):
     assert data["news"] == NEWS
     assert data["trials"] == TRIALS
     assert data["disclaimer"] == "这不是治疗建议"
-    assert "最终能否参加由研究医生判断" in data["notice"]
+    assert "能不能参加，最后由研究医生定" in data["notice"]
 
 
 def test_feedback_uses_frontier_logic_and_updates_push_row(app):
@@ -143,4 +144,4 @@ def test_unavailable_memory_does_not_invent_lines(app, monkeypatch):
     assert response.status_code == 200
     assert response.json()["groups"] == {"about": [], "habit": [], "doing": []}
     assert response.json()["syncing"] is False
-    assert response.json()["error"]["message"] == "云端暂时没连上，先显示本机记录"
+    assert response.json()["error"]["message"] == "这页没打开"

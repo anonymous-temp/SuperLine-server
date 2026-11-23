@@ -126,8 +126,9 @@ def test_r1_d02_page_memory_writes_bypass_c1_filter_and_events(client):
     try:
         r = client.post(f"/m/api/memory/remember?t={token}", json={"text": "PSA 0.03 ng/mL", "category": "about"})
         accepted = r.status_code == 200 and r.json().get("ok")
-        r2 = client.post(f"/m/api/memory/remember?t={token}", json={"text": "喜欢早上散步", "category": "habit"})
-        line_id = (r2.json().get("result") or {}).get("line_id")
+        assert r.status_code == 404
+        remembered = call(client, "mem_remember", {"request_id": "r1-memory-event", "text": "喜欢早上散步", "category": "habit"})
+        line_id = remembered["data"]["line_id"]
         if line_id:
             client.post(f"/m/api/memory/forget?t={token}", json={"line_id": line_id})
     finally:

@@ -6,40 +6,29 @@
   <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
   <title>我的记忆 · Super-Line</title>
-  <link rel="stylesheet" href="/static/m/pages.css?v=4&amp;r=15">
+  <link rel="stylesheet" href="/static/m/pages.css?v=5">
 </head>
 <body>
-  <header class="page-head">
-    <h1>我的记忆</h1>
-  </header>
   <main>
-    <p id="sync-status" class="status quiet" role="status">正在读取记忆…</p>
-    <p id="status" class="status" role="status" hidden></p>
-    <details class="card" id="remember-panel">
-      <summary>记一件事</summary>
-      <form id="remember-form" class="edit-form" method="post">
-        <label>要记的内容<textarea name="text" maxlength="200" required></textarea></label>
-        <label>放在哪一组
-          <select name="category">
-            <option value="about">关于我</option>
-            <option value="habit">我的习惯</option>
-            <option value="doing">我在办的事</option>
-          </select>
-        </label>
-        <div class="card-actions"><button type="submit" class="primary">记下</button></div>
-      </form>
-    </details>
-    <div id="memory-groups"></div>
-    <section class="card forgotten-card" aria-labelledby="forgotten-title">
-      <h2 id="forgotten-title">已忘掉的</h2>
-      <div id="forgotten"></div>
+    <div id="page-loading" class="progress-dots" role="status" aria-label="正在打开"><i></i><i></i><i></i></div>
+    <div id="status"></div>
+    <section id="memory-content" aria-labelledby="memory-title" hidden>
+      <h2 id="memory-title" class="group-label">小茵记得的事</h2>
+      <div id="memory-list" class="card"></div>
+      <p class="page-footnote">想让小茵记住什么，聊天时说“记住……”就行。</p>
+      <label class="card row memory-toggle">
+        <span class="row-title">让小茵记住聊过的事</span>
+        <input id="memory-enabled" type="checkbox" role="switch">
+      </label>
     </section>
   </main>
+  <div id="snackbar" class="snackbar" hidden><span id="snackbar-text" role="status"></span></div>
+  <dialog id="memory-sheet" class="action-sheet" aria-label="这条记忆"></dialog>
   <nav class="bottom-nav" aria-label="我的页面">
     <a href="/m/trajectory">我的轨迹</a>
     <a href="/m/memory" aria-current="page">我的记忆</a>
     <a href="/m/foryou">给你看看</a>
   </nav>
-  <script type="module" src="/static/m/memory.js?v=4&amp;r=16"></script>
+  <script type="module" src="/static/m/memory.js?v=5"></script>
 </body>
 </html>

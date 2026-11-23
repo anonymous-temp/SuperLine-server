@@ -6,29 +6,31 @@
   <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
   <title>给你看看 · Super-Line</title>
-  <link rel="stylesheet" href="/static/m/pages.css?v=4&amp;r=15">
+  <link rel="stylesheet" href="/static/m/pages.css?v=5">
 </head>
 <body>
-  <header class="page-head">
-    <h1>给你看看</h1>
-  </header>
   <main>
-    <p id="status" class="status" role="status" aria-live="polite">正在读取内容…</p>
-    <section aria-labelledby="news-title">
-      <h2 id="news-title" class="outside-title">新进展</h2>
-      <div id="news"></div>
-    </section>
-    <section aria-labelledby="trials-title">
-      <h2 id="trials-title" class="outside-title">临床试验</h2>
-      <div id="trials"></div>
-    </section>
-    <p class="page-footnote">内容来自公开登记库和文献，仅供参考，诊疗听医生的。</p>
+    <div id="page-loading" class="progress-dots" role="status" aria-label="正在打开"><i></i><i></i><i></i></div>
+    <div id="status"></div>
+    <div id="feed-content" hidden>
+      <section id="news-section" aria-labelledby="news-title">
+        <h2 id="news-title" class="group-label">和你有关的新进展</h2>
+        <div id="news"></div>
+      </section>
+      <section id="trials-section" aria-labelledby="trials-title">
+        <h2 id="trials-title" class="group-label">可能适合你的试验</h2>
+        <div id="trials"></div>
+      </section>
+      <p id="trial-notice" class="page-footnote" hidden></p>
+      <p id="news-notice" class="page-footnote">这不是治疗建议。</p>
+    </div>
   </main>
+  <dialog id="news-sheet" class="action-sheet" aria-label="这条新进展"></dialog>
   <nav class="bottom-nav" aria-label="我的页面">
     <a href="/m/trajectory">我的轨迹</a>
     <a href="/m/memory">我的记忆</a>
     <a href="/m/foryou" aria-current="page">给你看看</a>
   </nav>
-  <script type="module" src="/static/m/foryou.js?v=4&amp;r=16"></script>
+  <script type="module" src="/static/m/foryou.js?v=5"></script>
 </body>
 </html>

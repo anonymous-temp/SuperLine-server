@@ -72,13 +72,13 @@ def _slot_error(service, day, time, doctor, options, *, conn, now):
     reason = capacity.closed_reason(day, service, doctor)
     if not reason:
         if day < now.date() or (day == now.date() and time <= now.strftime("%H:%M")):
-            reason = "这个时段已经过去。"
+            reason = "这个时间已经过了。"
         elif time not in capacity.SERVICES[service]["times"]:
-            reason = "这个时间不在该项目的预约时段内。"
+            reason = "这个时间约不了。"
         elif doctor and capacity.DOCTORS[doctor]["hours"][day.weekday()] != ("am" if time < "12:00" else "pm"):
-            reason = "这位医生在该时段没有门诊。"
+            reason = "这位医生这个时间不出诊。"
         else:
-            reason = "这个时段已约满。"
+            reason = "这个时间约满了。"
     alternatives = []
     start = max(day, now.date())
     for offset in range(15):
@@ -100,7 +100,7 @@ def _slot_error(service, day, time, doctor, options, *, conn, now):
         f"{item['date']} {weekday(date.fromisoformat(item['date']))} {item['time']}" for item in alternatives
     )
     message = f"{day.isoformat()} {weekday(day)} {time}，{reason}"
-    message += f"最近可约时段：{detail}。" if detail else "未来两周内没有可约时段。"
+    message += f"最近能约的有：{detail}。" if detail else "两周内都约不上。"
     return ledger.RuleError("invalid_argument", message, closed_reason=reason, available_times=alternatives,
                             date=day.isoformat(), weekday=weekday(day))
 
@@ -109,7 +109,7 @@ def proposal(patient, ref, *, conn=None):
     conn = conn or db.connect()
     row = conn.execute("SELECT * FROM proposals WHERE id=? AND patient=?", (ref, patient)).fetchone()
     if row is None:
-        raise ledger.RuleError("not_found", "找不到这份预约单")
+        raise ledger.RuleError("not_found", "这次的预约找不到了")
     status = row["status"]
     if status == "held" and row["expires_at"] <= clock.real.iso():
         status = "expired"
@@ -119,6 +119,12 @@ def proposal(patient, ref, *, conn=None):
             item["weekday"] = weekday(date.fromisoformat(item["date"]))
     return {"proposal_id": ref, "status": status, "items": items, "expires_at": row["expires_at"],
             "booking_ids": json.loads(row["booking_ids"] or "[]")}
+
+
+def _booking_title(items, placed):
+    names = {"lab": "抽血", "inject": "打针", "clinic": "复诊"}
+    label = "、".join(dict.fromkeys(names[item["service"]] for item in items))
+    return f"约好了 · {label}" if placed else f"约{label} · 等你点同意"
 
 
 def propose(patient, args):
@@ -160,10 +166,10 @@ def propose(patient, args):
                      (ref, patient, json.dumps(items, ensure_ascii=False), clock.real.iso(now), expires))
         data = {"proposal_id": ref, "status": "awaiting_confirmation", "items": items, "expires_at": expires,
                 "total_on_site_min_est": capacity.simulate(items)["minutes_median"],
-                "what_happens": "确认后预约生效，请按时到院。"}
-        card = store.create_card(patient, "confirm.booking", "请确认预约", data, conn=conn)
+                "what_happens": "点同意就约好了，记得按时去。"}
+        card = store.create_card(patient, "confirm.booking", _booking_title(items, False), data, conn=conn)
         days = "、".join(dict.fromkeys(f"{item['date']} {item['weekday']}" for item in items))
-        return {"data": data, "card": card, "say": f"{days} 的时段已保留，预约方案在确认卡上。"}
+        return {"data": data, "card": card, "say": f"{days} 的号先帮你留着，看下面卡片，点同意就约上。"}
 
     result = ledger.write(patient, args["request_id"], "booking_propose", operation, arguments=args)
     activity.refresh(patient)
@@ -191,16 +197,27 @@ def submit(patient, args):
         conn.execute("UPDATE proposals SET status='submitted',booking_ids=? WHERE id=?",
                      (json.dumps(booking_ids), ref))
         receipt = {
-            "what": "临江医院预约已提交", "when": f"{draft['items'][0]['date']} {draft['items'][0]['time']}",
+            "what": "临江医院约好了", "when": f"{draft['items'][0]['date']} {draft['items'][0]['time']}",
             "where": "临江医院", "booking_id": booking_ids[0], "booking_ids": booking_ids,
             "reminders": [item["prep"] for item in draft["items"]], "items": draft["items"],
         }
-        card = store.create_card(patient, "receipt", "预约已提交", receipt, conn=conn)
+        title = _booking_title(draft["items"], True)
+        current = conn.execute("""SELECT id, data_json FROM cards
+            WHERE patient=? AND type='confirm.booking' AND json_extract(data_json, '$.proposal_id')=?
+            ORDER BY created_at DESC, id LIMIT 1""", (patient, ref)).fetchone()
+        data = {**(json.loads(current["data_json"]) if current else {}), **receipt,
+                "proposal_id": ref, "status": "submitted", "what_happens": "约好了，记得按时去。"}
+        if current:
+            card = current["id"]
+            conn.execute("UPDATE cards SET title=?, data_json=? WHERE id=?",
+                         (title, json.dumps(data, ensure_ascii=False), card))
+        else:
+            card = store.create_card(patient, "confirm.booking", title, data, conn=conn)
         effects.append({"kind": "xiaoyin.task_done", "source": "app", "actor": {"type": "xiaoyin", "id": "xiaoyin"},
                         "target": {"type": "patient", "id": patient}, "data": {"task": "booking", "receipt_card": card},
                         "text": "小茵已提交临江医院预约。"})
         return {"data": {"proposal_id": ref, "booking_ids": booking_ids, "status": "submitted"},
-                "card": card, "say": "预约已提交，请按时到院。"}
+                "card": card, "say": "约好了，请按时到院。"}
 
     result = ledger.write(patient, args["request_id"], "booking_submit", operation, arguments=args)
     activity.refresh(patient)

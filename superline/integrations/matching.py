@@ -47,14 +47,14 @@ VERDICTS = {"eligible": "eligible", "ineligible": "ineligible", "uncertain": "un
 CRIT = {"satisfied": "met", "not-satisfied": "not_met", "unknown": "uncertain"}
 EFFECTS = ("pass", "blocks", "unknown")
 FAILURE_MESSAGES = {
-    "vcr_not_enabled": "试验核对服务暂时未开通。",
-    "unavailable": "现在取不到试验核对服务，请稍后再试。",
-    "runtime_limit_exceeded": "试验核对服务正忙，请稍后再试。",
-    "runtime_cleanup_pending": "上一次试验核对仍在清理，请稍后再试。",
-    "project_limit_exceeded": "试验核对的项目数量已达上限，请稍后再试。",
-    "agent_run_active": "试验核对服务正忙，请稍后再试。",
-    "run_timeout": "试验核对超时，请稍后再试。",
-    "report_missing": "这次核对没有生成报告，可以重新核对。",
+    "vcr_not_enabled": "试验核对暂时用不了。",
+    "unavailable": "试验核对暂时用不了，等会儿再试。",
+    "runtime_limit_exceeded": "核对的人有点多，等会儿再试。",
+    "runtime_cleanup_pending": "上一次核对还没收尾，等会儿再试。",
+    "project_limit_exceeded": "核对的人有点多，等会儿再试。",
+    "agent_run_active": "核对的人有点多，等会儿再试。",
+    "run_timeout": "这次核对太久没结果，等会儿再试。",
+    "report_missing": "这次没核对出结果，可以再试一次。",
 }
 
 DONE_HOOKS: list[Callable[[dict], Any]] = []     # called with the finished job dict (done or failed)
@@ -529,7 +529,7 @@ def _registered_text(text, kind, registry):
 
 
 def failure_message(code):
-    return FAILURE_MESSAGES.get(code, "这次试验核对没能完成，请稍后再试。")
+    return FAILURE_MESSAGES.get(code, "这次没核对完，等会儿再试。")
 
 
 def criterion_needs(trial, criterion_id, text, kind):
@@ -544,7 +544,7 @@ def criterion_needs(trial, criterion_id, text, kind):
             need = criterion.get("needs_zh") or ATTR_NEEDS.get(criterion.get("attr"))
             if need and need not in needs:
                 needs.append(need)
-    return "、".join(needs) or "请研究医生核对这条标准所需的资料"
+    return "、".join(needs) or "这条要研究医生看资料来定"
 
 
 def map_report(report: dict, trial_id: str, trial: dict | None = None) -> dict:

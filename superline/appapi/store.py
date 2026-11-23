@@ -2,6 +2,7 @@
 import json
 
 from .. import clock, db, ids
+from ..medical.patient_copy import display_value, plain_text
 
 MESSAGE_FIELDS = "id, kind, speak, prompt_hint, card, priority, created_at, reminder_id"
 
@@ -19,8 +20,8 @@ def get_card(patient, card_id):
                                (card_id, patient)).fetchone()
     if row is None:
         return None
-    return {"card_id": row["id"], "type": row["type"], "title": row["title"], "created_at": row["created_at"],
-            "data": json.loads(row["data_json"])}
+    return {"card_id": row["id"], "type": row["type"], "title": plain_text(row["title"] or ""), "created_at": row["created_at"],
+            "data": display_value(json.loads(row["data_json"]))}
 
 
 def _inbox_id(conn):
@@ -52,7 +53,7 @@ def activate_due(conn, now):
     for row in conn.execute("SELECT * FROM reminders WHERE fired_at IS NULL AND at<=? ORDER BY at,id", (now,)).fetchall():
         if row["at"][:10] < now[:10]:
             when = row["at"][:16].replace("T", " ")
-            enqueue(row["patient"], "reminder", f"错过了 {when} 的提醒。",
+            enqueue(row["patient"], "reminder", f"{when} 的提醒晚到了：{row['text']}（speak 截在 120 字）",
                     f"这条提醒已错过，请告知原定时间。提醒原文：{row['text']}", priority="low", due_at=now, conn=conn,
                     reminder_id=row["id"])
         else:
@@ -80,4 +81,5 @@ def inbox(patient, since):
             conn.executemany("UPDATE inbox SET delivered_at=coalesce(delivered_at, ?) WHERE id=?",
                              ((clock.real.iso(), row["id"]) for row in rows))
     # The native app reconciles reminders by their server id; other kinds carry no reminder_id.
-    return [{k: v for k, v in dict(row).items() if k != "reminder_id" or v is not None} for row in rows]
+    return [{key: plain_text(value) if key == "speak" else value
+             for key, value in dict(row).items() if key != "reminder_id" or value is not None} for row in rows]

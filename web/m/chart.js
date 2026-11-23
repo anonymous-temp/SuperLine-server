@@ -71,9 +71,11 @@ export function axisTop(pastValues, forecasts) {
 
 export function drawRecovery(svg, history, forecasts) {
   clear(svg);
-  const width = 640, height = 330, left = 48, right = 18, top = 18, bottom = 55;
+  const width = Math.max(220, Math.round(svg.clientWidth || 320));
+  const height = 230, left = 32, right = 8, top = 12, bottom = 48;
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const past = history.filter(row => typeof row.value === "number" && Number.isFinite(row.value)).slice(-HISTORY_DAYS);
-  const hasFuture = Object.values(forecasts).some(f => f.paths.length || f.summary);
+  const hasFuture = Object.values(forecasts).some(f => f.summary?.quantiles?.p50?.some(Number.isFinite));
   const plotWidth = width - left - right;
   const historyWidth = hasFuture ? plotWidth * 0.4 : plotWidth;
   const todayX = left + historyWidth;
@@ -89,58 +91,56 @@ export function drawRecovery(svg, history, forecasts) {
   const ticks = new Set([0, 1, maxY, Math.round(maxY / 2)]);
   for (const tick of [...ticks].sort((a, b) => a - b)) {
     svg.append(node("line", {x1: left, y1: y(tick), x2: width - right, y2: y(tick),
-      class: "grid", ...(tick === 1 ? {"stroke-dasharray": "6 5"} : {})}));
-    text(svg, left - 10, y(tick) + 6, `${tick}片`, {"text-anchor": "end", class: "axis-label"});
+      class: tick === 1 ? "target-line" : "grid", ...(tick === 1 ? {"stroke": "var(--ink3)", "stroke-dasharray": "2 4"} : {})}));
+    text(svg, left - 6, y(tick) + 4, `${tick}片`, {"text-anchor": "end", class: "axis-label"});
   }
-  text(svg, left, height - 14, "过去 31 天：每天", {class: "axis-label"});
+  text(svg, left, height - 14, "过去 31 天（按天）", {class: "axis-label"});
   if (hasFuture) {
-    svg.append(node("line", {x1: todayX, y1: top, x2: todayX, y2: height - bottom, stroke: "var(--ink2)",
-      "stroke-width": 2, "stroke-dasharray": "3 4"}));
+    svg.append(node("line", {x1: todayX, y1: top, x2: todayX, y2: height - bottom, stroke: "var(--hair)",
+      "stroke-width": 1}));
     text(svg, todayX, height - bottom + 22, "今天", {"text-anchor": "middle", style: "font-weight:700"});
-    text(svg, width - right, height - 14, `往后 ${SHOW_WEEKS} 周：每周 · 估计`, {"text-anchor": "end", class: "axis-label"});
+    text(svg, width - right, height - 14, `往后 ${SHOW_WEEKS} 周（按周）`, {"text-anchor": "end", class: "axis-label"});
   }
 
   const clipped = node("g", {"clip-path": "url(#plot-clip)"});
   svg.append(clipped);
   for (const [name, forecast] of Object.entries(forecasts)) {
     const q = forecast.summary?.quantiles;
-    if (q) band(clipped, q.p10, q.p90, projectFuture, COLORS[name]);
+    if (q) band(clipped, q.p25?.slice(0, SHOW_WEEKS + 1), q.p75?.slice(0, SHOW_WEEKS + 1), projectFuture, COLORS[name]);
   }
   for (const [name, forecast] of Object.entries(forecasts)) {
-    const stride = Math.max(1, Math.ceil(forecast.paths.length / 160));
-    forecast.paths.forEach((values, index) => {
-      if (index % stride === 0) {
-        for (const points of segments(values.slice(0, SHOW_WEEKS + 1), projectFuture)) path(clipped, points, COLORS[name], 1.5, .14);
-      }
-    });
     const q = forecast.summary?.quantiles;
-    if (q) for (const points of segments((q.p50 || []).slice(0, SHOW_WEEKS + 1), projectFuture)) path(clipped, points, COLORS[name], 4, 1);
+    if (q) {
+      const dash = name === "training" ? "6 3" : null;
+      for (const points of segments((q.p50 || []).slice(0, SHOW_WEEKS + 1), projectFuture)) {
+        path(clipped, points, COLORS[name], 2, 1, dash);
+      }
+    }
   }
   if (past.length) {
     const points = past.map((row, index) => [xPast(index), y(row.value)]);
-    path(svg, points, COLORS.history, 2.5);
-    for (const point of points) svg.append(node("circle", {cx: point[0], cy: point[1], r: 4, fill: COLORS.history}));
+    path(svg, points, COLORS.history, 2);
+    for (const point of points) svg.append(node("circle", {cx: point[0], cy: point[1], r: 2.5, fill: COLORS.history}));
   }
-  if (!past.length && !hasFuture) text(svg, width / 2, height / 2, "现在没有可画的记录", {"text-anchor": "middle"});
+  if (!past.length && !hasFuture) text(svg, width / 2, height / 2, "还没有记录", {"text-anchor": "middle"});
 }
 
 export function drawPeers(svg, percentile) {
   clear(svg);
-  const left = 34, right = 34, y = 64, width = 600;
-  text(svg, left, 26, "用垫更多", {class: "axis-label"});
-  text(svg, width - right, 26, "用垫更少", {"text-anchor": "end", class: "axis-label"});
-  svg.append(node("line", {x1: left, y1: y, x2: width - right, y2: y, stroke: "var(--ink3)", "stroke-width": 12,
-    "stroke-linecap": "round"}));
-  for (const value of [0, 50, 100]) {
-    const x = left + (width - left - right) * value / 100;
-    text(svg, x, 112, `${value}%`, {"text-anchor": "middle", class: "axis-label"});
-  }
+  const width = Math.max(220, Math.round(svg.clientWidth || 320));
+  const left = 11, right = width - 11, y = 36;
+  svg.setAttribute("viewBox", `0 0 ${width} 51`);
   if (typeof percentile !== "number" || !Number.isFinite(percentile)) {
-    text(svg, width / 2, y + 7, "现在取不到位置", {"text-anchor": "middle", fill: "var(--ink2)"});
+    svg.hidden = true;
     return;
   }
+  svg.hidden = false;
+  text(svg, left, 15, "用垫多");
+  text(svg, right, 15, "用垫少", {"text-anchor": "end"});
+  svg.append(node("line", {x1: left, y1: y, x2: right, y2: y, stroke: "var(--fill)", "stroke-width": 6,
+    "stroke-linecap": "round"}));
   const bounded = Math.max(0, Math.min(100, percentile));
-  const x = left + (width - left - right) * bounded / 100;
-  svg.append(node("circle", {cx: x, cy: y, r: 16, fill: "var(--accent)", stroke: "var(--on-accent)", "stroke-width": 4}));
-  text(svg, x, y + 7, "我", {"text-anchor": "middle", fill: "var(--on-accent)", style: "font-weight:800"});
+  const x = left + (right - left) * bounded / 100;
+  svg.append(node("circle", {cx: x, cy: y, r: 8, fill: "var(--accent)"}));
+  text(svg, x, y + 3.5, "我", {"text-anchor": "middle", class: "peer-marker"});
 }

@@ -67,7 +67,8 @@ def test_foryou_returns_ranked_30_day_news_with_push_flags(s1_home, wall):
         ])
         db.connect().execute("INSERT INTO frontier_pushes(patient,item_id,pushed_at) VALUES(?,?,?)",
                              (PATIENT, "fr:s56-lower", clock.real.iso()))
-        news = [row for row in get_page(client, "foryou")["news"] if row["item_id"].startswith("fr:s56-")]
+        get_page(client, "foryou")
+        news = [row for row in client.get("/m/api/foryou?all=news").json()["news"] if row["item_id"].startswith("fr:s56-")]
         assert [row["item_id"] for row in news] == ["fr:s56-higher", "fr:s56-lower"]
         assert news[0]["relevance"] > news[1]["relevance"]
         assert [row["pushed"] for row in news] == [False, True]
@@ -286,15 +287,15 @@ def test_restart_retries_exhausted_transient_turns(s1_home, wall, monkeypatch):
         assert len(platform.episode_requests) == 6 and platform.confirm_requests == ["cand-6"]
 
 
-def test_explicit_remember_tool_and_page_still_use_remember(s1_home, wall, monkeypatch):
+def test_explicit_remember_tool_stays_and_page_write_is_removed(s1_home, wall, monkeypatch):
     platform = MemoryPlatform(monkeypatch)
     with TestClient(create_app()) as client:
         result = call(client, "mem_remember", {"request_id": "s56b-remember", "text": "我喜欢早上散步"})
         assert result["data"]["status"] == "remembered"
         get_page(client, "memory")
         response = client.post("/m/api/memory/remember", json={"text": "我不吃辣"})
-        assert response.is_success, response.text
-        assert [item["statement"] for item in platform.remember_requests] == ["我喜欢早上散步", "我不吃辣"]
+        assert response.status_code == 404
+        assert [item["statement"] for item in platform.remember_requests] == ["我喜欢早上散步"]
         assert platform.episode_requests == []
 
 
@@ -349,7 +350,7 @@ def test_memory_page_reads_mirror_then_refreshes_from_platform(s1_home, wall, mo
         assert get_page(client, "memory")["syncing"]
         offline = settled(client)
         assert offline["groups"] == online["groups"]
-        assert "先显示本机记录" in offline["error"]["message"]
+        assert offline["error"]["message"] == "这页没打开"
         assert reads_on_owner == [True]
 
 
