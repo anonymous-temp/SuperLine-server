@@ -62,4 +62,4 @@ async def test_notice_wording_and_no_notice_for_a_remembered_line():
     assert memory._unsaved_notice(Unavailable("down")) == memory.UNSAVED_UNAVAILABLE
     assert memory._unsaved_notice(RuntimeError("x")) == memory.UNSAVED_OTHER
     for text in (memory.UNSAVED_REFUSED, memory.UNSAVED_UNAVAILABLE, memory.UNSAVED_OTHER):
-        assert len(text) <= 120 and not any(w in text for w in ("岛", "演示", "模拟"))
+        assert len(text) <= 120 and not any(w in text for w in ("\u5c9b", "\u6f14\u793a", "\u6a21\u62df"))

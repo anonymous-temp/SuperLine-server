@@ -1,4 +1,6 @@
 """FX3 item 3: booking a half-day when the urology clinic does not sit then says so and offers the nearest slots."""
+import re
+
 import pytest
 
 from tests.s1_support import call, client, s1_home  # noqa: F401  (fixtures)
@@ -51,11 +53,11 @@ def test_fx5_every_alternative_slot_carries_its_date_in_plain_words(client, wall
     offered = say.split("最近能约的有：")[1].rstrip("。").split("、")
     assert offered and all(re.fullmatch(r"(?:今天|明天|\d{1,2} 月 \d{1,2} 日) \d{2}:\d{2}", item) for item in offered), offered
     # The requested day itself is written with its date too.
-    assert say.startswith("明天 08:30，")
+    assert re.match(r"明天（周.）08:30，", say), say
 
 
 def test_fx5_a_far_day_is_written_as_month_and_day(client, wall_clock):
     wall_clock.set("2026-11-23T07:00:00+08:00")
     rejected = call(client, "booking_propose", {"request_id": "fx5-far-day", "items": [
         {"service": "clinic", "date": "2026-11-27", "time": "15:00"}]})
-    assert rejected["say"].startswith("11 月 27 日 15:00，"), rejected["say"]
+    assert re.match(r"11 月 27 日（周.）15:00，", rejected["say"]), rejected["say"]

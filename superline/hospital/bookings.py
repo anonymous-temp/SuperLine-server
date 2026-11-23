@@ -114,7 +114,7 @@ def _slot_error(service, day, time, doctor, options, *, conn, now):
     alternatives = alternatives[:3]
     # Every alternative carries its date, also when it falls on the requested day.
     detail = "、".join(slot_label(date.fromisoformat(item["date"]), item["time"], now.date()) for item in alternatives)
-    message = f"{slot_label(day, time, now.date())}，{reason}"
+    message = f"{day_label(day, now.date())}（{weekday(day)}）{time}，{reason}"
     message += f"最近能约的有：{detail}。" if detail else "两周内都约不上。"
     return ledger.RuleError("invalid_argument", message, closed_reason=reason, available_times=alternatives,
                             date=day.isoformat(), weekday=weekday(day))

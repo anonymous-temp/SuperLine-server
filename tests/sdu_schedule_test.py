@@ -94,7 +94,9 @@ def test_alternatives_are_a_subset_after_hold_and_submission(client, wall_clock,
         assert not rejected["ok"]
         error = rejected["error"]
         assert (error["date"], error["weekday"]) == (day, weekday)
-        assert f"{day} {weekday}" in rejected["say"]
+        spoken = date.fromisoformat(day)
+        assert f"（{weekday}）" in rejected["say"] and day not in rejected["say"]
+        assert any(label in rejected["say"] for label in ("今天", "明天", f"{spoken.month} 月 {spoken.day} 日"))
         same_day = {slot["time"] for slot in error["available_times"] if slot["date"] == day}
         assert same_day and same_day <= set(current)
         for alternate_day in {slot["date"] for slot in error["available_times"]} - {day}:
