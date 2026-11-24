@@ -20,7 +20,7 @@ def test_prompt_uses_capabilities_and_waits_for_receipts():
     prompt = "\n".join([layer["persona"], *(skill["content"] for skill in layer["skills"])])
     assert not any(re.search(rf"\b{re.escape(name)}\b", prompt) for name in ev.tool_names())
     assert "最多写一句" not in prompt and "我去办" not in prompt
-    assert "调用工具时不先承诺" in prompt and "别用旧记录当本轮结果" in prompt
+    assert "按工具返回的结果如实说" in prompt
     trial = next(skill["content"] for skill in layer["skills"] if skill["name"] == "trial-review")
     assert trial.count("正例") == trial.count("反例") == 3
 

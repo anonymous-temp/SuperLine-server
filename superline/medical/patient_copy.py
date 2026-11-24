@@ -11,7 +11,7 @@ _LEGACY = (
 )
 
 
-# Spoken fillers and performed folksiness. The persona prompt lists them as forbidden and news rewrites are checked against them.
+# Spoken fillers and performed folksiness. News rewrites are checked against them.
 CATCHPHRASES = ('你听我说', '你猜怎么着', '你记着', '你放心', '跟你说', '我跟你讲', '咱们呐', '哈哈', '哦～', '哦~', '温馨提示', '作为你的助手')
 
 

@@ -29,7 +29,7 @@ def test_date_context_from_shanghai_clock(client, wall_clock, day, weekday, next
                    call(client, "health_overview")["data"]["snapshot"]):
         assert result["text"].splitlines()[:16] == [f"现在是 {day} 08:00（星期{weekday}）。", "未来14天日期表", *lines]
         assert len(result["text"]) <= 600
-    assert "日期一律查未来14天日期表，不要自己推算。" in bootstrap["medical_layer"]["persona"]
+    assert "日期按日期表，不自己推算" in bootstrap["medical_layer"]["persona"]
     assert bootstrap["assistant"]["persona_prompt"] == bootstrap["medical_layer"]["persona"]
 
 

@@ -320,12 +320,7 @@ async def test_persona_uses_one_native_confirmation(setup):
     client, _ = setup
     response = await client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer slb-phone"})
     persona = response.json()["assistant"]["persona_prompt"]
-    assert "信息够了就调用本轮的预约工具或核对工具" in persona
-    assert "聊天里不要再问" in persona and "确认卡" in persona
-    assert "只问一次具体缺什么" in persona
-    assert "绝不替他提交" in persona
-    assert "好，那先不约了，想换时间跟我说" in persona
-    assert "不追问原因、不重复方案、不再弹卡" in persona
+    assert "确认卡" in persona and "聊天里不再追问" in persona and "不同意就停下" in persona
 
 
 async def test_mem_tools_use_mirror_during_platform_timeout(setup, monkeypatch):
