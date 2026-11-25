@@ -1,13 +1,16 @@
-import {actionSheet, day, element, getJSON, postJSON, retryCard, showStatus} from "./api.js?v=5";
+import {actionSheet, day, element, getJSON, postJSON, retryCard, showStatus} from "./api.js?v=6";
 
 const status = document.querySelector("#status");
 const pageLoading = document.querySelector("#page-loading");
 const content = document.querySelector("#feed-content");
 const sheet = document.querySelector("#news-sheet");
-let detail = null;
+let section = null;      // "news" | "trials": the full list of one kind
+let openTrial = null;    // trial id whose detail is open
+let latest = null;
 let loadId = 0;
 const MISSING = "登记里没写";
-const ROLE_LABELS = {experimental: "试验组", control: "对照组"};
+const ROLE_LABELS = {experimental: "试验组", control: "对照组", active_comparator: "对照组", placebo_comparator: "安慰剂组"};
+const MARKS = {pass: ["✓", "ok"], blocks: ["✗", "bad"], unknown: ["?", "warn"], none: ["?", "mute"]};
 
 function present(value) {
   if (value === null || value === undefined) return false;
@@ -20,92 +23,64 @@ function display(value) {
   return present(value) ? String(value) : MISSING;
 }
 
-export function sourceLink(url, label) {
+function node(tag, className, ...children) {
+  const created = element(tag, "", className);
+  for (const child of children) if (child !== null && child !== undefined && child !== false) created.append(child);
+  return created;
+}
+
+function text(tag, value, className = "") {
+  return element(tag, value, className);
+}
+
+export function sourceLink(url, label, className = "") {
   try {
     const parsed = new URL(url);
     if (!["http:", "https:"].includes(parsed.protocol)) return null;
   } catch {
     return null;
   }
-  const link = element("a", label);
+  const link = element("a", label, className);
   link.href = url;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   return link;
 }
 
-function list(parent, items) {
-  const listNode = element("ul");
-  for (const item of items) listNode.append(element("li", item));
-  parent.append(listNode);
-}
-
 function joined(items, formatter) {
   return present(items) ? items.map(formatter).join("；") : MISSING;
-}
-
-function designText(design) {
-  if (!present(design)) return MISSING;
-  const randomized = typeof design.randomized === "boolean" ? (design.randomized ? "随机" : "非随机") : MISSING;
-  const multicenter = typeof design.multicenter === "boolean" ? (design.multicenter ? "多中心" : "单中心") : MISSING;
-  return [randomized, multicenter, display(design.masking)].join("、");
-}
-
-function armText(arm) {
-  const role = ROLE_LABELS[arm.role] || display(arm.role);
-  return `${display(arm.name)}（${role}）：${display(arm.intervention)}`;
-}
-
-function siteText(site) {
-  return `${display(site.name)}（${display(site.city)}）`;
-}
-
-function contactText(contact) {
-  return [contact.name, contact.phone, contact.email].filter(present).join(" · ") || MISSING;
-}
-
-export function criteriaFor(item) {
-  if (!item.match?.historical && present(item.match?.criteria)) return item.match.criteria;
-  return Array.isArray(item.assessment) ? item.assessment : [];
-}
-
-function criterionKind(criterion) {
-  return ["inclusion", "入选"].includes(criterion.kind) ? "入选" : "排除";
-}
-
-export function criterionLabel(criterion) {
-  const inclusion = criterionKind(criterion) === "入选";
-  if (criterion.effect === "pass") return inclusion ? "符合" : "没碰到排除条件";
-  if (criterion.effect === "blocks") return inclusion ? "不符合" : "碰到排除条件";
-  if (criterion.effect === "unknown") return "还说不准";
-  const verdict = criterion.verdict;
-  if (["met", "satisfied", "符合", "碰到排除条件"].includes(verdict)) return inclusion ? "符合" : "碰到排除条件";
-  if (["not_met", "not-satisfied", "不符合", "没碰到排除条件"].includes(verdict)) {
-    return inclusion ? "不符合" : "没碰到排除条件";
-  }
-  return "还说不准";
-}
-
-export function fitLabel(item) {
-  const matchLabel = !item.match?.historical && (item.match?.status === "done" || !item.match?.status)
-    ? item.match?.label : null;
-  if (matchLabel === "不符合" || item.fit_status === "ineligible") return "不符合";
-  if (!["正在招人", "招募中", "RECRUITING"].includes(item.recruiting)) return "还说不准";
-  if (["符合", "可能符合"].includes(matchLabel)) return "可能符合";
-  if (matchLabel) return "还说不准";
-  if (["possible", "eligible"].includes(item.fit_status)) return "可能符合";
-  return "还说不准";
 }
 
 function trialTitle(item) {
   return item.title_zh || item.title || item.title_en || item.trial_id || "临床试验";
 }
 
+/* ---------- news ---------- */
+
+function figureBars(figure) {
+  const values = figure.values || [];
+  const percent = figure.unit === "%";
+  const top = percent ? 100 : Math.max(...values.map(entry => entry.value), 1);
+  const box = node("div", "figure");
+  box.append(text("div", figure.label, "figure-label"));
+  values.forEach((entry, index) => {
+    const bar = node("div", "bar-line");
+    const fill = node("i", `bar-fill s${index + 1}`);
+    fill.setAttribute("style", `width:${Math.max(2, Math.min(100, (entry.value / top) * 100))}%`);
+    const track = node("div", "bar-track", fill);
+    bar.append(text("span", entry.name || "", "bar-name"), track, text("span", `${entry.text}${figure.unit || ""}`, "bar-value"));
+    box.append(bar);
+  });
+  return box;
+}
+
 export function newsCard(item) {
   const card = element("article", "", "card news-card");
   const body = element("div", "", "card-body");
-  const header = element("div", "", "news-header");
-  header.append(element("h3", item.title || "新进展", "clamp-two"));
+  const meta = node("div", "news-top");
+  if (item.kind) meta.append(text("span", item.kind, "chip kind"));
+  const sourceName = typeof item.source === "object" ? item.source?.name : item.source;
+  meta.append(text("span", [item.date && day(item.date), sourceName].filter(Boolean).join(" · "), "news-meta"));
   if (item.pushed) {
     const menu = element("button", "⋯", "menu-button");
     menu.type = "button";
@@ -128,159 +103,336 @@ export function newsCard(item) {
       });
       actionSheet(sheet, feedback, cancel);
     });
-    header.append(menu);
+    meta.append(menu);
   }
-  body.append(header);
-  for (const sentence of item.sentences || [item.one_line]) {
-    if (sentence) body.append(element("p", sentence, "one-line"));
+  body.append(meta, text("h3", item.title || "新进展", "clamp-two news-title"));
+  const stats = node("div", "stat-row");
+  if (item.n) stats.append(node("div", "stat", text("b", String(item.n)), text("span", "人")));
+  if (item.design) stats.append(text("span", item.design, "chip"));
+  for (const figure of item.figures || []) body.append(figureBars(figure));
+  if (stats.children.length) body.append(stats);
+  if (item.why) body.append(node("p", "relation", text("span", "和你的关系", "relation-label"), text("span", item.why)));
+  const sentences = (item.sentences || [item.one_line]).filter(Boolean);
+  const actions = node("div", "news-actions");
+  if (sentences.length) {
+    const more = element("details", "", "fold");
+    more.append(text("summary", "看摘要"));
+    for (const sentence of sentences) more.append(text("p", sentence, "one-line"));
+    body.append(more);
   }
-  const source = element("p", "", "source news-meta");
-  const sourceName = typeof item.source === "object" ? item.source?.name : item.source;
-  source.append([sourceName, item.date && day(item.date)].filter(Boolean).join(" · "));
-  const original = sourceLink(item.url, "看原文");
-  if (original) source.append(original);
-  if (item.also_count > 0) source.append(element("span", `还有 ${item.also_count} 篇讲同一件事`));
-  body.append(source);
+  const original = sourceLink(item.url, "看原文", "link-action");
+  if (original) actions.append(original);
+  if (item.also_count > 0) actions.append(text("span", `还有 ${item.also_count} 篇讲同一件事`, "news-meta"));
+  if (actions.children.length) body.append(actions);
   card.append(body);
   return card;
 }
 
-function detailRow(label, value) {
-  const row = element("div", "", "detail-row");
-  row.append(element("dt", label));
-  const content = element("dd", value);
-  if (value === MISSING) content.className = "missing";
-  row.append(content);
-  return row;
+/* ---------- trials: criteria and the card ---------- */
+
+export function criteriaFor(item) {
+  if (present(item.visual?.criteria)) return item.visual.criteria;
+  if (!item.match?.historical && present(item.match?.criteria)) return item.match.criteria;
+  return Array.isArray(item.assessment) ? item.assessment : [];
 }
 
-function translatedRow(label, zh, original, format) {
-  const localized = present(zh);
-  const row = detailRow(label, "");
-  const content = row.children[1];
-  content.textContent = joined(localized ? zh : original, format);
-  if (content.textContent === MISSING) content.className = "missing";
-  if (localized && present(original)) {
-    const disclosure = element("details", "", "original-field");
-    disclosure.append(element("summary", "查看原文"), element("p", joined(original, format)));
-    content.append(disclosure);
+function criterionKind(criterion) {
+  return ["inclusion", "入选"].includes(criterion.kind) ? "入选" : "排除";
+}
+
+export function criterionLabel(criterion) {
+  const inclusion = criterionKind(criterion) === "入选";
+  if (criterion.effect === "pass") return inclusion ? "符合" : "没碰到排除条件";
+  if (criterion.effect === "blocks") return inclusion ? "不符合" : "碰到排除条件";
+  return "还说不准";
+}
+
+export function fitLabel(item) {
+  const matchLabel = !item.match?.historical && (item.match?.status === "done" || !item.match?.status)
+    ? item.match?.label : null;
+  if (matchLabel === "不符合" || item.fit_status === "ineligible") return "不符合";
+  if (!["正在招人", "招募中", "RECRUITING"].includes(item.recruiting)) return "还说不准";
+  if (["符合", "可能符合"].includes(matchLabel)) return "可能符合";
+  if (matchLabel) return "还说不准";
+  if (["possible", "eligible"].includes(item.fit_status)) return "可能符合";
+  return "还说不准";
+}
+
+function clip(value, size) {
+  const raw = String(value || "").trim();
+  return raw.length > size ? `${raw.slice(0, size - 1)}…` : raw;
+}
+
+function matchBar(counts, checked) {
+  const total = counts.pass + counts.unknown + counts.blocks || 1;
+  const wrap = node("div", "match");
+  const bar = node("div", "match-bar");
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", `符合 ${counts.pass}，待确认 ${counts.unknown}，不符合 ${counts.blocks}`);
+  for (const [key, cls] of [["pass", "seg ok"], ["unknown", "seg warn"], ["blocks", "seg bad"]]) {
+    if (!counts[key]) continue;
+    const seg = node("i", cls);
+    seg.setAttribute("style", `flex:${counts[key] / total}`);
+    bar.append(seg);
   }
-  return row;
+  const legend = node("div", "match-legend");
+  if (checked || counts.pass) legend.append(text("span", `符合 ${counts.pass}`, "ok"));
+  legend.append(text("span", `待确认 ${counts.unknown}`, "warn"));
+  if (checked || counts.blocks) legend.append(text("span", `不符合 ${counts.blocks}`, "bad"));
+  wrap.append(bar, legend);
+  if (!checked) wrap.append(text("p", "还没逐条核对，先按登记的条件数了数。", "quiet"));
+  return wrap;
 }
 
-function appendDetails(details, item) {
-  const fields = element("dl", "", "detail-list");
-  const idRow = detailRow("登记号", "");
-  const idValue = idRow.children[1];
-  const registryLink = sourceLink(item.url, display(item.trial_id));
-  if (registryLink) idValue.append(registryLink);
+export function trialCard(item) {
+  const card = element("article", "", "card trial-card");
+  const body = element("div", "", "card-body");
+  const visual = item.visual || {};
+  body.append(text("h3", trialTitle(item), "clamp-two"));
+  const chips = node("div", "chips");
+  const recruiting = item.recruiting;
+  for (const value of [item.phase && item.phase !== "不适用" ? item.phase : null]) if (value) chips.append(text("span", value, "chip"));
+  if (recruiting) chips.append(text("span", recruiting, `chip ${recruiting === "正在招人" ? "ok" : "mute"}`));
+  if (visual.lead_city) {
+    chips.append(text("span", visual.site_count > 1 ? `${visual.lead_city}等 ${visual.site_count} 个中心` : `${visual.lead_city}`, "chip"));
+  }
+  for (const value of (visual.chips || []).slice(0, 2)) chips.append(text("span", value, "chip"));
+  body.append(chips);
+  if (visual.counts) body.append(matchBar(visual.counts, visual.checked));
+  if (item.match && item.match.status !== "done") {
+    body.append(text("p", item.match.error?.message || item.match.label || "正在一条条核对", "trial-progress quiet"));
+  }
+  if (present(visual.missing)) {
+    const missing = node("div", "missing-row", text("span", "还缺", "relation-label"));
+    for (const entry of visual.missing.slice(0, 3)) missing.append(text("span", clip(entry, 16), "chip warn"));
+    body.append(missing);
+  }
+  const actions = node("div", "card-actions");
+  const detail = element("button", "详情", "primary");
+  detail.type = "button";
+  detail.addEventListener("click", () => openDetail(item.trial_id));
+  const doctor = element("button", "整理给医生", "secondary");
+  doctor.type = "button";
+  doctor.addEventListener("click", () => shareWithDoctor(item, doctor));
+  actions.append(detail, doctor);
+  body.append(actions);
+  card.append(body);
+  return card;
+}
+
+/* ---------- trial detail ---------- */
+
+function row(label, value) {
+  const wrap = node("div", "detail-row");
+  wrap.append(text("dt", label));
+  const cell = element("dd");
+  if (value !== null && typeof value === "object") cell.append(value);
   else {
-    idValue.textContent = display(item.trial_id);
-    if (!present(item.trial_id)) idValue.className = "missing";
+    cell.textContent = display(value);
+    if (!present(value)) cell.className = "missing";
   }
-  fields.append(idRow);
-  fields.append(detailRow("登记来源", display(item.registry)));
-  fields.append(detailRow("中文题目", display(item.title_zh || item.title)));
-  fields.append(detailRow("英文题目", display(item.title_en)));
-  fields.append(detailRow("分期", display(item.phase)));
-  fields.append(detailRow("设计", designText(item.design)));
-  fields.append(translatedRow("干预与对照", item.arms_zh, item.arms, armText));
-  fields.append(translatedRow("主要终点", item.primary_endpoints_zh, item.primary_endpoints, String));
-  fields.append(detailRow("次要终点", joined(item.secondary_endpoints, String)));
-  fields.append(detailRow("计划人数", display(item.enrollment)));
-  fields.append(detailRow("开始日期", display(item.start_date)));
-  fields.append(detailRow("预计完成", display(item.completion_date)));
-  fields.append(detailRow("最近更新", display(item.last_update)));
-  fields.append(detailRow("中心与城市", joined(item.sites, siteText)));
-  fields.append(detailRow("申办方", display(item.sponsor)));
-  fields.append(detailRow("主要研究者", display(item.pi)));
-  fields.append(detailRow("联系方式", joined(item.contacts, contactText)));
-  details.append(fields);
-  details.append(element("h4", "参加条件逐条看", "assessment-title"));
-  appendCriteria(details, criteriaFor(item));
+  wrap.append(cell);
+  return wrap;
 }
 
-function appendCriteria(details, criteria) {
-  if (!criteria.length) {
-    details.append(element("p", MISSING, "missing"));
-    return;
+function designText(item) {
+  const design = item.design;
+  if (!present(design)) return MISSING;
+  const randomized = typeof design.randomized === "boolean" ? (design.randomized ? "随机" : "非随机") : MISSING;
+  const multicenter = typeof design.multicenter === "boolean" ? (design.multicenter ? "多中心" : "单中心") : MISSING;
+  return [randomized, multicenter, display(design.masking)].join("、");
+}
+
+function siteRows(item) {
+  return item.visual?.sites ?? (item.sites || []).map(site => ({name: site.name, city: site.city, status: null}));
+}
+
+function original(content, summary = "查看原文") {
+  const fold = element("details", "", "fold original-field");
+  fold.append(text("summary", summary), text("p", content, "quiet"));
+  return fold;
+}
+
+function armsBlock(item) {
+  const arms = present(item.arms_zh) ? item.arms_zh : item.arms;
+  if (!present(arms)) return MISSING;
+  const list = node("div", "arm-list");
+  for (const arm of arms) {
+    const line = node("div", "arm");
+    line.append(text("span", ROLE_LABELS[arm.role] || "组", "chip"), text("b", display(arm.name)));
+    if (present(arm.intervention)) line.append(text("p", arm.intervention, "quiet"));
+    list.append(line);
   }
-  const wrap = element("div", "", "assessment-wrap");
-  const table = element("table", "", "assessment-table");
-  table.setAttribute("role", "table");
-  const labels = ["类型", "条件", "结果", "依据", "还缺什么"];
-  const head = element("thead");
-  head.setAttribute("role", "rowgroup");
-  const header = element("tr");
-  header.setAttribute("role", "row");
-  for (const label of labels) {
-    const heading = element("th", label);
-    heading.setAttribute("scope", "col");
-    heading.setAttribute("role", "columnheader");
-    header.append(heading);
+  if (present(item.arms_zh) && present(item.arms)) {
+    list.append(original(joined(item.arms, arm => `${display(arm.name)}：${display(arm.intervention)}`)));
   }
-  head.append(header);
-  table.append(head);
-  const body = element("tbody");
-  body.setAttribute("role", "rowgroup");
-  for (const criterion of criteria) {
-    const row = element("tr");
-    row.setAttribute("role", "row");
-    const cells = [criterionKind(criterion), display(criterion.text), criterionLabel(criterion),
-      display(criterion.reason), present(criterion.needs) ? criterion.needs : "无"];
-    cells.forEach((text, index) => {
-      const cell = element("td");
-      cell.setAttribute("role", "cell");
-      const label = element("span", labels[index], "assessment-cell-label");
-      label.setAttribute("aria-hidden", "true");
-      cell.append(label, element("span", text));
-      row.append(cell);
-    });
-    body.append(row);
+  return list;
+}
+
+function plainList(items, zh) {
+  const shown = present(zh) ? zh : items;
+  if (!present(shown)) return MISSING;
+  const list = element("ul", "", "plain-list");
+  for (const entry of shown) list.append(text("li", entry));
+  if (present(zh) && present(items)) {
+    const wrap = node("div", "");
+    wrap.append(list, original(items.join("；")));
+    return wrap;
   }
-  table.append(body);
-  wrap.append(table);
-  details.append(wrap);
+  return list;
+}
+
+function criterionRow(criterion) {
+  const [mark, tone] = MARKS[criterion.effect] || MARKS.unknown;
+  const line = node("li", "criterion");
+  line.append(text("span", mark, `mark ${tone}`));
+  const body = node("div", "criterion-body");
+  body.append(text("p", `${criterionKind(criterion)}：${display(criterion.text)}`, "criterion-text"));
+  if (present(criterion.reason)) body.append(text("p", `依据：${criterion.reason}`, "quiet"));
+  else if (criterion.effect === "none") body.append(text("p", "还没核对", "quiet"));
+  if (present(criterion.needs)) body.append(text("p", `还缺：${criterion.needs}`, "quiet warn-text"));
+  line.append(body);
+  return line;
+}
+
+function sitesBlock(item) {
+  const sites = siteRows(item);
+  if (!sites.length) return MISSING;
+  const list = element("ul", "", "plain-list site-list");
+  sites.forEach((site, index) => {
+    const li = text("li", `${[site.city, site.name].filter(Boolean).join(" · ")}${site.status ? `（${site.status}）` : ""}`);
+    if (index >= 6) li.hidden = true;
+    list.append(li);
+  });
+  if (sites.length <= 6) return list;
+  const wrap = node("div", "");
+  const toggle = element("button", `展开全部 ${sites.length} 个`, "link-button");
+  toggle.type = "button";
+  toggle.addEventListener("click", () => {
+    for (const li of list.children) li.hidden = false;
+    toggle.remove();
+  });
+  wrap.append(list, toggle);
+  return wrap;
+}
+
+function contactsBlock(item) {
+  if (!present(item.contacts)) return MISSING;
+  const list = element("ul", "", "plain-list");
+  for (const contact of item.contacts) {
+    list.append(text("li", [contact.name, contact.site, contact.phone, contact.email].filter(present).join(" · ")));
+  }
+  return list;
+}
+
+function section_(title, ...children) {
+  const card = node("section", "card detail-card");
+  const body = node("div", "card-body");
+  body.append(text("h3", title, "detail-heading"));
+  for (const child of children) body.append(child);
+  card.append(body);
+  return card;
+}
+
+export function trialDetail(item) {
+  const wrap = node("div", "trial-detail");
+  const visual = item.visual || {};
+  const head = node("div", "card detail-head");
+  const headBody = node("div", "card-body");
+  headBody.append(text("h3", trialTitle(item)));
+  const chips = node("div", "chips");
+  for (const value of [item.phase && item.phase !== "不适用" ? item.phase : null, item.recruiting, ...(visual.chips || [])]) {
+    if (value) chips.append(text("span", value, "chip"));
+  }
+  headBody.append(chips);
+  if (visual.counts) headBody.append(matchBar(visual.counts, visual.checked));
+  head.append(headBody);
+  wrap.append(head);
+
+  const idValue = sourceLink(item.url, display(item.trial_id)) || display(item.trial_id);
+  const info = element("dl", "", "detail-list");
+  info.append(row("登记号", idValue), row("登记库", item.registry));
+  if (present(item.title_zh) && present(item.title_en)) info.append(row("英文题目", item.title_en));
+  else if (!present(item.title_zh)) info.append(row("题目", item.title_en || item.title));
+  info.append(row("分期", item.phase), row("设计", designText(item)), row("申办方", item.sponsor),
+    row("研究者", item.pi), row("计划人数", item.enrollment), row("状态", item.recruiting),
+    row("开始", item.start_date), row("预计完成", item.completion_date), row("最近更新", item.last_update));
+  wrap.append(section_("基本信息", info));
+
+  const arms = element("dl", "", "detail-list");
+  arms.append(row("干预与对照", armsBlock(item)));
+  wrap.append(section_("治疗和对照", arms));
+
+  const endpoints = element("dl", "", "detail-list");
+  endpoints.append(row("主要终点", plainList(item.primary_endpoints, item.primary_endpoints_zh)),
+    row("次要终点", plainList(item.secondary_endpoints)));
+  wrap.append(section_("终点", endpoints));
+
+  const criteria = criteriaFor(item);
+  const list = element("ul", "", "criteria");
+  for (const criterion of criteria) list.append(criterionRow(criterion));
+  wrap.append(section_("参加条件，一条条看", present(criteria) ? list : text("p", MISSING, "missing")));
+  if (present(visual.missing)) wrap.append(section_("还缺什么", plainList(visual.missing)));
+
+  for (const review of item.match_history || []) {
+    const fold = element("details", "", "fold");
+    const date = review.finished_at ? day(review.finished_at) : "日期不详";
+    fold.append(text("summary", `${date} 以前核对过（旧资料）· ${display(review.label)}`));
+    const old = element("ul", "", "criteria");
+    for (const criterion of review.criteria || []) {
+      old.append(criterionRow({...criterion, effect: criterion.effect || (criterion.verdict === "不符合" ? "blocks" : "unknown")}));
+    }
+    fold.append(old);
+    wrap.append(section_("以前的核对", fold));
+  }
+  const where = element("dl", "", "detail-list");
+  where.append(row(`研究中心${siteRows(item).length ? `（${siteRows(item).length} 个）` : ""}`, sitesBlock(item)), row("联系方式", contactsBlock(item)));
+  wrap.append(section_("在哪里、找谁", where));
+  wrap.append(text("p", "能不能参加，由研究医生决定。", "page-footnote"));
+  const actions = node("div", "card-actions doctor-action");
+  const doctor = element("button", "整理给医生", "primary");
+  doctor.type = "button";
+  doctor.addEventListener("click", () => shareWithDoctor(item, doctor));
+  actions.append(doctor);
+  wrap.append(actions);
+  return wrap;
 }
 
 export function trialDoctorText(item) {
   const lines = [
     `临床试验：${trialTitle(item)}`,
-    `白话结论：${display(item.plain)}`,
     `状态：${fitLabel(item)}`,
     `招募状态：${display(item.recruiting)}`,
     `登记号：${display(item.trial_id)}`,
-    `登记来源：${display(item.registry)}`,
     `登记链接：${display(item.url)}`,
-    `中文题目：${display(item.title_zh || item.title)}`,
     `英文题目：${display(item.title_en)}`,
     `分期：${display(item.phase)}`,
-    `设计：${designText(item.design)}`,
-    `干预与对照：${joined(item.arms, armText)}`,
+    `设计：${designText(item)}`,
+    `干预与对照：${joined(item.arms, arm => `${display(arm.name)}（${ROLE_LABELS[arm.role] || "组"}）：${display(arm.intervention)}`)}`,
     `主要终点：${joined(item.primary_endpoints, String)}`,
     `次要终点：${joined(item.secondary_endpoints, String)}`,
     `计划人数：${display(item.enrollment)}`,
     `开始日期：${display(item.start_date)}`,
     `预计完成：${display(item.completion_date)}`,
     `最近更新：${display(item.last_update)}`,
-    `中心与城市：${joined(item.sites, siteText)}`,
+    `研究中心：${joined(siteRows(item), site => `${display(site.name)}（${display(site.city)}）`)}`,
     `申办方：${display(item.sponsor)}`,
     `主要研究者：${display(item.pi)}`,
-    `联系方式：${joined(item.contacts, contactText)}`,
+    `联系方式：${joined(item.contacts, c => [c.name, c.phone, c.email].filter(present).join(" · ") || MISSING)}`,
     "参加条件逐条看：",
   ];
   const criteria = criteriaFor(item);
   if (!criteria.length) lines.push(MISSING);
   criteria.forEach((criterion, index) => {
-    lines.push(`${index + 1}. ${criterionKind(criterion)}｜${display(criterion.text)}｜${criterionLabel(criterion)}｜理由：${display(criterion.reason)}｜还缺什么：${present(criterion.needs) ? criterion.needs : "无"}`);
+    lines.push(`${index + 1}. ${criterionKind(criterion)}｜${display(criterion.text)}｜${criterionLabel(criterion)}｜依据：${display(criterion.reason)}｜还缺：${present(criterion.needs) ? criterion.needs : "无"}`);
   });
   return lines.join("\n");
 }
 
-function fallbackCopy(text) {
+function fallbackCopy(value) {
   if (!document.body || typeof document.execCommand !== "function") return false;
   const textarea = element("textarea");
-  textarea.value = text;
+  textarea.value = value;
   document.body.append(textarea);
   textarea.select?.();
   const copied = document.execCommand("copy") === true;
@@ -290,20 +442,20 @@ function fallbackCopy(text) {
 
 async function shareWithDoctor(item, button) {
   button.disabled = true;
-  const text = trialDoctorText(item);
+  const body = trialDoctorText(item);
   let copied = false;
   let shared = false;
   try {
     if (globalThis.navigator?.clipboard?.writeText) {
-      await globalThis.navigator.clipboard.writeText(text);
+      await globalThis.navigator.clipboard.writeText(body);
       copied = true;
     } else {
-      copied = fallbackCopy(text);
+      copied = fallbackCopy(body);
     }
   } catch {}
   if (typeof globalThis.navigator?.share === "function") {
     try {
-      await globalThis.navigator.share({title: trialTitle(item), text});
+      await globalThis.navigator.share({title: trialTitle(item), text: body});
       shared = true;
     } catch (error) {
       if (error?.name === "AbortError") shared = true;
@@ -317,76 +469,44 @@ async function shareWithDoctor(item, button) {
   button.disabled = false;
 }
 
-export function trialCard(item) {
-  const card = element("article", "", "card trial-card");
-  const body = element("div", "", "card-body");
-  body.append(element("h3", trialTitle(item), "clamp-two"));
-  const fit = fitLabel(item);
-  const fitClass = fit === "可能符合" ? "possible" : fit === "不符合" ? "ineligible" : "unknown";
-  body.append(element("span", fit, `fit-badge ${fitClass}`));
-  const blocks = criteriaFor(item).filter(entry => entry.effect === "blocks");
-  for (const entry of blocks.slice(0, 2)) {
-    if (entry.reason) body.append(element("p", entry.reason.length > 40 ? entry.reason.slice(0, 39) + "…" : entry.reason, "quiet"));
-  }
-  const missing = item.open_questions?.[0] || item.unknown?.[0];
-  if (missing) body.append(element("p", `还缺：${missing.replace(/^(?:还缺|还要|需补充)[：: ]*/, "")}`, "quiet"));
-  if (item.match && item.match.status !== "done") {
-    body.append(element("p", item.match.error?.message || item.match.label || "正在一条条核对", "trial-progress quiet"));
-  }
-  const details = element("details", "", "professional");
-  details.append(element("summary", "详细信息（给医生看）"));
-  if (item.plain) details.append(element("p", item.plain));
-  if (item.recruiting) details.append(element("p", item.recruiting, "quiet"));
-  if (item.match?.count_text) details.append(element("p", item.match.count_text, "quiet"));
-  appendDetails(details, item);
-  if (present(item.match?.open_questions)) {
-    details.append(element("p", `还缺什么：${item.match.open_questions.join("；")}`, "quiet"));
-  }
-  body.append(details);
-  for (const review of item.match_history || []) {
-    const history = element("details", "", "professional");
-    const date = review.finished_at ? day(review.finished_at) : "日期不详";
-    history.append(element("summary", `${date} 以前核对过（旧资料）· ${display(review.label)}`));
-    if (present(review.count_text)) history.append(element("p", review.count_text, "quiet"));
-    appendCriteria(history, review.criteria || []);
-    body.append(history);
-  }
-  const actions = element("div", "", "card-actions doctor-action");
-  const doctor = element("button", "整理给医生", "secondary");
-  doctor.type = "button";
-  doctor.addEventListener("click", () => shareWithDoctor(item, doctor));
-  actions.append(doctor);
-  body.append(actions);
-  card.append(body);
-  return card;
-}
+/* ---------- page ---------- */
 
-function goTo(section) {
-  detail = section;
+function openDetail(id) {
+  openTrial = id;
   void load();
   globalThis.scrollTo?.(0, 0);
+}
+
+function goTo(next) {
+  section = next;
+  openTrial = null;
+  void load();
+  globalThis.scrollTo?.(0, 0);
+}
+
+function backButton(label) {
+  const back = element("button", label, "secondary back");
+  back.type = "button";
+  back.addEventListener("click", () => goTo(openTrial ? "trials" : null));
+  return back;
 }
 
 function renderSection(key, items, makeCard, empty, more, errors) {
   const target = document.querySelector(`#${key}`);
   target.replaceChildren();
-  if (detail) {
-    const back = element("button", "返回给你看看", "secondary");
-    back.addEventListener("click", () => goTo(null));
-    target.append(back);
-  }
+  if (section) target.append(backButton("返回"));
   if (errors?.[key]) {
     const problem = element("div");
     retryCard(problem, load);
     target.append(problem);
     return;
   }
-  if (!items.length) target.append(element("p", empty, "empty"));
+  if (!items.length) target.append(text("p", empty, "empty"));
   for (const item of items) target.append(makeCard(item));
-  if (!detail && more > 0) {
+  if (!section && more > 0) {
     const card = element("div", "", "card feed-more");
     const button = element("button", "", "row row-button");
-    button.append(element("span", `还有 ${more} 条`, "row-text row-title"), element("i", "", "chevron"));
+    button.append(text("span", `还有 ${more} 条`, "row-text row-title"), element("i", "", "chevron"));
     button.addEventListener("click", () => goTo(key));
     card.append(button);
     target.append(card);
@@ -394,16 +514,18 @@ function renderSection(key, items, makeCard, empty, more, errors) {
 }
 
 export function render(data) {
+  latest = data;
   const newsSection = document.querySelector("#news-section");
   const trialsSection = document.querySelector("#trials-section");
-  newsSection.hidden = detail === "trials";
-  trialsSection.hidden = detail === "news";
+  const detailSection = document.querySelector("#detail-section");
+  const trial = openTrial ? (data.trials || []).find(item => item.trial_id === openTrial) : null;
+  detailSection.hidden = !trial;
+  newsSection.hidden = Boolean(trial) || section === "trials";
+  trialsSection.hidden = Boolean(trial) || section === "news";
+  detailSection.replaceChildren();
+  if (trial) detailSection.append(backButton("返回"), trialDetail(trial));
   renderSection("news", data.news || [], newsCard, "最近一个月没有跟你相关的新进展。", data.news_more, data.errors);
   renderSection("trials", data.trials || [], trialCard, "现在没有合适的试验可看。", data.trials_more, data.errors);
-  const notice = document.querySelector("#trial-notice");
-  notice.textContent = data.notice || "";
-  notice.hidden = trialsSection.hidden || !data.trials?.length || !data.notice;
-  document.querySelector("#news-notice").hidden = newsSection.hidden || !data.news?.length;
 }
 
 export async function load() {
@@ -412,7 +534,8 @@ export async function load() {
   content.hidden = true;
   status.replaceChildren();
   try {
-    const data = await getJSON(`/m/api/foryou${detail ? `?all=${detail}` : ""}`);
+    const all = openTrial ? "trials" : section;
+    const data = await getJSON(`/m/api/foryou${all ? `?all=${all}` : ""}`);
     if (current !== loadId) return;
     render(data);
     content.hidden = false;

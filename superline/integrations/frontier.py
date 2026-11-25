@@ -36,7 +36,6 @@ _POPULATION_PROFILE = {
     "phase": "辅助治疗",
     "stage": "III",
 }
-DISCLAIMER = "这不是治疗建议"
 DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
 LIVE_PATIENTS = ["P000043"]
 DAILY_CAP = 1
@@ -920,6 +919,94 @@ async def rewrite(item: dict, similar: bool = False) -> dict | None:
     return None
 
 
+# --------------------------------------------------------------------------- structured facts (page visuals)
+
+FACT_KINDS = ("结果已登记", "研究完成", "新发表", "指南更新", "招募中", "其他")
+FACT_DESIGNS = ("随机对照", "回顾性", "前瞻性", "单臂", "荟萃分析", "综述", "指南", "其他")
+FACTS_SYSTEM = (
+    "你从一条医学资讯里抽取可画成图的事实，只用资讯原文里已有的数字，不要自己算、不要补。"
+    "只输出一个对象：{\"kind\": 下列之一：" + "、".join(FACT_KINDS) + "，"
+    "\"design\": 研究类型，下列之一：" + "、".join(FACT_DESIGNS) + "，原文没说就用\"其他\"，"
+    "\"n\": 研究人数，原文写了的整数，没有就 null，"
+    "\"figures\": 最多 3 项，每项 {\"label\": 不超过 12 字的指标名, \"unit\": \"%\"或\"\"或其他单位, "
+    "\"values\": [{\"name\": 组名不超过 8 字, \"value\": 原文里的数字，照抄成字符串}] 最多 2 个}}。"
+    "没有可比较的数字，figures 就给空数组。")
+
+
+def _number_in(value, text: str) -> bool:
+    return bool(re.search(r"(?<![\d.])" + re.escape(value) + r"(?![\d]|\.\d)", text))
+
+
+def validate_facts(raw, source_text: str) -> dict:
+    """Keep only what the model said that the source text proves: a figure survives when every number is in the text."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    if raw.get("kind") in FACT_KINDS and raw["kind"] != "其他":
+        out["kind"] = raw["kind"]
+    if raw.get("design") in FACT_DESIGNS and raw["design"] != "其他":
+        out["design"] = raw["design"]
+    n = raw.get("n")
+    if isinstance(n, (int, float)) and not isinstance(n, bool) and n == int(n) and n > 0 and _number_in(str(int(n)), source_text):
+        out["n"] = int(n)
+    figures = []
+    for fig in raw.get("figures") or []:
+        if not isinstance(fig, dict) or not isinstance(fig.get("label"), str):
+            continue
+        values = []
+        for entry in fig.get("values") or []:
+            value = str(entry.get("value", "")).strip().removesuffix("%") if isinstance(entry, dict) else ""
+            if re.fullmatch(r"\d+(?:\.\d+)?", value) and _number_in(value, source_text):
+                values.append({"name": str(entry.get("name") or "")[:8], "value": float(value), "text": value})
+        if values and len(values) == len(fig.get("values") or []):
+            figures.append({"label": fig["label"].strip()[:12], "unit": str(fig.get("unit") or "")[:6], "values": values[:2]})
+    if figures[:3]:
+        out["figures"] = figures[:3]
+    return out
+
+
+def _facts_source(item: dict) -> str:
+    return "\n".join(str(item.get(key) or "") for key in ("title", "summary", "abstract"))
+
+
+async def ensure_facts(item: dict) -> dict:
+    """Facts for an item, asked of the model once and cached in the item's own row; {} when it has none."""
+    cached = _json_col(item["item_id"], "rewrite_json")
+    if isinstance(cached.get("facts"), dict):
+        return cached["facts"]
+    source = _facts_source(item)
+    out = await llm_chat([{"role": "system", "content": FACTS_SYSTEM},
+                          {"role": "user", "content": source[:3000]}], 600)
+    facts = validate_facts(_json_obj(out), source)
+    _save_col(item["item_id"], "rewrite_json", {**_json_col(item["item_id"], "rewrite_json"), "facts": facts})
+    return facts
+
+
+def cached_facts(item_id: str) -> dict:
+    facts = _json_col(item_id, "rewrite_json").get("facts")
+    return facts if isinstance(facts, dict) else {}
+
+
+def ranked_for_page(patient: str, count: int = 8) -> list[dict]:
+    return [item for entry in foryou_view(patient)[:count] if (item := get_item(entry["item_id"]))]
+
+
+async def backfill_facts(patient: str, limit: int = 4) -> int:
+    """Give the items the page would show their facts; at most `limit` model calls a round."""
+    done = 0
+    try:
+        for item in ranked_for_page(patient):
+            if done >= limit:
+                break
+            if isinstance(_json_col(item["item_id"], "rewrite_json").get("facts"), dict):
+                continue
+            await ensure_facts(item)
+            done += 1
+    except Unavailable as e:
+        log.info("facts deferred, model unavailable: %s", e)
+    return done
+
+
 # --------------------------------------------------------------------------- pacing and pushes
 
 _busy: set[str] = set()
@@ -1002,6 +1089,11 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
             if not verdict["yes"]:
                 continue
             rw = await rewrite(it, verdict.get("similar", False))
+            if rw:
+                try:
+                    await ensure_facts(it)
+                except Unavailable:
+                    pass  # facts only draw the card; the push does not wait for them
         except Unavailable as e:
             log.info("push deferred, model unavailable: %s", e)
             return []
@@ -1017,8 +1109,8 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
 def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[dict]:
     pub = _parse_dt(it.get("published_at"))
     data = {"item_id": it["item_id"], "sentences": rw["sentences"],
-            "source": {"name": it.get("source") or "", "url": it.get("url") or "", "date": pub.date().isoformat() if pub else None},
-            "disclaimer": DISCLAIMER}
+            "source": {"name": it.get("source") or "", "url": it.get("url") or "", "date": pub.date().isoformat() if pub else None}}
+    data.update(_card_facts(it))
     with db.tx() as conn:
         sent = conn.execute("SELECT 1 FROM frontier_pushes WHERE patient=? AND item_id=?", (patient, it["item_id"]))
         if sent.fetchone() or not _can_push_today(patient, n) or sc["topic"] in blocked_topics(patient):
@@ -1131,6 +1223,11 @@ async def poll_once(force: bool = False) -> list[dict]:
             log.exception("push cycle failed")
     for it in new:
         publish_event(it, pushed_by_item.get(it["item_id"], 0))
+    for p in LIVE_PATIENTS:
+        try:
+            await backfill_facts(p)
+        except Exception:
+            log.exception("facts backfill failed")
     return new
 
 
@@ -1149,6 +1246,11 @@ async def poll_loop() -> None:
 
 # --------------------------------------------------------------------------- reads used by tools and pages
 
+def _card_facts(it: dict) -> dict:
+    facts = cached_facts(it["item_id"])
+    return {key: facts[key] for key in ("kind", "design", "n", "figures") if key in facts}
+
+
 def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
     pub = _parse_dt(it.get("published_at"))
     out = {"item_id": it["item_id"], "title": it["title"], "sentences": _plain_sentences(rw["sentences"]),
@@ -1157,6 +1259,7 @@ def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
         out["why"] = "；".join(sc["reasons"])
     if related := it.get("related_ids"):
         out["also_count"] = len(related)
+    out.update(_card_facts(it))
     return out
 
 
@@ -1391,6 +1494,13 @@ def foryou_view(patient: str) -> list[dict]:
                  "url": item.get("url") or "", "relevance": item["relevance"], "pushed": push is not None}
         if related := item.get("related_ids"):
             entry["also_count"] = len(related)
+        facts = cached_facts(item_id)
+        entry.update({key: facts[key] for key in ("kind", "design", "n", "figures") if key in facts})
+        verdict = _json_col(item_id, "relevance_json").get(relevance_key)
+        if verdict and verdict.get("yes") and verdict.get("why"):
+            entry["why"] = verdict["why"]
+        if item.get("summary"):
+            entry["summary"] = item["summary"]
         if push and push["feedback"]:
             entry["feedback"] = push["feedback"]
         out.append(entry)

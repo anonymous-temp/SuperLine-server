@@ -4,7 +4,7 @@ import re
 
 from ... import ids
 from ..matching import review_display_value
-from . import screening
+from . import screening, visual as visual_mod
 from .sources import recruiting_label
 from .records import DISPLAY_FIELDS, EXTRAS, missing_fields, strings, title
 
@@ -123,10 +123,15 @@ def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None)
         fit = patient_fit(fit, card.get("recruiting"))
         fit_label = FIT[fit]
         plain = f"{_description(card, result)}。{card['recruiting'] or '还不知道招不招人'}。"
-    return {**card, "assessment": result["assessment"] if result else None, "assessment_status": state,
+    return finish_card({**card, "assessment": result["assessment"] if result else None, "assessment_status": state,
             "plain": plain, "fit_status": fit, "missing_fields": missing_fields(card), "match": match,
             "relevance_tier": row["relevance_tier"], "topic_tags": row["topic_tags"], "sources": row["sources"],
-            "title": title(card), "fit": fit_label, "why": why[:3], "unknown": needs[:3], "open_questions": needs}
+            "title": title(card), "fit": fit_label, "why": why[:3], "unknown": needs[:3], "open_questions": needs})
+
+
+def finish_card(card):
+    card["visual"] = visual_mod.visual(card)
+    return card
 
 
 def summary(card):

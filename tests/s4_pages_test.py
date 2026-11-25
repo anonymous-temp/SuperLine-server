@@ -154,7 +154,7 @@ def test_page_structures_and_required_medical_wording(app):
         foryou = client.get("/m/foryou", params={"t": token()}).text
     for text in ("恢复曲线", "照现在这样", "每天练满三组", "估计", "和你差不多的人", "要办的", "最近化验"):
         assert text in trajectory
-    for text in ("和你有关的新进展", "可能适合你的试验", "这不是治疗建议。"):
+    for text in ("新进展", "可能适合你的试验", "与你相关"):
         assert text in foryou
     assert "小茵挑来的新消息" not in foryou
-    assert foryou.count("这不是治疗建议") == 1
+    assert "这不是治疗建议" not in foryou and "给你看看" not in foryou

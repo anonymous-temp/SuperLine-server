@@ -1,4 +1,4 @@
-import {actionSheet, day, element, getJSON, postJSON, retryCard} from "./api.js?v=5";
+import {actionSheet, day, element, getJSON, postJSON, retryCard} from "./api.js?v=6";
 
 const status = document.querySelector("#status");
 const progress = document.querySelector("#page-loading");
@@ -85,7 +85,7 @@ async function forget(item, control) {
   try {
     const {result} = await postJSON("/m/api/memory/forget", {line_id: item.line_id});
     sheet.close();
-    const row = [...list.children].find(node => node.dataset.lineId === item.line_id);
+    const row = [...(list.querySelectorAll?.("[data-line-id]") ?? [])].find(node => node.dataset.lineId === item.line_id);
     const animation = row?.animate?.([{opacity: 1}, {opacity: 0}], {
       duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200,
     });
@@ -119,22 +119,51 @@ function openItem(item) {
     forgetAction, button("取消", () => sheet.close(), "sheet-action cancel"));
 }
 
+const GROUPS = [
+  ["health", "健康情况", "M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"],
+  ["medication", "用药", "M10.5 20.5a4.5 4.5 0 0 1-6.4-6.4l8-8a4.5 4.5 0 0 1 6.4 6.4zM8 8l8 8"],
+  ["habit", "习惯和偏好", "M12 3l2.6 5.6 6 .7-4.4 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.4 9.3l6-.7z"],
+  ["family", "家人和联系人", "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 1a2.5 2.5 0 1 0 0-5M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 14.5c2.6.3 5 2.4 5 5.5"],
+  ["other", "其他", "M5 12h.01M12 12h.01M19 12h.01"],
+];
+
+function icon(path) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  shape.setAttribute("d", path);
+  svg.append(shape);
+  return svg;
+}
+
+function entryRow(item) {
+  const row = item.pending ? element("div", "", "row") : button("", () => openItem(item), "row row-button");
+  row.dataset.lineId = item.line_id;
+  const body = element("div", "", "row-text");
+  body.append(element("div", item.text, "row-title clamp-two"));
+  if (item.pending) body.append(element("div", "刚记下", "row-sub"));
+  row.append(body);
+  if (!item.pending) row.append(element("i", "", "chevron"));
+  return row;
+}
+
 function render(items) {
   list.replaceChildren();
   if (!items.length) {
-    list.append(element("p", "还没记下什么。跟小茵聊天时，她会记住要紧的事。", "empty"));
+    list.append(element("p", "跟小茵说“记住……”，会放在这里。", "empty card"));
     return;
   }
-  for (const item of items) {
-    const row = item.pending ? element("div", "", "row") : button("", () => openItem(item), "row row-button");
-    row.dataset.lineId = item.line_id;
-    const body = element("div", "", "row-text");
-    const date = item.date ? `${day(item.date)} · ` : "";
-    const subtitle = item.pending ? "刚记下" : date + (item.said === "you" ? "你说的" : "聊天时记下");
-    body.append(element("div", item.text, "row-title clamp-two"), element("div", subtitle, "row-sub"));
-    row.append(body);
-    if (!item.pending) row.append(element("i", "", "chevron"));
-    list.append(row);
+  for (const [key, label, path] of GROUPS) {
+    const mine = items.filter(item => (item.group || "other") === key);
+    if (!mine.length) continue;
+    const head = element("div", "", "memory-group-head");
+    const tile = element("span", "", "tile");
+    tile.append(icon(path));
+    head.append(tile, element("span", label, "memory-group-name"), element("span", String(mine.length), "memory-count"));
+    const card = element("div", "", "card memory-group");
+    for (const item of mine) card.append(entryRow(item));
+    list.append(head, card);
   }
 }
 

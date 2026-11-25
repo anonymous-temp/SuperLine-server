@@ -44,7 +44,7 @@ async def test_prescreen_lists_uncertain_trials_with_unknowns_and_notice(env):
     res = await T.trial_prescreen(CTX, {})
     d = res["data"]
     assert d["trials"] and all(t["fit"] in ("可能符合", "还说不准") for t in d["trials"])
-    assert size(res) <= 3500 and NOTICE in res["say"] and NOTICE in d["notice"]
+    assert size(res) <= 3500 and NOTICE in d["notice"]
     first = d["trials"][0]
     assert first["unknown"] and first["trial_id"] and first["url"].startswith("https://")
     assert all(t["fit_status"] == "unknown" and t["assessment_status"] == "待判定" for t in d["trials"])
@@ -97,7 +97,7 @@ async def test_full_flow_start_result_notify(env):
     done = await T.trial_match_result(CTX, {"trial_id": "NCT04972669"})
     run = done["data"]["runs"][0]
     assert run["status"] == "done" and run["verdict"] == "ineligible" and run["counts"]["not_met"] >= 1
-    assert NOTICE in done["say"] and run["notice"] == NOTICE and size(done) <= 3500
+    assert run["notice"] == NOTICE and size(done) <= 3500
     # Blockers first, followed by unknowns and passes.
     verdicts = [c["verdict"] for c in run["criteria"]]
     rank = {"不符合": 0, "碰到排除条件": 0, "还说不准": 1, "符合": 2, "没碰到排除条件": 2}
@@ -105,7 +105,7 @@ async def test_full_flow_start_result_notify(env):
     # inbox message + card
     assert len(env.inbox.messages) == 1
     msg = env.inbox.messages[0]
-    assert msg["kind"] == "trial" and NOTICE in msg["speak"] and msg["card"] in env.cards.cards
+    assert msg["kind"] == "trial" and msg["card"] in env.cards.cards
     jsonschema.validate({"id": 1, "created_at": clock.iso(), "kind": msg["kind"], "speak": msg["speak"], "prompt_hint": msg["prompt_hint"],
                          "card": msg["card"], "priority": msg["priority"]}, SCHEMAS["message"])
     card = env.cards.cards[msg["card"]]

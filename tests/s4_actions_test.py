@@ -107,7 +107,7 @@ def test_foryou_data_has_sources_disclaimers_and_trial_notice(app):
         data = client.get("/m/api/foryou", params={"t": token()}).json()
     assert data["news"] == NEWS
     assert data["trials"] == TRIALS
-    assert data["disclaimer"] == "这不是治疗建议"
+    assert "disclaimer" not in data
     assert "能不能参加，最后由研究医生定" in data["notice"]
 
 

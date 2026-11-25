@@ -15,13 +15,13 @@ from ..appapi.auth import PRIVATE
 from ..config import ROOT
 from ..integrations import frontier
 from ..medical.patient_copy import display_value
-from ..tools import memory, memory_items, trials
+from ..tools import memory, memory_groups, memory_items, trials
 from ..integrations.trials_v2.view import recruiting_now
 
 log = logging.getLogger("superline.pages")
 ASSETS = ROOT / "web" / "m"
 # Keep the version in the page links and ES module imports in sync.
-ASSET_VERSION = "5"
+ASSET_VERSION = "6"
 CATEGORIES = {"about", "habit", "doing"}
 SERVICE_LABELS = {"inject": "打针", "clinic": "复诊", "lab": "抽血"}
 
@@ -250,7 +250,7 @@ async def memory_data(request):
     for lines in data["groups"].values():
         lines[:] = [line for line in lines if line["line_id"] not in archived_ids]
     return data_response(request, {"ok": True, "patient": patient, **data,
-                                   "items": memory_items.public(visible),
+                                   "items": await memory_groups.assign(patient, memory_items.public(visible)),
                                    "memory_enabled": memory_items.enabled(patient)})
 
 
@@ -385,7 +385,7 @@ async def foryou_data(request):
                                    "news": news if show_all == "news" else news[:3],
                                    "trials": trial_items if show_all == "trials" else trial_items[:3],
                                    "news_more": max(0, len(news) - 3), "trials_more": max(0, len(trial_items) - 3),
-                                   "disclaimer": frontier.DISCLAIMER, "notice": notice, "errors": problems})
+                                   "notice": notice, "errors": problems})
 
 
 async def foryou_feedback(request):
