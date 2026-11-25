@@ -1,5 +1,5 @@
-import {day, element, getJSON, progressDots, readLines, retryCard} from "./api.js?v=5";
-import {drawPeers, drawRecovery} from "./chart.js?v=5";
+import {day, element, getJSON, progressDots, readLines, retryCard} from "./api.js?v=6";
+import {drawPeers, drawRecovery} from "./chart.js?v=6";
 
 const status = document.querySelector("#status");
 const pageLoading = document.querySelector("#page-loading");

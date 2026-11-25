@@ -14,7 +14,7 @@ def test_patient_pages_use_mika_tokens_and_shared_retry():
         assert 'bottom-nav' in page
         assert 'progress-dots' in page
     css = (pages.ASSETS / 'pages.css').read_text()
-    for token in ('--t-body: 15.5px', '--t-title: 17px', '--row-min: 52px', '--page: 16px',
+    for token in ('--t-body: 14.5px', '--t-title: 16px', '--row-min: 48px', '--page: 16px',
                   '--radius-card: 16px', '--radius-dialog: 26px', '#f7f7f8', '#0e0e10'):
         assert token in css
     shared = (pages.ASSETS / 'api.js').read_text()

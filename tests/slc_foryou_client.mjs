@@ -20,7 +20,7 @@ class Element {
 
 test("trial cards show v2 matching results, progress or failure instead of old prescreening sections", async () => {
   const nodes = Object.fromEntries(["#status", "#news", "#trials", "#page-loading", "#feed-content",
-    "#news-section", "#trials-section", "#trial-notice", "#news-notice"].map(id => [id, new Element()]));
+    "#news-section", "#trials-section", "#detail-section"].map(id => [id, new Element()]));
   const match = [
     {status: "done", label: "不符合", count_text: "9 条里 2 条不符合", criteria: [
       {kind: "入选", text: "术后时间", verdict: "不符合", reason: "超过规定时间"},
@@ -47,14 +47,13 @@ test("trial cards show v2 matching results, progress or failure instead of old p
     await import("../web/m/foryou.js");
     await setImmediate();
     const [done, running, failed, suggested] = nodes["#trials"].children.map(card => card.text);
-    assert.match(done, /不符合.*详细信息（给医生看）.*9 条里 2 条不符合/);
-    assert.match(done, /术后时间.*不符合.*超过规定时间.*检查结果.*还说不准.*请补充检查结果.*手术史.*没碰到排除条件/);
-    assert.match(running, /还说不准.*正在一条条核对/);
-    assert.match(failed, /还说不准.*这次核对太久没结果/);
+    assert.match(done, /试验 0[\s\S]*详情[\s\S]*整理给医生/);
+    assert.match(running, /正在一条条核对/);
+    assert.match(failed, /这次核对太久没结果/);
     for (const text of [done, running, failed, suggested]) {
       assert.doesNotMatch(text, /为什么可能适合|还不知道什么|下一步|最终能否参加由研究医生判断/);
     }
-    assert.match(suggested, /还说不准.*进行中/);
+    assert.match(suggested, /试验 3[\s\S]*进行中/);
   } finally {
     Object.assign(globalThis, original);
   }

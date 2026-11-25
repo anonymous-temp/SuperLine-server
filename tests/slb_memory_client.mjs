@@ -37,7 +37,7 @@ test("memory renders flat records, edits without a category and offers a six-sec
   const original = {document: globalThis.document, fetch: globalThis.fetch,
     setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout};
   t.after(() => Object.assign(globalThis, original));
-  globalThis.document = {querySelector: selector => nodes[selector], createElement: () => new Element()};
+  globalThis.document = {querySelector: selector => nodes[selector], createElement: () => new Element(), createElementNS: () => new Element()};
   const timers = new Map();
   let timerId = 0;
   globalThis.setTimeout = (callback, delay) => {
@@ -70,11 +70,13 @@ test("memory renders flat records, edits without a category and offers a six-sec
 
   const page = await import("../web/m/memory.js");
   await setImmediate();
-  assert.match(list.text, /喜欢听戏.*11 月 23 日 · 你说的.*喜欢喝温水.*刚记下/);
-  assert.equal(list.children[1].handlers.click, undefined);
+  const rows = () => (function walk(node) { return node.children.flatMap(child => typeof child === "object" ? [child, ...walk(child)] : []); })(list)
+    .filter(node => node.dataset?.lineId);
+  assert.match(list.text, /其他.*喜欢听戏.*喜欢喝温水.*刚记下/);
+  assert.equal(rows()[1].handlers.click, undefined);
   assert.equal(nodes["#status"].children.length, 0);
 
-  list.children[0].handlers.click();
+  rows()[0].handlers.click();
   assert.match(sheet.text, /“我喜欢听戏”.*改一改.*忘掉.*取消/);
   sheet.children[2].handlers.click();
   const form = sheet.children[1];
@@ -83,7 +85,7 @@ test("memory renders flat records, edits without a category and offers a six-sec
   await form.handlers.submit({preventDefault() {}});
   assert.match(list.text, /周末听戏/);
 
-  list.children[0].handlers.click();
+  rows()[0].handlers.click();
   await sheet.children[3].handlers.click();
   assert.doesNotMatch(list.text, /周末听戏/);
   assert.match(snackbar.text, /已忘掉 ·.*撤销/);

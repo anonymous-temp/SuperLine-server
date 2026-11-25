@@ -6,7 +6,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 from .. import auth, clock
 
-PAGES = {"trajectory": "我的轨迹", "memory": "我的记忆", "foryou": "给你看看"}
+PAGES = {"trajectory": "我的轨迹", "memory": "我的记忆", "foryou": "与你相关"}
 PAGE_TTL = auth.PAGE_TTL_S
 PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 

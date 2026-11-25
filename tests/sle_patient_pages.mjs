@@ -35,26 +35,27 @@ function mockPage(t, ids) {
 
 const json = data => ({ok: true, json: async () => data});
 
-test("trial cards render blocking and missing information in the professional details", async t => {
-  const nodes = mockPage(t, ["#status", "#news", "#trials", "#page-loading", "#feed-content", "#news-section", "#trials-section", "#trial-notice", "#news-notice"]);
+test("a trial opens its detail with blocking and missing information", async t => {
+  const nodes = mockPage(t, ["#status", "#news", "#trials", "#page-loading", "#feed-content", "#news-section", "#trials-section", "#detail-section"]);
   globalThis.fetch = async () => json({trials: [
-    {title: "试验一", recruiting: "正在招人", plain: "这项试验有两项阻碍。", match: {status: "done", label: "不符合", count_text: "9 条里 2 条不符合",
+    {trial_id: "NCT1", title: "试验一", recruiting: "正在招人", match: {status: "done", label: "不符合", count_text: "9 条里 2 条不符合",
       criteria: [
-        {kind: "inclusion", text: "术后时间", verdict: "not-satisfied", reason: "超过规定时间"},
-        {kind: "exclusion", text: "目前有感染", verdict: "satisfied", reason: "目前有感染"},
-      ], open_questions: ["病理报告", "检查日期"]}},
-    {title: "试验二", recruiting: "正在招人", plain: "初筛可能符合。", match: {status: "done", label: "符合", criteria: [
-      {kind: "inclusion", text: "术后时间", verdict: "satisfied", reason: "在方案范围内"},
-    ], open_questions: []}},
+        {kind: "inclusion", text: "术后时间", effect: "blocks", reason: "超过规定时间"},
+        {kind: "exclusion", text: "目前有感染", effect: "blocks", reason: "目前有感染"},
+      ], open_questions: ["病理报告", "检查日期"]},
+      visual: {counts: {pass: 0, unknown: 2, blocks: 2}, checked: true, missing: ["病理报告", "检查日期"], criteria: [
+        {kind: "inclusion", text: "术后时间", effect: "blocks", reason: "超过规定时间"},
+        {kind: "exclusion", text: "目前有感染", effect: "blocks", reason: "目前有感染"}]}},
   ]});
-  await import("../web/m/foryou.js");
+  const module = await import("../web/m/foryou.js");
   await setImmediate();
-  const [blocked, clear] = nodes["#trials"].children;
-  assert.match(blocked.text, /不符合.*术后时间.*超过规定时间.*碰到排除条件.*目前有感染/);
-  assert.match(blocked.text, /还缺什么：病理报告；检查日期/);
-  assert.ok(blocked.children[0].children.some(node => node.tag === "details"));
-  assert.match(clear.text, /可能符合.*术后时间.*在方案范围内/);
-  assert.doesNotMatch(clear.text, /还缺什么：/);
+  const [card] = nodes["#trials"].children;
+  assert.match(card.text, /试验一[\s\S]*符合 0[\s\S]*不符合 2[\s\S]*病理报告/);
+  const detail = module.trialDetail({trial_id: "NCT1", title: "试验一", visual: {counts: {pass: 0, unknown: 2, blocks: 2}, missing: ["病理报告", "检查日期"], criteria: [
+    {kind: "inclusion", text: "术后时间", effect: "blocks", reason: "超过规定时间"},
+    {kind: "exclusion", text: "目前有感染", effect: "blocks", reason: "目前有感染"}]}});
+  assert.match(detail.text, /术后时间[\s\S]*超过规定时间[\s\S]*目前有感染/);
+  assert.match(detail.text, /还缺什么[\s\S]*病理报告[\s\S]*检查日期/);
 });
 
 test("trajectory draws history before either stream or peers and draws only the median and interquartile band", async t => {

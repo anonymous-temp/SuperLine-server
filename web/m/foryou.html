@@ -5,32 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
-  <title>给你看看 · Super-Line</title>
-  <link rel="stylesheet" href="/static/m/pages.css?v=5">
+  <title>与你相关 · Super-Line</title>
+  <link rel="stylesheet" href="/static/m/pages.css?v=6">
 </head>
 <body>
   <main>
     <div id="page-loading" class="progress-dots" role="status" aria-label="正在打开"><i></i><i></i><i></i></div>
     <div id="status"></div>
     <div id="feed-content" hidden>
+      <div id="detail-section" hidden></div>
       <section id="news-section" aria-labelledby="news-title">
-        <h2 id="news-title" class="group-label">和你有关的新进展</h2>
+        <h2 id="news-title" class="group-label">新进展</h2>
         <div id="news"></div>
       </section>
       <section id="trials-section" aria-labelledby="trials-title">
         <h2 id="trials-title" class="group-label">可能适合你的试验</h2>
         <div id="trials"></div>
       </section>
-      <p id="trial-notice" class="page-footnote" hidden></p>
-      <p id="news-notice" class="page-footnote">这不是治疗建议。</p>
     </div>
   </main>
   <dialog id="news-sheet" class="action-sheet" aria-label="这条新进展"></dialog>
   <nav class="bottom-nav" aria-label="我的页面">
     <a href="/m/trajectory">我的轨迹</a>
     <a href="/m/memory">我的记忆</a>
-    <a href="/m/foryou" aria-current="page">给你看看</a>
+    <a href="/m/foryou" aria-current="page">与你相关</a>
   </nav>
-  <script type="module" src="/static/m/foryou.js?v=5"></script>
+  <script type="module" src="/static/m/foryou.js?v=6"></script>
 </body>
 </html>

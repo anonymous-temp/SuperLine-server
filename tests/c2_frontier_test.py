@@ -148,7 +148,7 @@ def test_push_cycle_only_his_topics_with_sources_and_event(env, wall_clock):
         assert it["item_id"] in {"fr:a01", "fr:a02", "fr:a03", "fr:a04", "fr:a05", "fr:a06"}
         assert it["url"].startswith("https://example.org")
     for c in env["cards"]:
-        assert len(c["sentences"]) == 3 and c["source"]["url"] and c["disclaimer"] == "这不是治疗建议"
+        assert len(c["sentences"]) == 3 and c["source"]["url"] and "disclaimer" not in c
     assert len(env["posts"]) == 1 and all(p["card"] for p in env["posts"])
     assert [e for e in bus.recent(50) if e["kind"] == "xiaoyin.news_push"][-1]["target"]["id"] == P
     assert sum(item["pushed"] for item in frontier.foryou_view(P)) == 1
@@ -232,7 +232,7 @@ def test_handlers(env, wall_clock):
     s = run(news.news_search(Ctx(), {"query": "盆底", "limit": 2}))
     assert s["data"]["items"] and all(i["source"]["url"] for i in s["data"]["items"])
     assert all(len(i["sentences"]) == 3 for i in s["data"]["items"])
-    assert "不是治疗建议" in s["say"]
+    assert "出处" in s["say"]
     with pytest.raises(news.ToolError) as e:
         run(news.news_feedback(Ctx(), {"feedback": "bad", "request_id": "fb-test-0002"}))
     assert e.value.code == "invalid_argument"

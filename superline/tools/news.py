@@ -10,7 +10,7 @@ from ..integrations.base import Unavailable
 from .registry import ToolError
 
 log = logging.getLogger("superline.news")
-NOT_ADVICE = "这不是治疗建议。"
+FOUND = "找到这几条，出处在卡片上。"
 
 
 def _unavailable() -> ToolError:
@@ -28,18 +28,18 @@ async def news_search(ctx, args: dict) -> dict:
     if timed_out:
         say = "查得有点慢，先说已经看过的这几条。" if items else "这会儿没查出来，等会儿再问我。"
     elif items:
-        say = NOT_ADVICE
+        say = FOUND
     else:
         say = "这方面最近没有新进展。" if query else "最近没有跟你的病和用药直接相关的新进展。"
-    return {"data": {"items": items, "disclaimer": frontier.DISCLAIMER, "timed_out": timed_out},
+    return {"data": {"items": items, "timed_out": timed_out},
             "say": say, "as_of": clock.real.iso()}
 
 
 async def news_for_me(ctx, args: dict) -> dict:
     items = frontier.todays_pushes(ctx.patient)
-    res = {"data": {"items": items, "disclaimer": frontier.DISCLAIMER}, "as_of": clock.real.iso()}
+    res = {"data": {"items": items}, "as_of": clock.real.iso()}
     if items:
-        res["say"] = NOT_ADVICE
+        res["say"] = FOUND
         if items[-1].get("card"):
             res["card"] = items[-1]["card"]
     else:

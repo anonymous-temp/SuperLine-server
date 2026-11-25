@@ -15,6 +15,8 @@ def deepseek_transport(rewrite_replies=None, yes=lambda title: True, calls=None)
         body = json.loads(request.content)
         user = body["messages"][-1]["content"]
         sys_prompt = body["messages"][0]["content"]
+        if "抽取可画成图的事实" in sys_prompt:
+            return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
         if calls is not None:
             calls.append("check" if "JSON" in sys_prompt else "rewrite")
         if "JSON" in sys_prompt:

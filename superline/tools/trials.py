@@ -213,7 +213,6 @@ def _match_say(title: str, result: dict, label: str) -> str:
         parts.append(f"还有 {counts['unknown']} 条说不准。")
     if counts["pass"] and not counts["blocks"] and not counts["unknown"]:
         parts.append(f"{_count_text(counts)}。")
-    parts.append(f"{NOTICE}。")
     return "".join(parts)
 
 
@@ -252,8 +251,6 @@ async def trial_prescreen(ctx, args: dict) -> dict:
             "notice": NOTICE}
     say = (f"按现在的资料粗看，有 {len(fits)} 个试验你可能合适，或者还说不准。" if fits
            else "按现在的资料粗看，暂时没有适合你的试验。")
-    if fits:
-        say += f"{NOTICE}。"
     out = {"data": _fit_size(data, "trials"), "say": say, "as_of": clock.real.iso()}
     if shown and (card := _make_card(ctx.patient, "push.trial", shown[0]["title"], shown[0])):
         out["card"] = card
@@ -440,7 +437,6 @@ def notify_done(job: dict) -> None:
         summary = f"{when}核对完了：{match['verdict_zh']}。"
         if count_text:
             summary += f"{count_text}。"
-        summary += f"{NOTICE}。"
         speak = f"“{_short(title, 116 - len(summary))}”{summary}"
         hint = _short("核对完了。先用 trial_match_result 现查，说结论、主要挡住的条件，还有缺什么。"
                       "只有问能不能参加时才补一句由研究医生定，不要保证能参加。", 590)

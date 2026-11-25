@@ -63,7 +63,7 @@ async def test_nine_criteria_counts_labels_speech_and_completion(env, legacy):
         assert "旧资料" in say and "得你点同意" in say
     else:
         assert "主要是 2 条参加条件不符合：手术时间超过了规定的范围；每天使用的尿垫数量低于要求" in say
-        assert trials.NOTICE in say and "6 条" not in say
+        assert "6 条" not in say
 
     page = next(item for item in trials.trials_view(CTX.patient)["trials"] if item["trial_id"] == TRIAL)
     msg = env.inbox.messages[0]
@@ -80,7 +80,7 @@ async def test_nine_criteria_counts_labels_speech_and_completion(env, legacy):
         assert "blocks" not in store.get(job_id)["result"]["counts"]
     else:
         assert page["match"]["count_text"] == run["count_text"]
-        assert run["count_text"] in msg["speak"] and trials.NOTICE in msg["speak"]
+        assert run["count_text"] in msg["speak"]
         assert "手术时间超过了规定的范围" in card["data"]["match"]["blocks"][0]["reason"]
         assert all("手术时间超过了规定的范围" not in text for text in card["data"]["why"])
         assert run["count_text"] in card["data"]["next_step"]
