@@ -606,7 +606,7 @@ def test_ok_three_verdicts_with_one_notice_on_completion(c3env, elig, verdict):
            "result": {**res, "finished_at": clock.iso()}}
     TT.notify_done(job)
     msg = c3env.inbox.messages[-1]
-    assert msg["speak"].count(NOTICE) == 1
+    assert NOTICE not in msg["speak"]
     assert NOTICE not in c3env.cards.cards[msg["card"]]["data"]["next_step"]
     summary = TT._run_summary(job)
     assert summary["notice"] == NOTICE and summary["verdict"] == verdict
@@ -689,7 +689,7 @@ def test_ok_restart_keeps_pushes_prefs_and_runs_and_finishes_the_running_match(s
         done = wait_run(second, TRIAL)
         runs = done["data"]["runs"]
         assert len(runs) == 1 and runs[0]["job_id"] == job and runs[0]["status"] == "done"
-        assert NOTICE in done["say"]
+        assert "对完了" in done["say"]
         assert any(msg.get("kind") == "trial" for msg in second.get("/app/v1/inbox?wait=0", headers=DEVICE).json()["messages"])
 
 
