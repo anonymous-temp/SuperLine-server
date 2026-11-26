@@ -1,0 +1,33 @@
+{
+  "title": "记忆星环",
+  "self": "你",
+  "segments": [
+    {"id": "about", "label": "关于你", "code": "ABOUT", "tone": "about"},
+    {"id": "habit", "label": "偏好习惯", "code": "PREFS", "tone": "preference"},
+    {"id": "doing", "label": "在办的事", "code": "ERRANDS", "tone": "decision"},
+    {"id": "labs", "label": "化验指标", "code": "LABS", "tone": "fact"},
+    {"id": "drugs", "label": "用药", "code": "MEDS", "tone": "method"},
+    {"id": "daily", "label": "健康记录", "code": "LOG", "tone": "daily"},
+    {"id": "visits", "label": "就诊预约", "code": "VISITS", "tone": "visit"},
+    {"id": "reports", "label": "报告来源", "code": "REPORTS", "tone": "document"},
+    {"id": "care", "label": "医生医院", "code": "CARE", "tone": "entity"},
+    {"id": "trials", "label": "临床试验", "code": "TRIALS", "tone": "trial"}
+  ],
+  "pointGroups": {"lab": "labs", "labs": "labs", "drug": "drugs", "drugs": "drugs", "visit": "visits", "visits": "visits"},
+  "otherPoints": "daily",
+  "mirrorPoints": {"point_409": "x_glucose", "point_637": "x_leak_g", "point_638": "x_leak_g"},
+  "documentSources": ["sim_hospital", "lab", "doc", "seed"],
+  "perSegment": 80,
+  "verbs": {
+    "created": "记下", "recorded": "记入", "imported": "读到", "booked": "约好", "proposed": "待确认",
+    "matched": "核对", "replaced": "改写", "archived": "忘记", "recalled": "想起"
+  },
+  "words": {
+    "reportFallback": "检查资料",
+    "earlier": "更早的记录",
+    "recallAll": "对话时带上了记得的事",
+    "recallSome": "对话中查了一次记忆",
+    "trialFallback": "临床试验"
+  },
+  "trialVerdicts": {"eligible": "可能符合", "ineligible": "不太符合", "uncertain": "还说不准"}
+}

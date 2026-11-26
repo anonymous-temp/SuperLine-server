@@ -409,7 +409,10 @@ async def foryou_feedback(request):
 
 
 def routes():
+    from . import memory_map
+
     return [
+        *memory_map.routes(),
         Mount("/static/m", app=PatientAssets(directory=ASSETS)),
         Route("/m/trajectory", page("trajectory"), name="patient_trajectory"),
         Route("/m/memory", page("memory"), name="patient_memory"),

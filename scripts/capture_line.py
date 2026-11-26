@@ -15,6 +15,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
 REPLAY_PATH = "/static/line/space/dev/replay.html"
+MEMORY_PATH = "/m/ring"
 
 
 class CaptureError(Exception):
@@ -28,7 +29,7 @@ class CaptureParser(argparse.ArgumentParser):
         self.exit(2, "参数有误，请用 --help 查看参数格式。\n")
 
 
-def capture_url(url, token_file, replay):
+def capture_url(url, token_file, replay, *, memory_patient=None):
     try:
         parts = urlsplit(url)
         if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None:
@@ -46,10 +47,17 @@ def capture_url(url, token_file, replay):
     if not token:
         raise CaptureError("请在网址中提供 k 参数，或使用 --operator-token-file。")
     remove = {"k", "capture"}
+    if memory_patient is not None:
+        if not re.fullmatch(r"P[0-9]{6}", memory_patient):
+            raise CaptureError("--patient 需要形如 P000001 的编号。")
+        remove.add("patient")
+        parts = parts._replace(path=MEMORY_PATH)
     if replay:
         remove.update(("mode", "script"))
     query = [(key, value) for key, value in query if key not in remove]
     query.extend((("k", token), ("capture", "1")))
+    if memory_patient is not None:
+        query.append(("patient", memory_patient))
     if replay:
         query.append(("script", replay))
     return urlunsplit(parts._replace(path=REPLAY_PATH if replay else parts.path, query=urlencode(query)))
@@ -94,6 +102,8 @@ def load_actions(raw):
 def parse_args(argv=None):
     parser = CaptureParser(description="逐帧录制 Line 星图并合成 MP4。", allow_abbrev=False)
     parser.add_argument("--url", required=True, help="Line 星图网址，可包含操作员令牌")
+    parser.add_argument("--page", choices=("line", "memory"), default="line", help="录哪一页：星图或记忆星环")
+    parser.add_argument("--patient", help="记忆星环要看的患者编号（--page memory 时必填）")
     parser.add_argument("--operator-token-file", type=Path, help="操作员令牌文件")
     parser.add_argument("--size", default="1280x720", help="输出宽度与高度，均为偶数")
     parser.add_argument("--fps", default=30, type=int, help="输出帧率，默认为 30")
@@ -118,7 +128,10 @@ def parse_args(argv=None):
         if args.out.suffix.lower() != ".mp4":
             raise CaptureError("--out 须指定 .mp4 文件。")
         args.actions = load_actions(args.actions)
-        args.url = capture_url(args.url, args.operator_token_file, args.replay)
+        if args.page == "memory" and (args.patient is None or args.replay or args.tour):
+            raise CaptureError("--page memory 需要 --patient，并用 --seconds 指定时长。")
+        args.url = capture_url(args.url, args.operator_token_file, args.replay,
+                               memory_patient=args.patient if args.page == "memory" else None)
     except CaptureError as error:
         parser.exit(2, f"{error}\n")
     except (ValueError, OverflowError):

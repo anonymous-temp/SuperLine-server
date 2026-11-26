@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <title>记忆星环</title>
+  <link rel="stylesheet" href="/static/line/memory/style.css">
+  <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.min.js","three/addons/":"/static/vendor/three/addons/"}}</script>
+</head>
+<body>
+  <main id="app">
+    <div id="ring" role="img" aria-label="记忆星环"></div>
+
+    <header id="head">
+      <div class="eyebrow">MEMORY RING</div>
+      <h1>记忆星环</h1>
+      <div id="who" class="who"></div>
+    </header>
+
+    <nav class="controls" aria-label="视图">
+      <button id="replay" type="button">回放成长</button>
+      <button id="pause" type="button">暂停</button>
+      <button id="full" type="button">全屏</button>
+    </nav>
+
+    <section id="legend" class="panel" aria-label="记忆类型"></section>
+
+    <div id="side">
+      <section id="heat" class="panel" aria-label="近 24 小时"></section>
+      <section id="log" class="panel" aria-label="记忆日志" aria-live="polite"></section>
+    </div>
+
+    <dl id="figures" class="panel" aria-label="记忆星环的数字"></dl>
+
+    <div id="replay-date" hidden aria-hidden="true"></div>
+    <div id="tip" hidden aria-hidden="true"></div>
+    <div id="status" role="status" hidden></div>
+  </main>
+  <script type="module" src="/static/line/memory/main.js"></script>
+</body>
+</html>
