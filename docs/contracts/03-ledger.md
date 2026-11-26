@@ -65,6 +65,7 @@ tables (transitions, meta) are defined in the same file; see `08-app-and-web.md`
 | `x_fpsa` | 游离 PSA | number | ng/mL (a free/total ratio label maps to `point_270`, never here) |
 | `x_testosterone` | 睾酮 | number | nmol/L |
 | `x_glucose` | 空腹血糖（随访） | number | mmol/L (the portrait point is `point_409`; follow-up values also update it) |
+| `x_hba1c` | 糖化血红蛋白 | number | % |
 | `x_injection` | 注射记录 | text | drug + dose |
 | `x_booking` | 预约 | text | booking id |
 | `x_symptom` | 症状 | text | free text ≤ 80 chars |

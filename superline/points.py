@@ -44,6 +44,7 @@ EXTENSION = [
     Point("x_fpsa", "游离PSA", "number", unit="ng/mL", group="labs", lo=0, hi=10000),
     Point("x_testosterone", "睾酮", "number", unit="nmol/L", group="labs", lo=0, hi=60),
     Point("x_glucose", "空腹血糖（随访）", "number", unit="mmol/L", group="labs", lo=1, hi=40),
+    Point("x_hba1c", "糖化血红蛋白", "number", unit="%", group="labs", lo=2, hi=20),
     Point("x_injection", "注射记录", "text", group="drugs"),
     Point("x_booking", "预约", "text", group="visits"),
     Point("x_symptom", "症状", "text", group="continence"),

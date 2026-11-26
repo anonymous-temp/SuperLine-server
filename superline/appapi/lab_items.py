@@ -21,6 +21,7 @@ ALIASES = {
     "x_testosterone": ("睾酮", "总睾酮", "testosterone", "total testosterone", "TT", "血清睾酮", "睾丸酮", "睾丸素"),
     "x_glucose": ("空腹血糖", "空腹葡萄糖", "FPG", "fasting blood glucose", "fasting plasma glucose", "葡萄糖",
                   "血糖", "GLU", "glucose"),
+    "x_hba1c": ("HbA1c", "糖化血红蛋白", "糖化血红蛋白A1c", "A1c", "HbA1C", "GHb"),
     "x_leak_g": ("1小时尿垫试验漏尿量", "1小时尿垫试验"),
     "point_270": ("fPSA/tPSA", "游离/总前列腺特异性抗原比值", "fPSA/PSA", "f/tPSA", "游离PSA/总PSA", "PSA比值",
                   "游离前列腺特异抗原/总前列腺特异抗原"),

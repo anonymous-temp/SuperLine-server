@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 CATALOGUE = json.loads((ROOT / "contracts/tools.json").read_text(encoding="utf-8"))["tools"]
 SCHEMAS = {tool["name"]: tool for tool in CATALOGUE}
 HANDLERS = {}
-ATOMIC = {"ledger_add", "ledger_correct", "checkin", "scale_submit",
+ATOMIC = {"ledger_add", "ledger_correct", "report_import", "checkin", "scale_submit",
           "booking_propose", "booking_submit", "reminder_set"}
 VERSIONS = ("2025-03-26", "2025-06-18")
 MAX_RESULT = 3500
