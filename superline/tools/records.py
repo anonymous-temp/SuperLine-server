@@ -60,13 +60,24 @@ def _history(patient, point, before):
             for day in days]
 
 
+def _unit(raw, point):
+    """The report's unit. Counts written as ×10⁹/L, 10^9/L or ×10^9/L are the point's own unit."""
+    unit, _ = lab_items.clean_unit(raw)
+    canonical = points.ALL[point].unit if point else ""
+    if unit and lab_items._normalized(unit) == lab_items._normalized(canonical):
+        return unit
+    if canonical and raw and lab_items.unit_key(raw) == lab_items.unit_key(canonical):
+        return canonical
+    return unit or (str(raw).strip()[:20] if raw else None)
+
+
 def _report_rows(patient, items, day):
     rows, entries = [], {}
     for raw in items:
         name = str(raw.get("name") or "").strip()[:60]
         shown = str(raw.get("value") or "").strip()[:40]
-        unit, _ = lab_items.clean_unit(raw.get("unit"))
         point = lab_items.point_for(name) if name else None
+        unit = _unit(raw.get("unit"), point)
         value, comparator, _ = lab_items.split_value(shown) if shown else (None, None, None)
         number, reason = lab_items._ledger_value(point, value or "", unit, day)
         if not name or not shown:

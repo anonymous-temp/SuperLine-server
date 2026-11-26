@@ -10,7 +10,7 @@ REPORT = {
         {"name": "空腹血糖", "value": "7.12", "unit": "mmol/L", "ref_range": "3.90–6.10", "flag": "↑"},
         {"name": "糖化血红蛋白", "value": "6.6", "unit": "%", "ref_range": "4.0–6.0", "flag": "↑"},
         {"name": "低密度脂蛋白胆固醇", "value": "4.02", "unit": "mmol/L", "ref_range": "0.00–3.40", "flag": "↑"},
-        {"name": "血红蛋白", "value": "138", "unit": "g/L", "ref_range": "130–175"},
+        {"name": "同型半胱氨酸", "value": "12.8", "unit": "μmol/L", "ref_range": "0–15"},
         {"name": "游离前列腺特异抗原", "value": "<0.01", "unit": "ng/mL"},
     ],
     "request_id": "report-import-0001",
@@ -29,7 +29,7 @@ def test_report_is_recorded_once_with_history_and_reasons(client):
     data = body["data"]
     assert data["status"] == "written" and data["recorded"] == 5
     skipped = {item["name"]: item["reason"] for item in data["skipped"]}
-    assert skipped == {"血红蛋白": "unknown_point", "游离前列腺特异抗原": "qualified_value"}
+    assert skipped == {"同型半胱氨酸": "unknown_point", "游离前列腺特异抗原": "qualified_value"}
     assert "记下了 5 项" in body["say"]
     stored = {row["point"]: row["value_json"] for row in db.connect().execute(
         "SELECT point,value_json FROM facts WHERE patient=? AND observed_at LIKE '2026-11-17%' AND source_kind='sim_hospital'",
@@ -44,7 +44,7 @@ def test_report_is_recorded_once_with_history_and_reasons(client):
     assert all(point["date"] < "2026-11-17" for point in psa["history"])
     glucose = rows["空腹血糖"]
     assert glucose["flag"] == "↑" and glucose["history"][-1]["value"] == 6.24
-    assert rows["血红蛋白"]["recorded"] is False and "history" not in rows["血红蛋白"]
+    assert rows["同型半胱氨酸"]["recorded"] is False and "history" not in rows["同型半胱氨酸"]
 
     again = call(client, "report_import", {**REPORT, "request_id": "report-import-0002"})
     assert again["data"]["status"] == "already_recorded" and again["data"]["recorded"] == 0

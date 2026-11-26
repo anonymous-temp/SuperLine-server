@@ -38,7 +38,7 @@ def test_common_follow_up_labels_map_to_points(label, point):
 
 
 @pytest.mark.parametrize("label", [
-    "癌胚抗原(CEA)", "白细胞计数(WBC)", "血红蛋白(Hb)", "血小板计数", "前白蛋白(PA)",
+    "同型半胱氨酸(HCY)", "铁蛋白(SF)", "降钙素原(PCT)", "D-二聚体", "前白蛋白(PA)",
 ])
 def test_unmapped_labels_have_no_point(label):
     assert point_for(label) is None
@@ -110,9 +110,15 @@ def test_comparator_still_needs_a_matching_row_and_unit():
     assert item["writable"] is False and not entries
 
 
+def test_count_units_in_any_spelling_are_recorded():
+    text = "白细胞计数(WBC) 5.1 10^9/L"
+    items, _, entries = run(text, {"name": "白细胞计数(WBC)", "value": "5.1", "unit": "10^9/L"})
+    assert items[0]["reason"] is None and entries[DAY]["x_wbc"]["value"] == 5.1
+
+
 def test_items_without_a_point_say_why_and_do_not_block_the_rest():
-    text = "白细胞计数(WBC) 5.1 10^9/L\n游离PSA 0.012 ng/mL\n总PSA 0.08 ng/mL"
-    items, _, entries = run(text, {"name": "白细胞计数(WBC)", "value": "5.1", "unit": "10^9/L"},
+    text = "同型半胱氨酸(HCY) 12.8 umol/L\n游离PSA 0.012 ng/mL\n总PSA 0.08 ng/mL"
+    items, _, entries = run(text, {"name": "同型半胱氨酸(HCY)", "value": "12.8", "unit": "umol/L"},
                             {"name": "游离PSA", "value": "0.012", "unit": "ng/mL"},
                             {"name": "总PSA", "value": "0.08", "unit": "ng/mL"})
     assert [i["reason"] for i in items] == ["unknown_point", None, None]

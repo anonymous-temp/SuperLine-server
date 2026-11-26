@@ -117,12 +117,17 @@ async def bootstrap(request):
     refresh_memory(patient)
     stamp = clock.real.now()
     base = CONFIG.public_base_for(request)
-    alias = "周叔" if patient == ids.ZHOU else patient
-    greeting = "周叔，我是小茵。今天感觉怎么样？" if patient == ids.ZHOU else "你好，我是小茵。今天感觉怎么样？"
+    from ..medical import profiles
+
+    fields = bootstrap_fields(base)
+    persona = profiles.persona_for(patient)
+    fields["medical_layer"] = {**fields["medical_layer"], "persona": persona}
+    if actions := profiles.profile(patient).quick_actions:
+        fields["medical_layer"]["quick_actions"] = list(actions)
     return respond({
-        **bootstrap_fields(base),
-        "patient": {"id": patient, "alias": alias},
-        "assistant": {"name": "小茵", "persona_prompt": PERSONA, "greeting": greeting},
+        **fields,
+        "patient": {"id": patient, "alias": profiles.alias(patient)},
+        "assistant": {"name": "小茵", "persona_prompt": persona, "greeting": profiles.greeting(patient)},
         "model": {"base_url": base + "/v1", "api_key": token, "main": "deepseek-flash", "options": ["deepseek-flash"]},
         "mcp": {"url": base + "/mcp", "bearer": token, "allow_lan_http": True, "trust_readonly": True},
         # Bare page addresses: the app asks /app/v1/page-link for a tokenised link each time it opens a page

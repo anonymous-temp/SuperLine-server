@@ -54,7 +54,9 @@ def _adapter():
 
 
 def _who(patient: str) -> str:
-    return "周叔" if patient == "P000043" else patient
+    from ..medical.profiles import alias
+
+    return alias(patient)
 
 
 def _said(text: str, n: int = 40) -> str:

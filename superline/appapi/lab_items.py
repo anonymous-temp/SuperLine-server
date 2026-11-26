@@ -22,6 +22,13 @@ ALIASES = {
     "x_glucose": ("空腹血糖", "空腹葡萄糖", "FPG", "fasting blood glucose", "fasting plasma glucose", "葡萄糖",
                   "血糖", "GLU", "glucose"),
     "x_hba1c": ("HbA1c", "糖化血红蛋白", "糖化血红蛋白A1c", "A1c", "HbA1C", "GHb"),
+    "x_cea": ("CEA", "癌胚抗原"),
+    "x_cyfra211": ("CYFRA21-1", "CYFRA 21-1", "细胞角蛋白19片段", "细胞角蛋白 19 片段", "细胞角质蛋白19片段"),
+    "x_nse": ("NSE", "神经元特异性烯醇化酶", "神经元特异烯醇化酶"),
+    "x_wbc": ("WBC", "白细胞", "白细胞计数"),
+    "x_neut": ("NEUT#", "NEUT", "中性粒细胞计数", "中性粒细胞绝对值", "中性粒细胞数"),
+    "x_hgb": ("HGB", "Hb", "血红蛋白"),
+    "x_plt": ("PLT", "血小板", "血小板计数"),
     "x_leak_g": ("1小时尿垫试验漏尿量", "1小时尿垫试验"),
     "point_270": ("fPSA/tPSA", "游离/总前列腺特异性抗原比值", "fPSA/PSA", "f/tPSA", "游离PSA/总PSA", "PSA比值",
                   "游离前列腺特异抗原/总前列腺特异抗原"),
@@ -213,6 +220,11 @@ def _field(item, key, max_len):
     return field.strip() if 0 < len(field.strip()) <= max_len and len(field.splitlines()) == 1 else None
 
 
+def unit_key(unit):
+    """One spelling per unit: counts are written ×10⁹/L, 10^9/L or ×10^9/L."""
+    return _normalized(unit or "").replace("×", "").replace("^", "").replace("*", "")
+
+
 def _ledger_value(point, number, unit, day):
     if point is None:
         return None, "unknown_point"
@@ -223,7 +235,7 @@ def _ledger_value(point, number, unit, day):
     canonical_unit = points.ALL[point].unit
     if unit is None and canonical_unit:
         return None, "unit_missing"
-    if _normalized(unit or "") != _normalized(canonical_unit):
+    if unit_key(unit) != unit_key(canonical_unit):
         return None, "unit_mismatch"
     try:
         literal = unicodedata.normalize("NFKC", number).replace("−", "-")

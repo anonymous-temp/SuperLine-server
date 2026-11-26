@@ -7,6 +7,7 @@ from ..appapi.date_context import WEEKDAYS, date_table
 from ..hospital import bookings
 from ..integrations import trials_catalogue
 from ..integrations.memory import opening_from_groups
+from ..medical.profiles import profile
 from . import care, memory_items, memory_mirror
 
 INDICATORS = {"pads": ("x_pads", "point_639"), "psa": ("x_tpsa",), "testosterone": ("x_testosterone",),
@@ -33,7 +34,7 @@ def _compact(value, maximum=80):
 def _rows(patient, keys, now, *, limit=1, since=None):
     facts = [row for key in keys for row in ledger.patient_facts(patient, key, since=since, now=now, limit=limit)]
     facts.sort(key=lambda row: (row["observed_at"], row["id"]), reverse=True)
-    if len(keys) == 2 and keys == INDICATORS["glucose"]:
+    if keys == INDICATORS["glucose"]:
         unique = {}
         for row in facts:
             identity = (row["source_ref"], row["observed_at"], row["value"]) if row["source_ref"] else row["id"]
@@ -127,8 +128,8 @@ def _summary(data, maximum=600):
     context = "\n".join([f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）。", "未来14天日期表",
                          *date_table(now.date()), ""])
     phrases = []
-    for key, label in (("pads", "垫片"), ("psa", "PSA"), ("testosterone", "睾酮"), ("glucose", "空腹血糖")):
-        if item := data[key]:
+    for key, label in data.get("_labels", {}).items():
+        if item := data.get(key):
             source = f"（{item['source_label']}）" if item.get("source_label") else ""
             phrases.append(f"{item['date']} {label}{source} {item['value']} {item.get('unit', '')}".strip())
     if item := data["next_injection"]:
@@ -162,15 +163,16 @@ def _summary(data, maximum=600):
 def patient_snapshot(patient, *, now=None):
     now = (now or phone_now()).astimezone(clock.WALL_TZ)
     data = {"as_of": clock.iso(now)}
-    for name, keys in INDICATORS.items():
+    who = profile(patient)
+    for name, keys in who.indicators.items():
         facts = _rows(patient, keys, now)
         data[name] = _reading(facts[0]) if facts else None
     data.update(next_injection=bookings.next_injection(patient, now=now),
-                scales_due=_scales_due(patient, now) or None,
+                scales_due=(_scales_due(patient, now) or None) if who.scales else None,
                 bookings=_appointments(patient, now.date(), 3) or None,
                 trial_checks=_checks(patient, now, 3) or None,
                 memory=_memory(patient, 2))
-    data["text"] = _summary(data)
+    data["text"] = _summary({**data, "_labels": who.labels})
     return data
 
 
@@ -195,9 +197,10 @@ def health_overview(patient, *, now=None):
     now = now or phone_now()
     snapshot = patient_snapshot(patient, now=now)
     since = (now.date() - timedelta(days=90)).isoformat()
+    who = profile(patient)
     trends = {name: [_reading(row) for row in _rows(patient, keys, now, limit=3, since=since)] or None
-              for name, keys in INDICATORS.items()}
-    trends["scales"] = _scale_trends(patient, now, since)
+              for name, keys in who.indicators.items()}
+    trends["scales"] = _scale_trends(patient, now, since) if who.scales else {}
     symptoms = ledger.patient_facts(patient, "x_symptom", since=since, now=now)
     trends["side_effects"] = [
         _reading(row, unit=False) for row in symptoms
@@ -213,7 +216,7 @@ def _fit_overview(data):
     snapshot, trends = data["snapshot"], data["trends"]
     memory = snapshot["memory"] or {}
     series = [snapshot["trial_checks"], snapshot["bookings"], data["due"]["reminders"], *trends["scales"].values(),
-              *(trends[key] for key in (*INDICATORS, "side_effects")),
+              *(value for key, value in trends.items() if key != "scales"),
               *(memory.get(key) for key in ("about", "habits", "doing"))]
 
     def size():

@@ -66,6 +66,13 @@ tables (transitions, meta) are defined in the same file; see `08-app-and-web.md`
 | `x_testosterone` | 睾酮 | number | nmol/L |
 | `x_glucose` | 空腹血糖（随访） | number | mmol/L (the portrait point is `point_409`; follow-up values also update it) |
 | `x_hba1c` | 糖化血红蛋白 | number | % |
+| `x_cea` | 癌胚抗原 | number | ng/mL |
+| `x_cyfra211` | 细胞角蛋白19片段 | number | ng/mL |
+| `x_nse` | 神经元特异性烯醇化酶 | number | ng/mL |
+| `x_wbc` | 白细胞计数 | number | ×10⁹/L |
+| `x_neut` | 中性粒细胞计数 | number | ×10⁹/L |
+| `x_hgb` | 血红蛋白 | number | g/L |
+| `x_plt` | 血小板计数 | number | ×10⁹/L |
 | `x_injection` | 注射记录 | text | drug + dose |
 | `x_booking` | 预约 | text | booking id |
 | `x_symptom` | 症状 | text | free text ≤ 80 chars |

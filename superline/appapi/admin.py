@@ -243,6 +243,16 @@ async def reset_retry(request):
 
 
 @operator_required
+async def demo_lung(request):
+    """Reset and seed the lung-cancer demo patient (P500101)."""
+    from ..medical import demo_lung as demo
+
+    from starlette.responses import JSONResponse
+
+    return JSONResponse(demo.reset_and_seed())
+
+
+@operator_required
 async def memory_stats(request):
     from ..tools.turn_queue import stats
 
@@ -256,4 +266,5 @@ def routes():
         Route("/admin/", console), Route("/admin/clock", adjust_form, methods=["POST"]),
         Route("/admin/confirm", mint, methods=["POST"]), Route("/admin/reset", reset, methods=["POST"]),
         Route("/admin/reset/status", reset_progress), Route("/admin/reset/retry", reset_retry, methods=["POST"]),
+        Route("/admin/demo/lung", demo_lung, methods=["POST"]),
     ]
