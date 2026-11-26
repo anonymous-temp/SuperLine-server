@@ -32,7 +32,7 @@ from ..config import ROOT
 from ..hospital import capacity
 from ..integrations import trials_catalogue
 from ..integrations.matching import JobStore
-from ..medical import profiles
+from .. import profile
 from ..tools import memory, memory_items
 
 log = logging.getLogger("superline.pages.memory_map")
@@ -417,7 +417,7 @@ async def build(patient: str, *, sync: bool = False) -> dict:
     doc.events.sort(key=lambda event: (event["at"], event["id"]), reverse=True)
     return {
         "ok": True, "version": 1, "patient": patient, "now": clock.real.iso(now),
-        "you": profiles.profile(patient).alias or SPEC["self"], "title": SPEC["title"],
+        "you": profile.value(patient, "address_as") or SPEC["self"], "title": SPEC["title"],
         "segments": SPEC["segments"], "verbs": SPEC["verbs"],
         "nodes": list(doc.nodes.values()), "edges": edges, "events": doc.events[:400],
         "truncated": {"nodes": truncated, "edges": 0}, "missing": doc.missing, "syncing": syncing,

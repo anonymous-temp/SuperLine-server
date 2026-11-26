@@ -72,3 +72,8 @@ CREATE TABLE IF NOT EXISTS frontier_prefs (
 CREATE TABLE IF NOT EXISTS ledger_events (
   id INTEGER PRIMARY KEY, patient TEXT, payload TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS installations (
+    digest TEXT PRIMARY KEY,
+    owner TEXT NOT NULL UNIQUE
+);

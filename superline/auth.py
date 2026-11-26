@@ -14,7 +14,7 @@ import json
 import secrets
 import time
 
-from . import ids
+from . import ids, installations
 from .config import CONFIG
 
 PAGE_TTL_S = 12 * 3600
@@ -33,7 +33,7 @@ def _devices() -> dict[str, str]:
 
 def device_patients() -> list[str]:
     """Every patient id that has at least one registered device, sorted."""
-    return sorted(set(_devices().values()))
+    return sorted(set(_devices().values()) | set(installations.patients()))
 
 
 def device_patient(authorization: str | None) -> str | None:
@@ -41,7 +41,10 @@ def device_patient(authorization: str | None) -> str | None:
     scheme, _, tok = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not tok:
         return None
-    for known, patient in _devices().items():
+    devices = _devices()
+    if tok.startswith("sl1."):
+        return installations.resolve(tok, devices.values())
+    for known, patient in devices.items():
         if hmac.compare_digest(known.encode(), tok.encode()):
             return patient
     return None
@@ -78,7 +81,7 @@ def _device_signature(key, payload):
 
 def mint_page_token(patient: str, ttl_s: int = PAGE_TTL_S, *, device_token: str | None = None) -> str:
     exp = int(time.time()) + ttl_s
-    if device_token is not None:
+    if device_token is not None and not device_token.startswith("sl1."):
         payload = f"{patient}.{exp}"
         return f"{payload}.{_device_signature(device_token, payload)}"
     msg = f"{patient}|{exp}".encode()
