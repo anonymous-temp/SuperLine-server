@@ -1,6 +1,6 @@
 """Auth helpers shared by every package (P0). See docs/contracts/01-architecture.md "Auth".
 
-- Device token  → patient id: `secrets/devices.json` = {"<token>": "P000043"}
+- Device token  → patient id: `secrets/devices.json` = {"<token>": "P400001"}
 - Operator      → `?k=<token>` once (sets cookie `sl_op`) or the cookie; token in `secrets/operator.token`
 - Page token    → device-signed patient/expiry for App links, valid for 12 h of wall time.
                   Verification also accepts the original page.key format.
@@ -29,6 +29,11 @@ def _devices() -> dict[str, str]:
         return {}
     return {key: patient for key, patient in values.items()
             if key and isinstance(patient, str) and ids.PATIENT_RE.fullmatch(patient)}
+
+
+def device_patients() -> list[str]:
+    """Every patient id that has at least one registered device, sorted."""
+    return sorted(set(_devices().values()))
 
 
 def device_patient(authorization: str | None) -> str | None:

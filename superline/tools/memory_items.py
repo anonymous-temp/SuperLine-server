@@ -1,9 +1,8 @@
 """Patient projection and durable edits for clauses in legacy memory records."""
-import re
 from hashlib import sha256
 
 from .. import clock, db
-from ..integrations.memory import _group, looks_like_one_off_request, looks_like_symptom, memory_sentences
+from ..integrations.memory import _group, memory_sentences
 from ..medical.patient_copy import plain_text
 from . import memory_mirror as mirror
 from .registry import ToolError
@@ -44,9 +43,8 @@ def suppress(patient, message_id):
 
 
 def _explicit(line):
-    source = line.get('source') or {}
-    return bool(line.get('remember_key') or line.get('pending') or
-                re.search(r'记住|帮我记|别忘|记一下', source.get('text') or ''))
+    """Written through mem_remember (the model's explicit call), as opposed to learned from conversation."""
+    return bool(line.get('remember_key') or line.get('pending'))
 
 
 def _parts(line):
@@ -54,19 +52,10 @@ def _parts(line):
     explicit = _explicit(line)
     raw = memory_sentences(text)
     for statement in raw:
-        if not explicit and (looks_like_one_off_request(statement) or looks_like_symptom(statement)):
-            continue
         # An unchanged clause keeps its ID if another part of the record changes.
         suffix = sha256(statement.encode()).hexdigest()[:20]
         line_id = f"{line['line_id']}~{suffix}" if len(raw) > 1 else line['line_id']
         yield {**line, 'line_id': line_id, 'text': statement, 'explicit': explicit}
-
-
-def preference_key(text):
-    match = re.search(r'抽血|复诊|打针', text)
-    if match and re.search(r'偏好|都约|一律|第一个号|喜欢|希望|想约|(?:以后|总是).{0,16}约', text):
-        return match[0]
-    return None
 
 
 def _stamp(line):
@@ -88,19 +77,8 @@ def project(patient, snapshot, *, hidden=False):
                 line.update(text=change['text'], updated_at=change['updated_at'], forgotten=bool(change['forgotten']))
             lines.append(line)
     lines.sort(key=lambda line: (_stamp(line), line['line_id']), reverse=True)
-    # A forgotten latest preference still supersedes the previous one until explicitly restored.
-    seen = {key: _stamp(line) for line in sorted(snapshot.get('forgotten', []), key=_stamp)
-            if (key := preference_key(line['text']))}
-    visible = []
-    for line in lines:
-        key = preference_key(line['text'])
-        if key and key in seen and seen[key] >= _stamp(line) and not line.get('forgotten'):
-            line.update(forgotten=True, superseded=True)
-        if hidden or not line.get('forgotten'):
-            visible.append(line)
-        if key:
-            seen[key] = max(seen.get(key, ''), _stamp(line))
-    return visible
+    # Replacing an old preference is an explicit edit (mem_update with the line id), not a keyword guess here.
+    return [line for line in lines if hidden or not line.get('forgotten')]
 
 
 def public(lines):

@@ -12,7 +12,7 @@ from ..config import CONFIG
 from ..hospital import bookings, reports
 from ..integrations.base import Unavailable
 from ..medical import bootstrap_fields
-from ..medical.persona import PERSONA
+from ..medical.persona import greeting, persona_for
 from . import activity, audit, confirmations, store, uploads
 from .audit import AuditRoute as Route
 from .auth import PAGES, device_required, respond
@@ -47,7 +47,9 @@ def dispatch_due():
         store.activate_due(conn, now)
         ledger.reserve_events(conn, effects)
     ledger.publish_pending()
-    activity.refresh(ids.ZHOU)
+    # A held proposal can expire without a request: recompute every patient currently marked busy.
+    for patient in activity.busy_patients():
+        activity.refresh(patient)
 
 
 async def scheduler():
@@ -59,7 +61,7 @@ async def scheduler():
             log.exception("inbox scheduler failed")
 
 
-def _log_future_zhou_records():
+def _log_future_records():
     now = clock.real.iso()
     conn = db.connect()
     # Scheduled due dates are intentional. Check dates of observations and past writes.
@@ -75,13 +77,12 @@ def _log_future_zhou_records():
         ("uploads", "created_at", ""),
         ("frontier_pushes", "pushed_at", ""),
     ):
-        count, latest = conn.execute(
-            f"SELECT count(*), max({column}) FROM {table} WHERE patient=? AND {column}>? {condition}",
-            (ids.ZHOU, now),
-        ).fetchone()
-        if count:
+        for patient, count, latest in conn.execute(
+            f"SELECT patient, count(*), max({column}) FROM {table} WHERE {column}>? {condition} GROUP BY patient",
+            (now,),
+        ):
             log.warning("patient records ahead of wall time patient=%s field=%s.%s count=%d latest=%s",
-                        ids.ZHOU, table, column, count, latest)
+                        patient, table, column, count, latest)
 
 
 def init():
@@ -94,7 +95,7 @@ def init():
     register_startup(turn_queue.run)
     uploads.init()
     reports.clean_legacy_copy()
-    _log_future_zhou_records()
+    _log_future_records()
     dispatch_due()
 
 
@@ -117,17 +118,19 @@ async def bootstrap(request):
     refresh_memory(patient)
     stamp = clock.real.now()
     base = CONFIG.public_base_for(request)
-    from ..medical import profiles
+    from .. import profile
 
     fields = bootstrap_fields(base)
-    persona = profiles.persona_for(patient)
+    persona = persona_for(patient)
+    record = profile.get(patient)
     fields["medical_layer"] = {**fields["medical_layer"], "persona": persona}
-    if actions := profiles.profile(patient).quick_actions:
+    if actions := record.get("quick_actions"):
         fields["medical_layer"]["quick_actions"] = list(actions)
     return respond({
         **fields,
-        "patient": {"id": patient, "alias": profiles.alias(patient)},
-        "assistant": {"name": "小茵", "persona_prompt": persona, "greeting": profiles.greeting(patient)},
+        # `alias` is how the person wants to be addressed (profile record), or the patient id when none is recorded.
+        "patient": {"id": patient, "alias": record.get("address_as") or patient},
+        "assistant": {"name": "小茵", "persona_prompt": persona, "greeting": greeting(patient)},
         "model": {"base_url": base + "/v1", "api_key": token, "main": "deepseek-flash", "options": ["deepseek-flash"]},
         "mcp": {"url": base + "/mcp", "bearer": token, "allow_lan_http": True, "trust_readonly": True},
         # Bare page addresses: the app asks /app/v1/page-link for a tokenised link each time it opens a page

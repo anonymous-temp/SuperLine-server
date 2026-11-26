@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx
 
-from ... import clock, ids
+from ... import clock
 from ...config import CONFIG
 from . import Store, catalogue, screening
 from .diagnostics import Errors
@@ -109,11 +109,16 @@ def _read_key(path):
 
 
 async def run(store, *, registry=None, model=None, operation="refresh", slot=None, scope="all", facts=None,
-              priority=None, budget=None):
-    """Fetch registry data and enrich its cache in independently admitted batches."""
-    live_facts = facts is None and operation != "translate"
-    facts = screening.facts_for(ids.ZHOU) if live_facts else facts or []
-    facts_hash = screening.digest(facts)
+              priority=None, budget=None, patients=None):
+    """Fetch registry data and enrich its cache in independently admitted batches.
+
+    Screening runs once per target patient (`patients`, default: every patient with a device). `facts` maps a
+    patient id to an explicit fact list that replaces his ledger read (maintenance CLI and tests)."""
+    targets = sorted(patients if patients is not None else screening.patients()) if operation != "translate" else []
+    given = facts or {}
+    live_facts = not given and operation != "translate"
+    facts_by = {patient: given[patient] if patient in given else screening.facts_for(patient) for patient in targets}
+    facts_hash = screening.facts_digest(targets, facts_by)
 
     def lock_for(task):
         if priority is None:
@@ -121,7 +126,7 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
         return _batch_lock(TRANSLATE if task == "title" else priority)
 
     def still_current():
-        return not live_facts or screening.digest(screening.facts_for(ids.ZHOU)) == facts_hash
+        return not live_facts or screening.facts_digest(targets) == facts_hash
 
     stamp = clock.real.now()
     begin_registry = getattr(registry, "begin", None)
@@ -185,13 +190,27 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
             tasks = {"translate": ("title",), "assess": ("screen",), "facts": ("screen",)}.get(operation, ("title", "screen"))
             translation_priority = nullcontext() if priority is None else _priority_ticket(TRANSLATE)
             model_progress = checkpoint.setdefault("model", {}) if begin_registry is not None and not registry.deferred else None
-            result = await screening.enrich(store, model, scope=scope, tasks=tasks, facts=facts,
-                                            lock_for=lock_for, still_current=still_current,
-                                            translation_priority=translation_priority, budget=budget, progress=model_progress)
-            details = {key: result.pop(key) for key in ("errors", "error_counts", "error_samples", "retry_pending")}
-            errors.absorb(Errors(details))
-            report.update(result)
-            if not result.get("budget_exhausted"):
+            # Translation is shared by every patient; screening is per patient, each with its own resumable progress.
+            passes = [(None, tuple(task for task in tasks if task == "title"))] + [
+                (patient, ("screen",)) for patient in targets if "screen" in tasks]
+            exhausted = False
+            for patient, pass_tasks in passes:
+                if not pass_tasks:
+                    continue
+                progress = None if model_progress is None else model_progress.setdefault(patient or "-", {})
+                result = await screening.enrich(store, model, scope=scope, tasks=pass_tasks, patient=patient,
+                                                facts=facts_by.get(patient), lock_for=lock_for,
+                                                still_current=still_current, translation_priority=translation_priority,
+                                                budget=budget, progress=progress)
+                details = {key: result.pop(key) for key in ("errors", "error_counts", "error_samples", "retry_pending")}
+                errors.absorb(Errors(details))
+                for key in ("translated", "assessed"):
+                    report[key] += result.pop(key, 0)
+                report.update(result)
+                if result.get("budget_exhausted"):
+                    exhausted = True
+                    break
+            if not exhausted:
                 checkpoint.pop("model", None)
         if begin_registry is not None:
             deferred = registry.deferred or report.get("budget_exhausted", False)
@@ -264,8 +283,7 @@ async def loop():
             if report.get("facts_hash"):
                 previous = report["facts_hash"]
             elif report.get("skipped") == "daily_slot_complete":
-                facts = screening.facts_for(ids.ZHOU)
-                current = screening.digest(facts)
+                current = screening.facts_digest(screening.patients())
                 if previous is None:
                     previous = next((entry["result"]["facts_hash"] for entry in catalogue().status()
                                      if entry["result"] and entry["operation"] in ("facts", "refresh")

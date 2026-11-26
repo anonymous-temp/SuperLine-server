@@ -6,9 +6,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 from .persona import PERSONA
 
+# Generic actions every patient gets; a patient's own list is a profile record (seed data).
 QUICK_ACTIONS = [
     {"id": "lab_photo", "label": "拍化验单", "action": "camera"},
-    {"id": "checkin", "label": "今天打卡", "action": "fill", "text": "今天打卡："},
     {"id": "booking", "label": "约检查", "action": "fill", "text": "帮我约"},
     {"id": "news", "label": "新进展", "action": "send", "text": "最近有什么和我有关的新进展？"},
     {"id": "trials", "label": "找试验", "action": "send", "text": "有没有适合我的临床试验？"},

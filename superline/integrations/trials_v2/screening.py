@@ -8,10 +8,9 @@ import re
 
 import httpx
 
-from ... import clock, ids, ledger, points
+from ... import clock, ledger, points
 from ...proxy import MODEL, UPSTREAM
 from ..matching import _criterion_effect
-from ..trials_catalogue import ADT_DRUGS
 from .diagnostics import BudgetExhausted, Errors, InvalidField
 from .records import digest, dump
 
@@ -47,23 +46,32 @@ MODEL_DEADLINE_S = 75
 CJK = re.compile(r"[\u3400-\u9fff]")
 
 
+def patients():
+    """Patients the catalogue is screened for: everyone with a registered device (the app's users)."""
+    from ...auth import device_patients
+
+    return device_patients()
+
+
+def facts_digest(targets, facts=None):
+    """One hash over every target patient's screening facts (`facts` overrides a patient's ledger read)."""
+    facts = facts or {}
+    return digest([[patient, digest(facts[patient] if patient in facts else facts_for(patient))]
+                   for patient in sorted(targets)])
+
+
 def facts_for(patient):
     # Keep structured clinical observations and dates. Omit notes, names, source references, and record IDs.
-    if patient != ids.ZHOU:
-        return []
     by_point = {}
     for row in ledger.facts(patient, until=clock.real.iso()):
         point = points.ALL.get(row["point"])
         if point is None or (point.key not in CLINICAL_POINTS and point.group not in CLINICAL_GROUPS):
             continue
         value = row["value"]
-        if point.key == "x_injection":
-            # Only include a recognized drug from the otherwise free-text injection record.
-            value = next((drug for drug in ADT_DRUGS if drug in value), None)
-            if value is None:
-                continue
         history = by_point.setdefault(point.key, [])
-        limit = 12 if point.key in ("x_tpsa", "x_testosterone") else 3
+        # Bounded prompt: a numeric lab series keeps its last 12 dated values (time-window criteria need them),
+        # every other point its last 3.
+        limit = 12 if point.group == "labs" and point.kind == "number" else 3
         fact = {"field": point.name, "value": value, "unit": point.unit or None,
                 "date": row["observed_at"][:10]}
         if label := row.get("source_label"):
@@ -261,35 +269,36 @@ class IncompleteResponse(ValueError):
 MODEL_ERRORS = (httpx.HTTPError, TimeoutError, ValueError, KeyError, IndexError, TypeError, AttributeError)
 
 
-async def _screen(store, model, row, numbered_facts, facts_hash, errors, budget):
+async def _screen(store, model, row, patient, numbered_facts, facts_hash, errors, budget):
     if not (criteria := criteria_for(row)):
         return False
     tid = row["trial_id"]
     key = assessment_key(row, criteria, facts_hash)
-    if store.assessment(ids.ZHOU, tid, key) is not None:
+    if store.assessment(patient, tid, key) is not None:
         return False
     data = {"as_of": clock.real.today().isoformat(), "title": row["title_zh"] or row["title_en"],
             "criteria": criteria, "facts": numbered_facts}
     result = await _validated(model, "screen", SCREEN_PROMPT, data, 16384,
                               lambda data: validate_screen(data, criteria, numbered_facts), errors, tid, budget)
-    store.save_assessment(ids.ZHOU, tid, key, result)
+    store.save_assessment(patient, tid, key, result)
     return True
 
 
-async def enrich(store, model, *, scope="all", tasks=("title", "screen"), facts=None,
+async def enrich(store, model, *, scope="all", tasks=("title", "screen"), facts=None, patient=None,
                  lock_for=lambda _: nullcontext(), still_current=lambda: True, translation_priority=None,
                  budget=None, progress=None):
-    from .view import concerns_prostate_cancer
-
+    """Translate the catalogue and screen it against one patient's facts (`patient`; no patient, no screening)."""
+    if patient is None:
+        tasks = tuple(task for task in tasks if task != "screen")
     report = {"translated": 0, "assessed": 0, "model_calls": {}, "model_tokens": {}}
     if not model.key:
         errors = Errors()
         errors.record("model:missing_key", kind="missing_key")
         return {**report, "failed": 1, **errors.report()}
-    facts = facts_for(ids.ZHOU) if facts is None and "screen" in tasks else facts or []
+    facts = facts_for(patient) if facts is None and "screen" in tasks else facts or []
     facts_hash = digest(facts)
     progress = {} if progress is None else progress
-    plan = [facts_hash, scope, list(tasks)]
+    plan = [patient, facts_hash, scope, list(tasks)]
     if progress.get("plan") != plan:
         progress.clear()
         progress["plan"] = plan
@@ -321,11 +330,11 @@ async def enrich(store, model, *, scope="all", tasks=("title", "screen"), facts=
                             row = store.get(tid)
                             try:
                                 if task == "title":
-                                    if row["relevance_tier"] in ("A", "B") and concerns_prostate_cancer(row):
+                                    if row["relevance_tier"] in ("A", "B"):
                                         report["translated"] += await _translate(store, model, row, errors, budget)
                                 elif scope != "visible" or row["relevance_tier"] != "C":
                                     report["assessed"] += await _screen(
-                                        store, model, row, numbered_facts, facts_hash, errors, budget)
+                                        store, model, row, patient, numbered_facts, facts_hash, errors, budget)
                             except BudgetExhausted:
                                 raise
                             except MODEL_ERRORS as exc:

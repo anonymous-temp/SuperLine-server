@@ -948,11 +948,6 @@ json.dump({"note": "Fabricated cohort calibrated to the portrait sample; no real
            "conventions": {"choice": "a patient counts under every option ever recorded", "numeric": "latest value per patient, sample sd"},
            "patients": patients}, open(os.path.join(OUT, "cohort.json"), "w", encoding="utf-8"), ensure_ascii=False)
 json.dump(new, open(os.path.join(OUT, "portrait.recomputed.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-dp = next(x for x in patients if x["id"] == demo)
-json.dump({"id": demo, "alias": "周叔", "age": 68, "timeline": timeline[demo],
-           "summary": {f: facts[demo][f] for f in sorted(facts[demo], key=lambda k: int(k.split("_")[1]))}},
-          open(os.path.join(OUT, "demo-patient.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-
 lines = ["# Calibration report", "", f"Source portrait: {os.path.basename(SRC)} ({portrait['updatedAt']}, {N} patients)", "",
          f"- patients: {len(patients)}; dated facts: {len(records)} (of which invented extra points: {sum(r['point'].startswith('x_') for r in records)})",
          f"- choice points reproduced exactly: {cat_ok} of {len(portrait['distributions'])}",

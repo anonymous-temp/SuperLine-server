@@ -13,8 +13,6 @@ transport = None
 SEARCH_TIMEOUT = 6.5
 ENDPOINT_TIMEOUTS = {"literature": 5.5, "instruction": 3.5}
 INSURANCE_TIMEOUT = 8.0
-DOCUMENT_LIMIT = 400
-RESULTS_LIMIT = 1500
 LABEL_FIELDS = {
     "indication": ("indication", "indications", "适应症"),
     "dosage": ("dosage", "dosageAndAdministration", "administration", "用法用量"),
@@ -43,7 +41,6 @@ DOCUMENT_FIELDS = {
 }
 GUIDE_TEXT_FIELDS = ("text", "blockText", "blockContent", "content", "excerpt", "abstract")
 TEXT_SECTIONS = re.compile(r"\n\s*\n|(?<=[。！？!?])|(?<=[.])\s+")
-QUERY_TERMS = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 
 
 def _settings():
@@ -155,37 +152,10 @@ def _metadata(row, kind):
     }
 
 
-def _size(value):
-    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
-
-
-def _clip(text, limit):
-    return text if text is None or len(text) <= limit else text[:limit - 1] + "…"
-
-
-def _excerpt_terms(query):
-    terms = set(QUERY_TERMS.findall(query.casefold()))
-    # Chinese questions often have no spaces between the topic and the surrounding words.
-    terms.update(term[i:i + 2] for term in tuple(terms) if not term.isascii()
-                 for i in range(len(term) - 1))
-    return terms
-
-
 def _passages(row, fields):
     for field in fields:
         for text in _strings(row.get(field)):
             yield from (" ".join(part.split()) for part in TEXT_SECTIONS.split(text) if part.strip())
-
-
-def _window(text, budget, offset):
-    if len(text) <= budget:
-        return text
-    if budget < 3:
-        return ""
-    start = max(0, min(offset - budget // 3, len(text) - budget + 2))
-    prefix = "…" if start else ""
-    end = start + budget - len(prefix) - 1
-    return prefix + text[start:end] + "…"
 
 
 def _compact(rows, kind, query, limit, *, section="all"):
@@ -196,7 +166,6 @@ def _compact(rows, kind, query, limit, *, section="all"):
     else:
         fields = ("abstract", "excerpt", "text")
     text_key = section if section != "all" else "text"
-    terms = _excerpt_terms(query)
     documents = {}
     for index, row in enumerate(rows):
         passages = list(_passages(row, fields))
@@ -215,40 +184,12 @@ def _compact(rows, kind, query, limit, *, section="all"):
             if not doc[field] and value:
                 doc[field] = value
         for passage in passages:
-            if passage not in excerpts:
-                hay = passage.casefold()
-                hits = [(len(term), position) for term in terms if (position := hay.find(term)) >= 0]
-                excerpts[passage] = (sum(length for length, _ in hits),
-                                     min((position for _, position in hits), default=0))
+            excerpts.setdefault(passage, None)
 
-    output = []
-    truncated = len(documents) > limit
-    for meta, excerpts in list(documents.values())[:limit]:
-        row = {**meta, text_key: ""}
-        for field, cap in (("title", 64), ("source", 40), ("date", 24)):
-            row[field] = _clip(row[field], cap)
-        if _size(row) + 40 > DOCUMENT_LIMIT:
-            row["url"] = None
-        truncated |= any(value != row[field] for field, value in meta.items())
-
-        ranked = sorted(excerpts, key=lambda text: -excerpts[text][0])
-        chosen = ranked[:2] if len(ranked) > 1 and excerpts[ranked[1]][0] else ranked[:1]
-        truncated |= len(chosen) < len(ranked)
-        budget = DOCUMENT_LIMIT - _size(row) - (4 if len(chosen) == 2 else 0)
-        for i, text in enumerate(chosen):
-            take = budget // (len(chosen) - i)
-            sample = _window(text, take, excerpts[text][1])
-            while sample and _size(sample) - 2 > take:
-                sample = _window(text, len(sample) - 1, excerpts[text][1])
-            truncated |= sample != text
-            if sample:
-                row[text_key] += ("\n\n" if row[text_key] else "") + sample
-                budget -= _size(sample) - 2
-        if _size([*output, row]) > RESULTS_LIMIT:
-            truncated = True
-            break
-        output.append(row)
-    return output, truncated
+    # Whole documents in the source's order: which passage answers the question is the model's reading, so nothing
+    # is ranked by query words or cut to a character budget. `limit` (the model's own argument) bounds the count.
+    output = [{**meta, text_key: "\n\n".join(excerpts)} for meta, excerpts in list(documents.values())[:limit]]
+    return output, len(documents) > limit
 
 
 async def _research(args, endpoint, kind):

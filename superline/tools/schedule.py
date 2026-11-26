@@ -8,12 +8,9 @@ from .memory import local_habits
 
 
 def _preferences(patient):
-    relevant = []
-    for line in local_habits(patient):
-        text = line.get("text", "") if isinstance(line, dict) else line
-        if isinstance(text, str) and any(word in text for word in ("预约", "复诊", "挂号", "抽血", "打针", "注射", "到院", "出门")):
-            relevant.append(text[:100])
-    return relevant[:5]
+    """Every habit the patient asked 小茵 to remember; the model decides which bear on this booking."""
+    lines = (line.get("text", "") if isinstance(line, dict) else line for line in local_habits(patient))
+    return [text for text in lines if isinstance(text, str) and text]
 
 
 async def constraints(patient, args):
@@ -38,8 +35,7 @@ async def constraints(patient, args):
     data = {"date": when.isoformat(), "weekday": name, "services": hours, "open": open_day,
             "closed_reason": None if open_day else next(iter(reasons.values())),
             "available_times": times, "next_injection": next_injection["date"] if next_injection else None,
-            "injection_cycle_days": bookings.INJECTION_CYCLE_DAYS
-            if next_injection and next_injection["source"] == "injection_schedule" else None,
+            "injection_cycle_days": next_injection.get("every_days") if next_injection else None,
             "fasting_hours": 8 if "lab" in services else None, "preferences": _preferences(patient)}
     return {"data": data, "say": f"{data['date']} {name}。"}
 

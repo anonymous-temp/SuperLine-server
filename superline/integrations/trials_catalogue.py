@@ -16,7 +16,7 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
-from .. import bus, clock, ids
+from .. import bus, clock
 
 TRIALS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "trials.json"
 KERNEL_FIELDS = {"condition", "stage_in", "metastatic", "prior_prostatectomy", "on_adt", "regimen_any", "age_min", "age_max",
@@ -341,7 +341,7 @@ def prescreen_one(trial: dict, attrs: dict) -> dict:
             "needs": needs, "criteria_source": trial["criteria_source"]}
 
 
-def prescreen_patient(patient: str = ids.ZHOU, today: date | None = None) -> dict:
+def prescreen_patient(patient: str, today: date | None = None) -> dict:
     """Every trial against one patient. `trials` is sorted: eligible, then uncertain, then ineligible; inside a
     group trials with a site in China first, then by relevance."""
     attrs = patient_attributes(patient, today)
@@ -405,68 +405,25 @@ def consent_summary(trial_id: str, store=None, *, trial=None) -> dict:
     if not purpose.endswith(("。", "！", "？")):
         purpose += "。"
     return {"trial_id": t["trial_id"], "title": t["title_zh"],
-            "what_happens": ("我会把你的病情要点发给 EviMed 帮忙核对：不带名字，只有诊断、分期、手术时间、用药、PSA、体力情况、其他病和漏尿情况。"
+            "what_happens": ("我会把你健康记录里的病情要点发给 EviMed 帮忙核对：不带名字，只有诊断、分期、治疗、用药、化验和它们的日期。"
                              + purpose),
             "duration_min_est": match_duration(t, store)}
 
 
 # ---------------------------------------------------------------- the summary sent to the platform
 
-SUMMARY_MAX = 2000
+def patient_summary(patient: str, today: date | None = None) -> str:
+    """De-identified case summary for the matching platform: the clinical facts of the patient's own ledger with their
+    dates (no name, no ids). Nothing is assumed about the disease; the platform's model reads the facts."""
+    from .trials_v2.screening import facts_for
 
-
-def _lab_evidence(row):
-    label = row.get("source_label")
-    return f"{row['observed_at'][:10]}{f'（{label}）' if label else ''}"
-
-
-def patient_summary(patient: str = ids.ZHOU, today: date | None = None) -> str:
-    """Plain-Chinese case summary for the platform: no name, no ids; only what the ledger holds."""
-    a = patient_attributes(patient, today)
-    parts: list[str] = []
-    who = "男性" if a["sex"] else "患者"
-    parts.append(f"{who}，{int(a['age'])} 岁。" if a["age"] else f"{who}，年龄未知。")
-    dx = "前列腺癌" + ("（腺癌）" if a["has_prostate_cancer"] else "")
-    bits = [dx]
-    if a["gleason"]:
-        bits.append(f"Gleason {a['gleason']}")
-    if a["stage"]:
-        bits.append(f"TNM {a['stage']} 期")
-    parts.append("，".join(bits) + (f"，{a['dx_date'][:7]} 确诊。" if a["dx_date"] else "。"))
-    if a["metastatic"] is False:
-        parts.append("无复发或转移。")
-    elif a["metastatic"] is True:
-        parts.append("有转移。")
-    if a["prior_prostatectomy"]:
-        parts.append(f"{a['surgery_date']} 行{a['surgery_name'] or '前列腺癌根治术'}（根治性），距今约 {a['months_since_surgery']:.1f} 个月。")
-    elif a["prior_prostatectomy"] is False:
-        parts.append("未做前列腺手术。")
-    if a["regimen"]:
-        drugs = "、".join(f"{d}（{day} 起）" for d, day in a["regimen_rows"])
-        freq = "；给药频率：" + "、".join(a["regimen_frequency"]) if a["regimen_frequency"] else ""
-        parts.append(f"术后辅助治疗：{drugs}{freq}。")
-    by_point = _by_point(_facts(patient))
-    psa = [f"{_lab_evidence(row)} {value:g}" for row in by_point.get("x_tpsa", [])
-           if (value := _num(row["value"])) is not None]
-    if psa:
-        parts.append("PSA（ng/mL）：" + "；".join(psa) + "。")
-    if a["testosterone"] is not None:
-        evidence = _lab_evidence(by_point["x_testosterone"][-1])
-        parts.append(f"{evidence} 睾酮 {a['testosterone']:g} nmol/L。")
-    parts.append(f"ECOG 体力状态 {a['ecog']}。" if a["ecog"] is not None else "ECOG 体力状态未评估。")
-    com = list(a["comorbidities"])
-    if a["diabetes"] is False:
-        com.append("无糖尿病")
-    parts.append("合并症：" + ("、".join(com) if com else "无已知") + "。")
-    cont = []
-    if a["pads_per_day"] is not None:
-        cont.append(f"每天用尿垫约 {a['pads_per_day']:g} 片")
-    if a["leak_g"] is not None:
-        observations = by_point.get("x_leak_g") or by_point["point_637"]
-        cont.append(f"{_lab_evidence(observations[-1])} 1 小时尿垫试验漏尿 {a['leak_g']:g} g")
-    if a["urgency_incontinence"] is False:
-        cont.append("漏尿多在咳嗽、活动时（压力性）")
-    parts.append("术后尿控：" + "，".join(cont) + "，仍在恢复中。" if cont else "术后尿控：无记录。")
-    parts.append("以上之外的信息没有记录，按未知处理。")
-    text = "".join(parts)
-    return text[:SUMMARY_MAX]
+    facts = facts_for(patient)
+    if not facts:
+        return "健康记录里还没有病情资料，所有条件按未知处理。"
+    lines = []
+    for fact in facts:
+        value = "、".join(map(str, fact["value"])) if isinstance(fact["value"], list) else fact["value"]
+        unit = f" {fact['unit']}" if fact.get("unit") else ""
+        source = f"（{fact['source']}）" if fact.get("source") else ""
+        lines.append(f"{fact['date']} {fact['field']}：{value}{unit}{source}")
+    return "病情记录（来自本人的健康记录，不含姓名）：\n" + "\n".join(lines) + "\n以上之外的信息没有记录，按未知处理。"

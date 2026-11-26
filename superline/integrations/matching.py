@@ -1194,7 +1194,7 @@ class PlatformAdapter:
         self.executor = executor or PlatformExecutor(self.client, **executor_kw)
         self.service = MatchService(self.executor, store)
 
-    async def start(self, patient_summary: str, trial: dict, *, patient: str = "P000043") -> dict:
+    async def start(self, patient_summary: str, trial: dict, *, patient: str) -> dict:
         return await self.service.start(patient_summary, trial, patient=patient)
 
     async def result(self, job_id: str) -> dict:

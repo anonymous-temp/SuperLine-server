@@ -1,8 +1,6 @@
 """Patient card and list projections for the trial catalogue."""
 from datetime import date
-import re
 
-from ... import ids
 from ..matching import review_display_value
 from . import screening, visual as visual_mod
 from .sources import recruiting_label
@@ -15,26 +13,6 @@ FIT_RANK = {value: n for n, value in enumerate(FIT)}
 STUDY_TYPES = {"INTERVENTIONAL": "干预性研究", "OBSERVATIONAL": "观察性研究",
                "EXPANDED_ACCESS": "扩展用药研究"}
 NOT_PROVIDED = "登记里没写"
-PROSTATE_DISEASE = re.compile(
-    r"\bprostat(?:e|ic) (?:cancers?|carcinomas?|adenocarcinomas?|neoplasms?|and bladder cancers?)\b|"
-    r"\b(?:m?CRPC|m?HSPC|m?CSPC)\b|\bPSA progression\b|前列腺(?:癌|腺癌|肿瘤)", re.I,
-)
-PROSTATE_SURGERY = re.compile(r"\b(?:post-?)?prostatectomy\b|前列腺根治术|(?<!膀胱)前列腺切除", re.I)
-CANCER_CONDITION = re.compile(r"\b(?:cancers?|carcinomas?|neoplasms?|tumou?rs?|sarcomas?)\b|癌|瘤", re.I)
-NEEDS_PREFIX = re.compile(r"^(?:(?:还|仍)?需(?:要)?(?:补充|确认|核对|提供)[\s：:，,]*)+")
-
-
-def concerns_prostate_cancer(row):
-    # Registry conditions and titles identify study populations. Keywords and criteria can mention a different disease.
-    raw = row.get("conditions")
-    conditions = [raw] if isinstance(raw, str) else strings(raw)
-    titles = [row.get(key) or "" for key in ("title_zh", "title_en", "brief_title_en")]
-    if any(PROSTATE_DISEASE.search(field) for field in conditions + titles):
-        return True
-    return (not any(CANCER_CONDITION.search(condition) for condition in conditions)
-            and any(PROSTATE_SURGERY.search(field) for field in conditions + titles))
-
-
 def recruiting_now(value):
     return value in {"正在招人", "招募中", "RECRUITING"}
 
@@ -53,7 +31,7 @@ def sort_key(card):
 
 def _assessment(row, store, patient, facts_hash):
     criteria = screening.criteria_for(row)
-    if not store or patient != ids.ZHOU or not criteria:
+    if not store or not patient or not criteria:
         return None
     if facts_hash is None:
         facts_hash = screening.digest(screening.facts_for(patient))
@@ -84,22 +62,20 @@ def _state(row, result):
     status = "ineligible" if blocks else ("unknown" if needs else "possible")
     fit = {"ineligible": "不符合", "unknown": "能不能参加还说不准", "possible": "按登记的条件粗看，可能符合"}[status]
     if needs:
-        detail = needs[0].strip().rstrip(" 。！？")
-        detail = NEEDS_PREFIX.sub("", detail) or detail
-        missing = detail if detail.startswith("缺") else f"还缺{detail}"
-        plain = f"{description}。{fit}。{missing}。"
+        # The screening model wrote this gap in plain words; it is shown as written.
+        plain = f"{description}。{fit}。{needs[0].strip().rstrip(' 。！？')}。"
     else:
         plain = f"{description}。{fit}。"
     return status, "已初筛", plain, passed, needs
 
 
-def make_card(row, *, store=None, patient=ids.ZHOU, facts_hash=None, match=None):
+def make_card(row, *, store=None, patient=None, facts_hash=None, match=None):
     result = review_display_value(_assessment(row, store, patient, facts_hash))
     card = {key: row[key] for key in DISPLAY_FIELDS}
     card.update({key: row[key] for key in EXTRAS if key in row})
     fields = {}
     if store:
-        if patient == ids.ZHOU and row["relevance_tier"] in ("A", "B"):
+        if row["relevance_tier"] in ("A", "B"):
             fields = store.translated_fields(row["trial_id"], screening.translation_key(row)) or {}
         card["title_zh"] = screening.translated_title(row, store, fields)
     if "arms_zh" in fields:

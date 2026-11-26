@@ -1,5 +1,4 @@
 """Check-ins, questionnaires, recovery tools, and symptom triage."""
-import re
 from datetime import date
 
 from .. import bus, clock, ledger, points, population, wm
@@ -162,52 +161,48 @@ def _forecast(patient, args):
     return {"data": data, "card": card, "say": say}
 
 
-# The rules identify reported warning signs without assigning a diagnosis.
-URGENT = (
-    (r"血尿|尿血|尿里有血|尿液带血|小便带血|小便有血|尿中带血|尿中有血|尿里有血块|尿液.*鲜红|hematuria", "尿里看得见血，要尽快去医院看。"),
-    (r"尿潴留|尿不出来|尿不出|排不出尿|完全排不了尿|无法排尿|不能排尿|unable to urinate", "一点尿都排不出来，要尽快去医院。"),
-    (r"剧烈腹痛|腹痛剧烈|腹痛难忍|肚子.{0,5}(?:剧痛|疼得厉害)|severe abdominal pain", "肚子突然很疼或疼得厉害，要去医院看。"),
-    (r"(?:注射|打针|针眼).{0,16}(?:化脓|流脓|有脓|红肿.{0,5}加重)", "打针的地方流脓，或者越来越红肿，要尽快去看。"),
-    (r"呼吸困难|喘不上气|胸痛|意识不清|昏厥|昏倒", "喘不上气、胸口疼或人发迷糊，要马上去急诊。"),
-)
-CONTACT = (
-    (r"发热|发烧|体温|寒战", "一直发烧、打寒战，或者不知道体温多少，要找医生护士看看。"),
-    (r"尿痛|尿急|灼痛|烧灼|红肿|伤口|头晕|持续|加重", "一直不好或更重了，找医生护士看看病情和用药。"),
-)
-TEMP = re.compile(r"(?<![\d.])(3[5-9]|4[0-3])(?:(?:[.．]|度)(\d+))?(?:\s*(?:℃|°\s*[Cc]?|度))?(?![\d.])")
-
-
-def _reported(pattern, text):
-    for match in re.finditer(pattern, text, re.IGNORECASE):
-        clause = re.split(r"[，。；、,.;]|但是|不过|但|没有|不伴", text[:match.end()])
-        if re.search(r"(?:没有|未见|无|否认)\s*(?:明显)?$", text[max(0, match.start() - 7):match.start()]):
-            continue
-        if clause[-1]:
-            return True
-    return False
+# Warning signs the model identified in what the patient said (tool field `red_flags`); each maps to the action and
+# the plain reason below. Reading the description (negation, "no fever", how bad) is the model's job; this table
+# only decides what to do about a named sign. Fever counts from 38.5 ℃ (`temperature_c`, a number).
+RED_FLAGS = {
+    "blood_in_urine": "尿里看得见血，要尽快去医院看。",
+    "cannot_urinate": "一点尿都排不出来，要尽快去医院。",
+    "severe_abdominal_pain": "肚子突然很疼或疼得厉害，要去医院看。",
+    "injection_site_pus": "打针的地方流脓，或者越来越红肿，要尽快去看。",
+    "breathing_chest_or_consciousness": "喘不上气、胸口疼或人发迷糊，要马上去急诊。",
+    "heavy_bleeding": "出血止不住，要马上去急诊。",
+}
+FEVER_C = 38.5
+COURSE = {
+    "mild_or_resolved": ("self_care", "可以先看看。要是一直不好、又犯了或更重了，就给门诊打电话。",
+                         "你说的情况比较轻，或者已经好了，留意着就行。"),
+    "persistent_or_worse": ("call_clinic", "给门诊打个电话，让医生护士看看。", "一直不好或更重了，找医生护士看看病情和用药。"),
+    "unclear": ("call_clinic", "给门诊打个电话，让医生护士看看。", "光听这些判断不了，门诊可以细问。"),
+}
 
 
 def _triage(patient, args):
     symptom = args["symptom"].strip()
     if not symptom:
         raise ledger.RuleError("invalid_argument", "请描述现在的症状")
-    context = re.search(r"体温|发[热烧]|高烧|℃|°|\d度", symptom)
-    temperatures = [float(f"{m[1]}.{m[2] or 0}") for m in TEMP.finditer(symptom)] if context else []
-    reasons = [basis for pattern, basis in URGENT if _reported(pattern, symptom)]
-    if any(value >= 38.5 for value in temperatures):
-        reasons.insert(0, "体温到了 38.5 ℃，要尽快看医生。")
+    flags = args.get("red_flags") or []
+    unknown = [flag for flag in flags if flag not in RED_FLAGS]
+    if unknown:
+        raise ledger.RuleError("invalid_argument", "red_flags 的取值有误", allowed=sorted(RED_FLAGS))
+    temperature = args.get("temperature_c")
+    if temperature is not None and (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
+                                    or not 30 <= temperature <= 45):
+        raise ledger.RuleError("invalid_argument", "体温应在 30 到 45 ℃ 之间")
+    reasons = [RED_FLAGS[flag] for flag in dict.fromkeys(flags)]
+    if temperature is not None and temperature >= FEVER_C:
+        reasons.insert(0, f"体温到了 {temperature:g} ℃，要尽快看医生。")
     if reasons:
         action, say = "go_now", "马上去医院。"
     else:
-        reasons = [basis for pattern, basis in CONTACT if _reported(pattern, symptom)]
-        if not reasons and re.search(r"轻微|短暂|已经缓解|已经好了", symptom):
-            action, say = "self_care", "可以先看看。要是一直不好、又犯了或更重了，就给门诊打电话。"
-            reasons = ["你说的情况比较轻，或者已经好了，留意着就行。"]
-        else:
-            action, say = "call_clinic", "给门诊打个电话，让医生护士看看。"
-            if not reasons:
-                reasons = ["光听这些判断不了，门诊可以细问。"]
-    return {"data": {"action": action, "reasons": reasons, "since": args.get("since")}, "say": say}
+        action, say, reason = COURSE[args.get("course") or "unclear"]
+        reasons = [reason]
+    return {"data": {"action": action, "reasons": reasons, "since": args.get("since"),
+                     "temperature_c": temperature}, "say": say}
 
 
 HANDLERS = {

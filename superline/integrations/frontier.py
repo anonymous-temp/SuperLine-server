@@ -37,7 +37,6 @@ _POPULATION_PROFILE = {
     "stage": "III",
 }
 DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
-LIVE_PATIENTS = ["P000043"]
 DAILY_CAP = 1
 QUIET_START = (22, 0)
 QUIET_END = (7, 30)
@@ -226,179 +225,24 @@ def _dedupe(items: list[dict]) -> list[dict]:
     return out
 
 
-RESEARCH_FILTERS = {
-    "preclinical": r"临床前|\b(?:preclinical|pre-clinical)\b",
-    "animal": (r"动物(?:实验|模型|研究)|小鼠|大鼠|裸鼠|斑马鱼|"
-               r"\b(?:mice|mouse|murine|rats?|rodents?|animal (?:stud(?:y|ies)|models?|experiments?))\b"),
-    "cell": (r"细胞(?:系|株|培养|实验)|体外(?:实验|研究)|类器官|"
-             r"\b(?:in vitro|cell (?:lines?|culture)|organoids?)\b"),
-    "mechanism": (r"机制|通路|可塑性|tRNA|"
-                  r"\b(?:mechanistic|molecular mechanisms?|signaling pathways?|(?:cellular|cell) plasticity)\b"),
-}
-PRECLINICAL = re.compile("|".join(RESEARCH_FILTERS.values()), re.I)
-HUMAN_RESEARCH = re.compile(
-    r"人体(?:研究|试验)|\d+\s*(?:例|名)患者|(?:临床|随机|[一二三四ⅠⅡⅢⅣ1-4]期)(?:试验|研究|随访)"
-    r"(?:纳入|报告|发现|显示|结果)|患者(?:接受了|已入组)|"
-    r"\b(?:in human participants|clinical trial (?:enrolled|found|reported)|"
-    r"patients? (?:were|underwent))\b", re.I,
-)
-EMPTY_NEWS = re.compile(
-    r"登记信息未提供(?:摘要|内容|结果|详细信息)?|(?:暂(?:无|未提供)|未提供|无)(?:摘要|内容|研究结果|结果|登记信息|详细信息)|"
-    r"暂无|无|[-—–]+|N/?A|not (?:available|provided)|no (?:abstract|summary)(?: available)?", re.I,
-)
-
-
-def _has_news_content(text):
-    segments = re.split(r"[。；！？.!?;\n]+", text or "")
-    return any(value and not EMPTY_NEWS.fullmatch(value) for part in segments
-               if (value := part.strip(" \t：:，,")))
-
-
-def _clinical_news(item):
-    evidence = item.get("evidence_type") or ""
-    title = " ".join(item.get(key) or "" for key in ("title", "title_raw"))
-    summary = item.get("summary") or ""
-    abstract = item.get("abstract") or ""
-    evidence_text = " ".join((summary, abstract))
-    return (_has_news_content(item.get("title")) and not PRECLINICAL.search(evidence)
-            and (not PRECLINICAL.search(title) or HUMAN_RESEARCH.search(title))
-            and (not PRECLINICAL.search(evidence_text) or HUMAN_RESEARCH.search(evidence_text))
-            and (not summary.strip() or _has_news_content(summary)))
-
-
-def _authority(item):
-    source = " ".join(str(item.get(key) or "") for key in ("source_type", "source")).casefold()
-    try:
-        host = urlsplit(item.get("url") or "").hostname or ""
-    except ValueError:
-        host = ""
-    if (re.search(r"\b(?:journal|peer.reviewed|pubmed|regulatory|guideline)\b|期刊|杂志|学报(?!道)|监管机构|指南", source)
-            or any(kind == "journal" for kind, _, _ in _venues(source))
-            or host in {"pubmed.ncbi.nlm.nih.gov", "doi.org", "fda.gov", "www.fda.gov"}):
-        return 4
-    if (re.search(r"\b(?:conference|congress|registry|university)\b|大会|学会|注册库|大学", source)
-            or any(kind == "conference" for kind, _, _ in _venues(source))):
-        return 3
-    if re.search(r"\b(?:preprint|press release|hospital)\b|预印本|医院", source):
-        return 2
-    return 1
-
-
-STUDY_NAMES = {
-    "dasl-hicap": r"\bdasl[-–—\s]*hicap\b",
-    "arasens": r"\barasens\b",
-    "aranote": r"\baranote\b",
-    "aramis": r"\baramis\b",
-    "arastep": r"\barastep\b",
-    "titan": r"\btitan\b",
-    "spartan": r"\bspartan\b",
-    "atlas": r"\batlas\b",
-    "embark": r"\bembark\b",
-}
-VENUE_NAMES = {
-    ("conference", "asco-gu"): r"\basco[ -]*gu\b|asco 泌尿|美国临床肿瘤学会泌尿",
-    ("conference", "asco"): r"\basco(?![ -]*gu\b)\b|美国临床肿瘤学会(?!泌尿)",
-    ("conference", "esmo"): r"\besmo\b|欧洲肿瘤内科学会",
-    ("conference", "astro"): r"\bastro\b|美国放射肿瘤学会",
-    ("conference", "eau"): r"\beau\b|欧洲泌尿外科学会",
-    ("journal", "nejm"): r"\bnejm\b|new england journal of medicine|新英格兰医学杂志",
-    ("journal", "lancet"): r"\blancet\b|柳叶刀",
-    ("journal", "jco"): r"\bjco\b|journal of clinical oncology|临床肿瘤学杂志",
-    ("journal", "jama"): r"\bjama\b|美国医学会杂志",
-    ("journal", "nature"): r"\bnature\b|《自然》",
-    ("journal", "european-urology"): r"european urology|欧洲泌尿科学",
-}
-VENUE_PATTERNS = [(kind, name, re.compile(pattern, re.ASCII)) for (kind, name), pattern in VENUE_NAMES.items()]
-STUDY_PATTERNS = [(name, re.compile(pattern, re.ASCII)) for name, pattern in STUDY_NAMES.items()]
-PERCENT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*%")
-HAZARD_RATIO = re.compile(r"(?:\bhr\b|hazard ratio|风险比)\s*(?:[=:：为]\s*)?(\d+(?:\.\d+)?)")
-
-
-def _venues(text):
-    venues = set()
-    for kind, name, pattern in VENUE_PATTERNS:
-        for match in pattern.finditer(text):
-            nearby = text[max(0, match.start() - 10):match.end() + 10]
-            year = re.search(r"\b20\d{2}\b", nearby, re.ASCII) if kind == "conference" else None
-            venues.add((kind, name, year[0] if year else None))
-    return venues
-
-
-def _news_keys(item):
-    keys = {("item_id", item["item_id"])}
-    for key in ("event_id", "study_id", "doi", "url"):
-        value = item.get(key)
-        if isinstance(value, (int, str)) and (value := str(value).strip().casefold()):
-            keys.add((key, value.split("#")[0] if key == "url" else value))
-    title = " ".join(item.get(key) or "" for key in ("title", "title_raw"))
-    title_text = unicodedata.normalize("NFKC", title).casefold()
-    text = " ".join((title_text, *(unicodedata.normalize("NFKC", item.get(key) or "").casefold()
-                                  for key in ("summary", "abstract"))))
-    drugs = {drug["key"] for drug in TERMS["drugs"] if _hits(title_text, drug["terms"])}
-    if not drugs:
-        drugs = {drug["key"] for drug in TERMS["drugs"] if _hits(text, drug["terms"])}
-    studies = {name for name, pattern in STUDY_PATTERNS if pattern.search(text)}
-    metrics = {(kind, float(value)) for kind, pattern in (("percent", PERCENT), ("hr", HAZARD_RATIO))
-               for value in (pattern.findall(title_text) or pattern.findall(text))}
-    venues = _venues(" ".join((text, str(item.get("source") or "").casefold())))
-    titles = [re.sub(r"[\W_]+", "", (item.get(key) or "").casefold()) for key in ("title", "title_raw")]
-    return keys, [title for title in titles if title], drugs, studies, metrics, venues
-
-
-def _same_news(first, second):
-    keys, titles, drugs, studies, metrics, venues = first
-    other_keys, other_titles, other_drugs, other_studies, other_metrics, other_venues = second
-    common_keys = keys & other_keys
-    if any(kind != "study_id" for kind, _ in common_keys):
-        return True
-    same_metric = bool(metrics & other_metrics)
-    for unit in ("percent", "hr"):
-        values = {value for kind, value in metrics if kind == unit}
-        other_values = {value for kind, value in other_metrics if kind == unit}
-        if values and other_values and not values & other_values:
-            return False
-    if studies and other_studies and not studies & other_studies:
-        return False
-    if common_keys or studies & other_studies:
-        return True
-    if drugs and drugs == other_drugs and same_metric:
-        for kind in ("conference", "journal"):
-            left = {(name, year) for category, name, year in venues if category == kind}
-            right = {(name, year) for category, name, year in other_venues if category == kind}
-            if left and right and not any(a == b and (y == z or not y or not z)
-                                          for a, y in left for b, z in right):
-                return False
-        return True
-    return any(
-        a == b or (min(len(a), len(b)) >= 15 and min(len(a), len(b)) / max(len(a), len(b)) >= .85
-                   and SequenceMatcher(None, a, b, autojunk=False).ratio() >= .88)
-        for a in titles for b in other_titles
-    )
-
-
 def _patient_news(patient, items):
-    if patient != ids.ZHOU:
-        return _dedupe(items)
-    ordered = sorted((item for item in items if _clinical_news(item)),
-                     key=lambda item: (_authority(item), _has_news_content(item.get("summary")),
-                                       item.get("published_at") or "", item["item_id"]), reverse=True)
-    groups, seen = [], set()
-    for item in ordered:
-        item_id = item["item_id"]
-        if item_id in seen:
-            continue
-        seen.add(item_id)
-        keys = _news_keys(item)
-        for _, previous, related in groups:
-            if _same_news(keys, previous):
-                related.update({item_id, *item.get("related_ids", ())})
+    """Remove duplicates and group repeated reports of one story (near-identical titles) for any patient."""
+    groups = []
+    for item in _dedupe(list(items)):
+        key = title_key(item.get("title") or "")
+        for first, keys, related in groups:
+            if any(key == other or (min(len(key), len(other)) >= 15
+                                    and min(len(key), len(other)) / max(len(key), len(other)) >= .85
+                                    and SequenceMatcher(None, key, other, autojunk=False).ratio() >= .88)
+                   for other in keys):
+                related.update({item["item_id"], *item.get("related_ids", ())})
+                keys.add(key)
                 break
         else:
-            groups.append((item, keys, set(item.get("related_ids", ()))))
+            groups.append((item, {key}, set(item.get("related_ids", ()))))
     return [{**item, "related_ids": sorted(related - {item["item_id"]})} for item, _, related in groups]
 
 
-# Fixture items: clearly fictional sources under example.org. (id, hours_ago, title, summary, topics, source)
 _FIXTURES = [
     ("a01", 5, "瑞维鲁胺用于高危前列腺癌根治术后辅助治疗的随访结果",
      "一项多中心研究随访了前列腺癌根治术后接受瑞维鲁胺辅助治疗的高危患者，报告了无进展生存和常见不良反应。", ["前列腺癌", "泌尿外科"], "泌尿学杂志"),
@@ -512,27 +356,15 @@ async def llm_chat(messages: list[dict], max_tokens: int = 400) -> str:
 # --------------------------------------------------------------------------- patient profile and score
 
 def profile_for(patient: str) -> dict:
-    """Use the latest active ledger values for personal relevance."""
-    from .. import ledger
-    latest = {}
-    facts = ledger.facts(patient, until=clock.real.iso())
-    for fact in facts:
-        latest.setdefault(fact["point"], fact["value"])
-    drug_text = " ".join(str(f["value"]) for f in facts if f["point"] in ("point_2", "point_3", "point_4")).lower()
-    drugs = [d for d in TERMS["drugs"] if _hits(drug_text, d["terms"] + d["portrait_values"])]
-    if latest.get("point_160") == "否":
-        drugs = []
-    return {"patient": patient, "disease": "前列腺癌", "drugs": [d["key"] for d in drugs],
-            "classes": sorted({d["class"] for d in drugs}), "phase": latest.get("point_53"),
-            "stage": latest.get("point_147"), "age": latest.get("x_age"),
-            "surgery": "point_182" in latest,
-            "continence": any(key in latest for key in ("x_pads", "point_637", "point_639", "point_643")),
-            "comorbid": [c for c in TERMS["comorbid"] if c in str(latest.get("point_141", ""))]}
+    """What the relevance model reads about the patient: his own de-identified clinical facts with dates, nothing
+    assumed about his disease (the same facts trial screening uses)."""
+    from .trials_v2.screening import facts_for
+
+    return {"patient": patient, "facts": facts_for(patient)}
 
 
 def profile_hash(prof: dict, interests: list[str]) -> str:
-    core = {k: prof.get(k) for k in ("drugs", "classes", "stage", "phase", "continence", "comorbid")}
-    core["interests"] = sorted(interests)
+    core = {"facts": prof.get("facts") or [], "interests": sorted(interests)}
     return hashlib.sha1(json.dumps(core, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
 
 
@@ -546,7 +378,8 @@ def _cached_interests(patient: str) -> list[str] | None:
 
 
 async def interests_of(patient: str) -> list[str]:
-    """Topics of interest from memory (关心的话题); tolerant of an unavailable capsule."""
+    """What the patient said he cares about, as his own remembered lines (the platform's recall picks them);
+    tolerant of an unavailable capsule."""
     cached = _cached_interests(patient)
     if cached is not None:
         return cached
@@ -555,10 +388,7 @@ async def interests_of(patient: str) -> list[str]:
         from . import get_memory
         async with asyncio.timeout(INTEREST_TIMEOUT):
             lines = await get_memory().recall(patient, "关心的话题 想了解", 8)
-        blob = " ".join(str(l.get("text", "")) for l in lines).lower()
-        for name, words in TERMS["interest_topics"].items():
-            if any(w.lower() in blob for w in words):
-                topics.append(name)
+        topics = [text for line in lines if (text := str(line.get("text", "")).strip())]
     except Exception as e:  # Unavailable or anything else: memory is optional here
         log.info("interests unavailable: %s", type(e).__name__)
     _interest_cache[patient] = (time.time(), topics)
@@ -577,57 +407,14 @@ def _hits(hay: str, terms) -> list[str]:
     )]
 
 
-def topic_of(item: dict) -> str:
-    hay = _hay(item)
-    best, best_n = "general", 0
-    for name, terms in TERMS["topics"].items():
-        n = len(_hits(hay, terms))
-        if n > best_n:
-            best, best_n = name, n
-    return best
-
-
-_RESISTANT = re.compile(r"去势抵抗|\b(?:m|nm)?crpc\b|castration[- ]resistan", re.I)
-_METASTATIC = re.compile(r"(?<!非)转移性|骨转移|远处转移|\bm(?:hspc|cspc|crpc)\b|"
-                         r"\bmetastatic\b|\bmetastases\b", re.I)
-_NONMETASTATIC = re.compile(r"非转移性|无远处转移|\bnon[- ]?metastatic\b", re.I)
-_RECOVERY = re.compile(r"控尿|尿失禁|漏尿|盆底|尿垫|continence|pelvic floor|pad use", re.I)
-_FOLLOWUP = re.compile(r"术[后後]|根治术|复查|生化复发|PSA|prostatectomy|post[- ]?operative|"
-                       r"follow[- ]?up|biochemical recurrence|salvage|adjuvant", re.I)
-_HORMONES = re.compile(r"内分泌|雄激素|激素治疗|睾酮|androgen|hormone|\bADT\b|GnRH", re.I)
-
-
-def patient_topic_matches(text, profile):
-    """Gate suggestions by the current clinical course and the item's study population."""
-    clinical_state = " ".join(str(profile.get(key) or "") for key in ("phase", "stage"))
-    metastatic = bool(_METASTATIC.search(_NONMETASTATIC.sub("", clinical_state))
-                      or re.search(r"\bM1[abc]?\b|\bIVB\b", clinical_state, re.I))
-    if _RESISTANT.search(text) and not _RESISTANT.search(clinical_state):
-        return False
-    if not metastatic and _METASTATIC.search(_NONMETASTATIC.sub("", text)):
-        return False
-    if profile.get("surgery") and _FOLLOWUP.search(text):
-        return True
-    if profile.get("continence") and _RECOVERY.search(text):
-        return True
-    if profile.get("drugs") and (_HORMONES.search(text) or any(
-            _hits(text, drug["terms"]) for drug in TERMS["drugs"] if drug["key"] in profile["drugs"])):
-        return True
-    # score_item already demands personal relevance; here only exclusions apply.
-    return True
-
-
 def title_key(title):
     return re.sub(r"[\W_]+", "", title.casefold())
 
 
-# Statistics stay out of what the patient reads (FX6C, DV U11: "p=0.212、B=0.075" in a summary): ratio and interval
-# abbreviations, any test statistic written as a symbol and a value (p, B, β, r, t, F, z, n, χ²…), "p 值", "±",
-# and the wording of significance testing.
-_STAT = re.compile(r"\b(?:a?HR|a?OR|a?RR|CI)\s*(?=[=:： <>≤≥]*\d)|"
-                   r"\b(?:HR|CI|OR|AUC|SMD|IQR)\b|置信区间|风险比|优势比|比值比|"
-                   r"(?<![A-Za-z])(?:p|b|β|r|R2|R²|t|F|z|n|df|χ2|χ²|χ)\s*[=<>≤≥＝＜＞]\s*[-−–]?\s*\.?\d|"
-                   r"(?<![A-Za-z])p\s*值|统计学|显著性|标准差|±", re.I)
+# Statistical notation stays out of what the patient reads (FX6C, DV U11: "p=0.212、B=0.075" in a summary): an
+# abbreviation or symbol written with a value, "±". Notation only; wording is the rewrite prompt's job.
+_STAT = re.compile(r"\b(?:a?HR|a?OR|a?RR|CI)\s*(?=[=:： <>≤≥]*\d)|\b(?:HR|CI|OR|AUC|SMD|IQR)\b|"
+                   r"(?<![A-Za-z])(?:p|b|β|r|R2|R²|t|F|z|n|df|χ2|χ²|χ)\s*[=<>≤≥＝＜＞]\s*[-−–]?\s*\.?\d|±", re.I)
 
 
 def patient_news_sentences(text):
@@ -643,62 +430,25 @@ def patient_news_sentences(text):
     return clean[:3]
 
 
-def score_item(item: dict, prof: dict, interests: list[str]) -> dict:
-    """Deterministic relevance. Returns {score, reasons[], topic, relevant: bool}."""
+def _population_score(item: dict, prof: dict) -> float:
+    """Keyword ranking of feed items for the simulated population tier only (`ranked_population_items`); never used
+    for a person. Owned with the population model."""
     hay = _hay(item)
     s = 0.0
-    reasons: list[str] = []
     disease = _hits(hay, TERMS["disease"])
     if disease:
         s += W["disease"]
-        reasons.append("讲的是前列腺癌")
-    drug_s = 0.0
-    for d in TERMS["drugs"]:
-        if d["key"] in prof.get("drugs", []) and _hits(hay, d["terms"]):
-            drug_s += W["drug"]
-            reasons.append(f"提到你在用的药（{d['terms'][0]}）")
-    s += min(drug_s, W["drug_cap"])
-    class_s = 0.0
-    for cls, terms in TERMS["classes"].items():
-        mine = cls == "adt" and prof.get("drugs") or cls in prof.get("classes", [])
-        if mine and _hits(hay, terms):
-            class_s += W["class"]
-            reasons.append({"adt": "跟内分泌治疗（降雄激素）有关", "ar_inhibitor": "跟你用的这类抗雄激素药有关",
-                            "gnrh_agonist": "跟你打的这类针有关"}[cls])
-    s += min(class_s, W["class_cap"])
-    cont = bool(prof.get("continence")) and bool(_hits(hay, TERMS["continence"]))
-    if cont:
+    s += min(sum(W["drug"] for d in TERMS["drugs"] if d["key"] in prof.get("drugs", []) and _hits(hay, d["terms"])),
+             W["drug_cap"])
+    s += min(sum(W["class"] for cls, terms in TERMS["classes"].items() if _hits(hay, terms)), W["class_cap"])
+    if prof.get("continence") and _hits(hay, TERMS["continence"]):
         s += W["continence"]
-        reasons.append("说的是术后漏尿和盆底训练")
-    if disease and prof.get("surgery") and _FOLLOWUP.search(item.get("title") or ""):
-        s += 2
-        reasons.append("说的是术后复查和恢复")
-    if disease and prof.get("phase") and _hits(hay, TERMS["phase"].get(prof["phase"], [])):
-        s += W["phase"]
-        reasons.append(f"跟你现在的{prof['phase']}阶段有关")
-    if disease and prof.get("stage") and _hits(hay, TERMS["stage"].get(prof["stage"], [])):
-        s += W["stage"]
-        reasons.append("跟你的分期有关")
-    for c in prof.get("comorbid", []):
-        if (disease or drug_s) and _hits(hay, TERMS["comorbid"].get(c, [])):
-            s += W["comorbid"]
-            reasons.append(f"提到{c}")
-    for t in interests:
-        if _hits(hay, TERMS["interest_topics"].get(t, [])):
-            s += W["interest"]
-            reasons.append(f"你关心{t}")
-            break
     if not disease and _hits(hay, TERMS["other_cancers"]):
         s += W["other_cancer_penalty"]
     if _hits(hay, TERMS["advanced"]):
         s += W["advanced_penalty"]
-    if not (disease or drug_s or cont):
-        s = min(s, 1.0)
-    s = max(s, 0.0)
-    return {"score": s, "reasons": reasons, "topic": topic_of(item), "relevant": s >= W["threshold"]}
+    return max(s, 0.0)
 
-
-# --------------------------------------------------------------------------- storage
 
 def upsert_items(items: list[dict]) -> list[dict]:
     """Store raw items; returns those that were new."""
@@ -750,28 +500,14 @@ def _json_obj(text: str):
         return None
 
 
-def _drug_name(key: str) -> str:
-    return next((d['terms'][0] for d in TERMS['drugs'] if d['key'] == key), key)
-
-
-def similar_drug(item: dict, prof: dict) -> bool:
-    """True when the item names a drug of one of his drug classes that he is not on, and none of his own drugs."""
-    hay = _hay(item)
-    mine = set(prof.get("drugs") or [])
-    classes = set(prof.get("classes") or [])
-    named = {d["key"]: d for d in TERMS["drugs"] if _hits(hay, d["terms"])}
-    if not named or mine & set(named):
-        return False
-    return any(d["class"] in classes for d in named.values())
-
-
 CHECK_SYSTEM = (
-    "你是医学资讯筛选员，要替这一位患者把关。只回答一个问题：这条资讯对这位患者本人有没有用？"
-    "判断只看他的病种、他现在正在用的具体药物、他所处的阶段（前列腺癌根治术后辅助治疗期、控尿恢复）。"
+    "你是医学资讯筛选员，要替这一位读者把关。只回答一个问题：这条资讯对这位读者本人有没有用？"
+    "判断只看他健康记录里的病情、正在用的药、所处的阶段和他说过关心的事。"
     "同一类别但不是他正在用的药，只有当资讯的结论确实可能影响他这一类治疗时才算有关；"
-    "只是别的药、别的病种、别的癌分期、或一般性科普，一律回答 false。拿不准就回答 false。"
+    "只是别的药、别的病种、别的分期、动物或细胞实验等基础研究、没有实际研究内容的消息、或一般性科普，一律回答 false。拿不准就回答 false。"
     "只输出一行 JSON，不要任何其他文字，不要思考过程："
     "{\"yes\": true或false, \"similar\": 资讯讲的是同类别但不是他正在用的药则为true否则false, "
+    "\"topic\": \"不超过 8 字的中文话题名，比如某类药、复查、康复、饮食\", "
     "\"why\": \"不超过 30 字的中文理由，用你来称呼读者，说明和读者本人的关系\"}。")
 
 
@@ -779,56 +515,46 @@ def _relevance_key(prof, interests):
     return f"{prof['patient']}:{profile_hash(prof, interests)}"
 
 
-def _with_similarity(verdict, item, prof):
-    return {**verdict, "similar": bool(verdict.get("similar")) or similar_drug(item, prof)}
+def _describe(prof: dict, interests: list[str]) -> str:
+    lines = []
+    for fact in prof.get("facts") or []:
+        value = "、".join(map(str, fact["value"])) if isinstance(fact["value"], list) else fact["value"]
+        unit = f" {fact['unit']}" if fact.get("unit") else ""
+        lines.append(f"{fact['date']} {fact['field']}：{value}{unit}")
+    record = "\n".join(lines) or "（健康记录里还没有病情资料）"
+    cares = "；".join(interests) or "（没说过）"
+    return f"读者的健康记录：\n{record}\n读者说过关心的事：{cares}"
 
 
 async def llm_check(item: dict, prof: dict, interests: list[str]) -> dict:
-    """yes/no + similar-drug flag + why, cached per item + patient profile hash."""
+    """yes/no + similar-drug flag + topic + why, the model's judgement, cached per item + patient profile hash."""
     key = _relevance_key(prof, interests)
     cache = _json_col(item["item_id"], "relevance_json")
     if key in cache:
-        return _with_similarity(cache[key], item, prof)
-    desc = (f"病种：{prof['disease']}；年龄：{prof.get('age') or '未知'}；阶段：{prof.get('phase') or '未知'}；"
-            f"分期：{prof.get('stage') or '未知'}；他正在用的药：{'、'.join(_drug_name(k) for k in prof['drugs']) or '未知'}；"
-            f"药物类别：{'、'.join(prof.get('classes') or []) or '未知'}；"
-            f"合并症记录：{'、'.join(prof['comorbid']) or '未提供'}。")
+        return cache[key]
     msgs = [{"role": "system", "content": CHECK_SYSTEM},
-            {"role": "user", "content": f"{desc}\n资讯标题：{item['title']}\n导读：{item.get('summary') or ''}"}]
-    out = await llm_chat(msgs, 600)
-    m = re.search(r'"yes"\s*:\s*"?(true|false)', out, re.I)
-    if not m:
-        return {"yes": False, "similar": False, "why": "模型没有给出明确判断"}  # not cached: asked again next time
-    why = re.search(r'"why"\s*:\s*"([^"]*)', out)
-    sim = re.search(r'"similar"\s*:\s*"?(true|false)', out, re.I)
-    verdict = {"yes": m.group(1).lower() == "true", "similar": bool(sim and sim.group(1).lower() == "true"),
-               "why": (why.group(1) if why else "")[:80]}
+            {"role": "user", "content": f"{_describe(prof, interests)}\n资讯标题：{item['title']}\n导读：{item.get('summary') or ''}"}]
+    out = _json_obj(await llm_chat(msgs, 600))
+    if not isinstance(out, dict) or not isinstance(out.get("yes"), bool):
+        return {"yes": False, "similar": False, "topic": None, "why": "模型没有给出明确判断"}  # not cached: asked again
+    topic = out.get("topic") if isinstance(out.get("topic"), str) and out["topic"].strip() else None
+    verdict = {"yes": out["yes"], "similar": out.get("similar") is True,
+               "topic": topic.strip() if topic else None, "why": str(out.get("why") or "")}
     cache = _json_col(item["item_id"], "relevance_json")
     _save_col(item["item_id"], "relevance_json", {**cache, key: verdict})
-    return _with_similarity(verdict, item, prof)
+    return verdict
 
 
 last_reject = ""
 _SENT_SPLIT = re.compile(r"(?<=[。！？!?])")
 
 
-from ..medical.patient_copy import catchphrase  # noqa: E402
 
 
 def _plain_sentences(sentences):
     from ..medical.patient_copy import plain_text
 
     return [plain_text(sentence).replace("类似的药", "同类的药") for sentence in sentences]
-
-
-# The reader is never placed in the study population ("像你这样的术后患者", "让你这类先天失音乐者"): a study is about
-# its own participants; how it may relate to him is said separately (the card's reason, or the similar-drug sentence).
-_READER_IN_STUDY = re.compile(r"像[你您](?:这样|这种|一样|们)|[你您](?:这类|这种|这样的|们这)|[和跟与同][你您](?:一样|相似|类似|相同|差不多)|"
-                              r"[你您]这一?类|包括[你您]|[你您]也(?:在|是)(?:其中|研究)")
-
-
-def reader_in_study(sentence: str) -> bool:
-    return bool(_READER_IN_STUDY.search(sentence))
 
 
 def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None, str]:
@@ -855,24 +581,10 @@ def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None
             sents[sents.index(s)] = s + "。"
         if _STAT.search(s):
             return None, "statistical shorthand"
-        if reader_in_study(s):
-            return None, "reader placed in the study population"
         if "http" in s.lower():
             return None, "link inside a sentence"
-        if phrase := catchphrase(s):
-            return None, f"catchphrase {phrase}"
-        if "！" in s or "!" in s:
-            return None, "exclamation mark"
-        for w in TERMS["banned_words"]:
-            if w in s.lower():
-                return None, f"banned word {w}"
-        for p in TERMS["advice_patterns"]:
-            if p in s:
-                return None, f"advice wording {p}"
-    sents = _plain_sentences(sents)
-    if similar and not any("同类" in s and "不是你" in s for s in sents):
-        return None, "must say it is about a similar drug, not his"
-    return sents, ""
+    # Wording (advice, fillers, placing the reader in the study, the similar-drug sentence) is the prompt's job.
+    return _plain_sentences(sents), ""
 
 
 SIMILAR_RULE = ("这条研究讲的是和他在用的药同一类、但不是他在用的药。三句话里必须有一句明确写出“这说的是同类的药，不是你在用的那种”，"
@@ -883,8 +595,7 @@ def _rewrite_variant(cached, similar):
     slot = cached.get("similar") if similar else cached
     if isinstance(slot, dict) and slot.get("sentences"):
         sentences = [part for sentence in _plain_sentences(slot["sentences"]) for part in patient_news_sentences(sentence)]
-        if len(sentences) == 3 and not any(map(reader_in_study, sentences)) and not any(map(catchphrase, sentences)) and (
-                not similar or any("同类" in s and "不是你" in s for s in sentences)):
+        if len(sentences) == 3:
             return {**slot, "sentences": sentences}
 
 
@@ -1017,6 +728,10 @@ def set_busy(patient: str, busy: bool) -> None:
     (_busy.add if busy else _busy.discard)(patient)
 
 
+def busy_patients() -> list[str]:
+    return sorted(_busy)
+
+
 def is_busy(patient: str) -> bool:
     return patient in _busy
 
@@ -1073,21 +788,17 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
     interests = await interests_of(patient)
     blocked = blocked_topics(patient)
     pushed_ids = {r[0] for r in db.connect().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
-    cands = []
-    for it in _patient_news(patient, stored_items(now=n)):
-        if not patient_topic_matches(it["title"], prof):
-            continue
-        if pushed_ids.intersection([it["item_id"], *it.get("related_ids", [])]):
-            continue
-        sc = score_item(it, prof, interests)
-        if sc["relevant"] and sc["topic"] not in blocked:
-            cands.append((sc["score"], it["published_at"] or "", it, sc))
-    cands.sort(key=lambda c: (c[0], c[1]), reverse=True)
-    for _, _, it, sc in cands[: int(W["llm_candidates"])]:
+    # Newest first; the model judges each candidate for this patient (cached per item and profile), at most
+    # `llm_candidates` model checks a cycle (a budget on calls, not on relevance).
+    cands = [it for it in _patient_news(patient, stored_items(now=n))
+             if not pushed_ids.intersection([it["item_id"], *it.get("related_ids", [])])]
+    cands.sort(key=lambda it: (it.get("published_at") or "", it["item_id"]), reverse=True)
+    for it in cands[: int(W["llm_candidates"])]:
         try:
             verdict = await llm_check(it, prof, interests)
-            if not verdict["yes"]:
+            if not verdict["yes"] or (verdict.get("topic") and verdict["topic"] in blocked):
                 continue
+            sc = {"score": None, "topic": verdict.get("topic"), "reasons": [verdict["why"]] if verdict.get("why") else []}
             rw = await rewrite(it, verdict.get("similar", False))
             if rw:
                 try:
@@ -1113,11 +824,10 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
     data.update(_card_facts(it))
     with db.tx() as conn:
         sent = conn.execute("SELECT 1 FROM frontier_pushes WHERE patient=? AND item_id=?", (patient, it["item_id"]))
-        if sent.fetchone() or not _can_push_today(patient, n) or sc["topic"] in blocked_topics(patient):
+        if sent.fetchone() or not _can_push_today(patient, n) or (sc["topic"] and sc["topic"] in blocked_topics(patient)):
             return []
         card = _make_card(patient, "一条新进展", data)
-        lead = next((x for x in rw["sentences"] if "同类" in x and "不是你" in x), rw["sentences"][0])
-        speak = "看到一条跟你有关的新进展：" + lead
+        speak = "看到一条跟你有关的新进展：" + rw["sentences"][0]
         hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用两三句大白话告诉他，说明出处（" + (it.get("source") or "") +
                 "），不要给用药或治疗建议；他问细节时可以用 news_search 再查。")
         _post_message(patient, speak, hint, card, conn)
@@ -1173,7 +883,7 @@ def population_relevance(item: dict) -> dict:
 
 def ranked_population_items(items: list[dict], limit: int) -> list[tuple[dict, int]]:
     """Rank relevant items, preserving the caller's recency order on equal scores."""
-    ranked = sorted(items, key=lambda item: score_item(item, _POPULATION_PROFILE, [])["score"], reverse=True)
+    ranked = sorted(items, key=lambda item: _population_score(item, _POPULATION_PROFILE), reverse=True)
     matches = []
     for item in ranked:
         relevant = population_relevance(item)["relevant"]
@@ -1215,7 +925,11 @@ async def poll_once(force: bool = False) -> list[dict]:
         items = []
     new = upsert_items(_in_window(items, clock.real.now(), FEED_DAYS))
     pushed_by_item: dict[str, int] = {}
-    for p in LIVE_PATIENTS:
+    # Every patient with a registered device gets his own push cycle and relevance checks.
+    from ..auth import device_patients
+
+    live = device_patients()
+    for p in live:
         try:
             for push in await push_cycle(p):
                 pushed_by_item[push["item_id"]] = pushed_by_item.get(push["item_id"], 0) + 1
@@ -1223,7 +937,7 @@ async def poll_once(force: bool = False) -> list[dict]:
             log.exception("push cycle failed")
     for it in new:
         publish_event(it, pushed_by_item.get(it["item_id"], 0))
-    for p in LIVE_PATIENTS:
+    for p in live:
         try:
             await backfill_facts(p)
         except Exception:
@@ -1263,52 +977,13 @@ def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
     return out
 
 
-SEARCH_TOPICS = {
-    "continence": [*TERMS["continence"], "尿控", "pfmt", "urinary leakage"],
-    "medication": [*TERMS["interest_topics"]["用药"], *TERMS["topics"]["hormone_therapy"],
-                   *(term for drug in TERMS["drugs"] for term in drug["terms"])],
-    "hormone_therapy": [*TERMS["topics"]["hormone_therapy"], *TERMS["classes"]["ar_inhibitor"]],
-    "exercise": [*TERMS["topics"]["recovery_exercise"], *TERMS["interest_topics"]["运动"]],
-    "followup": [*TERMS["topics"]["imaging_followup"], *TERMS["interest_topics"]["复查"]],
-    "safety": TERMS["topics"]["safety"],
-    "nutrition": TERMS["interest_topics"]["饮食"],
-    "sexual_function": TERMS["interest_topics"]["性功能"],
-}
-SEARCH_CONTEXT = (TERMS["disease"], TERMS["population_scope"]["postoperative"])
-
-
-def _query_topics(query: str):
-    query = query.casefold()
-    groups = {key: words for key, words in SEARCH_TOPICS.items() if _hits(query, words)}
-    named_drugs = [drug["terms"] for drug in TERMS["drugs"] if _hits(query, drug["terms"])]
-    if named_drugs:
-        # Exact drug names take precedence over the class they imply.
-        groups.pop("hormone_therapy", None)
-    if named_drugs or "hormone_therapy" in groups or "safety" in groups:
-        groups.pop("medication", None)
-    if "continence" in groups:
-        groups.pop("exercise", None)
-    if groups or named_drugs:
-        return [*groups.values(), *named_drugs]
-    if _hits(query, TERMS["topics"]["surgery"]) and not _hits(query, TERMS["population_scope"]["postoperative"]):
-        return [TERMS["topics"]["surgery"]]
-    # Keep unrecognized phrases literal. Known context alone is useful for a broad query.
-    context = [words for words in SEARCH_CONTEXT if _hits(query, words)]
-    residual = query
-    for term in sorted((term for words in context for term in words), key=len, reverse=True):
-        residual = residual.replace(term, " ")
-    if context and not re.sub(r"[\W_]+", "", residual):
-        return context
-    return [(query,)]
-
-
 async def _search_rewrite(item, prof, interests, key):
-    """Overlap the profile check with the query-independent rewrite."""
-    planned_similar = similar_drug(item, prof)
+    """Overlap the profile check with the query-independent rewrite (the plain variant; a similar-drug verdict
+    rewrites again)."""
+    planned_similar = False
     cached = _json_col(item["item_id"], "relevance_json").get(key)
     if cached is not None:
-        verdict = _with_similarity(cached, item, prof)
-        return await rewrite(item, verdict["similar"]) if verdict["yes"] else None
+        return await rewrite(item, cached["similar"]) if cached["yes"] else None
 
     async def draft():
         try:
@@ -1344,8 +1019,6 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
     interests = _cached_interests(patient) or []
     key = _relevance_key(prof, interests)
     literal = query.casefold() if query else ""
-    groups = _query_topics(literal) if literal else []
-    context = [words for words in SEARCH_CONTEXT if _hits(literal, words)]
     days = FEED_DAYS if query else 8
     matches = {}
     seen = set()
@@ -1353,22 +1026,14 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
     timed_out = False
 
     def ranked(items):
+        # The feed service's own search chose the items for the query; stored items rank first when they contain
+        # the query as typed, then newest first. Relevance to the patient is the model's check below.
         candidates = []
         for item in _patient_news(patient, items):
             if item["item_id"] in seen:
                 continue
-            hay = _hay(item)
-            hits = [_hits(hay, words) for words in groups]
-            if not all(hits):
-                continue
-            score = score_item(item, prof, interests)
-            if query or score["relevant"]:
-                title = (item.get("title") or "").casefold()
-                rank = (bool(literal and literal in hay),
-                        sum(bool(_hits(title, words)) for words in groups),
-                        sum(bool(_hits(hay, words)) for words in context),
-                        sum(len(words) for words in hits), score["score"])
-                candidates.append((rank, item, score))
+            rank = (bool(literal and literal in _hay(item)), item.get("published_at") or "")
+            candidates.append((rank, item, None))
         return sorted(candidates, key=lambda candidate: candidate[0], reverse=True)
 
     def pick_cached(candidates):
@@ -1382,8 +1047,7 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
             if not verdict["yes"]:
                 seen.add(item_id)
                 continue
-            similar = _with_similarity(verdict, item, prof)["similar"]
-            if rw := _rewrite_variant(_json_col(item_id, "rewrite_json"), similar):
+            if rw := _rewrite_variant(_json_col(item_id, "rewrite_json"), verdict["similar"]):
                 matches[item_id] = (rank, item, rw, score)
                 seen.add(item_id)
                 if len(matches) >= limit:
@@ -1412,7 +1076,8 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
 
     try:
         async with asyncio.timeout_at(deadline):
-            await complete(ranked(stored_items(days)))
+            stored = stored_items(days)
+            await complete(ranked([item for item in stored if literal in _hay(item)] if literal else stored))
             if len(matches) < limit:
                 if query:
                     found = await adapter().search(query, 30)
@@ -1460,14 +1125,12 @@ def foryou_view(patient: str) -> list[dict]:
     blocked = blocked_topics(patient)
     for item in stored_items(FEED_DAYS):
         item_id = item["item_id"]
-        score = score_item(item, profile, interests)
-        if not score["relevant"] or score["topic"] in blocked or not patient_topic_matches(item["title"], profile):
-            continue
+        # Only what the model has already judged relevant for this patient's current profile, or what was pushed.
         verdict = _json_col(item_id, "relevance_json").get(relevance_key)
-        if verdict and not verdict["yes"]:
-            continue
         push = pushes.get(item_id)
-        similar = similar_drug(item, profile)
+        if not (push or (verdict and verdict["yes"])) or (verdict and verdict.get("topic") in blocked):
+            continue
+        similar = bool(verdict and verdict.get("similar"))
         rewrite_data = _rewrite_variant(_json_col(item_id, "rewrite_json"), similar)
         if push and push["sentences_json"]:
             sentences = [part for sentence in json.loads(push["sentences_json"]) for part in patient_news_sentences(sentence)]
@@ -1479,7 +1142,7 @@ def foryou_view(patient: str) -> list[dict]:
             continue
         if not sentences:
             continue
-        eligible.append({**item, "one_line": sentences[0], "sentences": sentences, "relevance": score["score"]})
+        eligible.append({**item, "one_line": sentences[0], "sentences": sentences, "relevance": 1.0 if verdict else 0.5})
     out, titles = [], set()
     for item in _patient_news(patient, eligible):
         key = title_key(item["title"])

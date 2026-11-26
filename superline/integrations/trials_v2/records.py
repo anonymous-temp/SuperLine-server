@@ -17,18 +17,6 @@ DISPLAY_FIELDS = ("trial_id", "registry", "url", *STRINGS, *DATES, "design", "ar
                   *ENDPOINTS, "enrollment", "sites", "contacts", "eligibility")
 EXTRAS = ("brief_title_en", "eligibility_meta", "eligibility_text_en", "conditions", "keywords",
           "registered", "china_site_count", "recruiting_raw", "what_happens", "duration_min_est")
-TAGS = {
-    "post_prostatectomy_incontinence": r"incontinen|尿失禁|pelvic floor|盆底",
-    "radical_prostatectomy": r"prostatectom|前列腺(癌)?根治|前列腺切除",
-    "adjuvant_or_high_risk_localized": r"adjuvant|辅助|high.risk|高危|localized|局限|locally advanced|局部进展",
-    "endocrine_adt": (r"androgen deprivation|\bADT\b|endocrine|内分泌|雄激素|GnRH|triptorelin|曲普瑞林|"
-                      r"rezvilutamide|瑞维鲁胺|enzalutamide|apalutamide|darolutamide|abiraterone"),
-    "biochemical_recurrence": r"biochemical|PSA (recurrence|progression)|生化复发|rising PSA",
-    "radiotherapy": r"radiotherap|radiation|放疗|SBRT|brachy",
-    "metastatic_or_crpc_only": r"metastatic|mCRPC|mHSPC|CRPC|去势抵抗|转移",
-}
-
-
 def dump(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
@@ -77,19 +65,10 @@ def _url(value):
     return None
 
 
-def relevance(row):
-    text = " ".join(dump(row.get(k)) for k in (*TITLES, "brief_title_en", "conditions", "keywords", "arms"))
-    tags = [key for key, pattern in TAGS.items() if re.search(pattern, text, re.I)]
-    topics = set(tags)
-    advanced = "metastatic_or_crpc_only" in topics
-    surgery = "radical_prostatectomy" in topics
-    adjuvant = "adjuvant_or_high_risk_localized" in topics
-    if (surgery or {"post_prostatectomy_incontinence", "biochemical_recurrence"} & topics
-            or (adjuvant and "endocrine_adt" in topics and not advanced)):
-        return "A", tags
-    if topics - {"metastatic_or_crpc_only"} and (not advanced or adjuvant):
-        return "B", tags
-    return "C", tags
+def relevance(raw):
+    """The catalogue's own relevance tier and topic tags (data in the seed or merged record); "B" when unstated."""
+    tier = raw.get("relevance_tier")
+    return (tier if tier in ("A", "B", "C") else "B"), strings(raw.get("topic_tags"))
 
 
 def missing_fields(row):
@@ -204,10 +183,7 @@ def normalize(raw):
         row["duration_min_est"] = minutes if type(minutes) is int and minutes > 0 else None
     row["registered"] = registry_date(row.get("registered"))
     row["sources"] = sorted(set(strings(raw.get("sources"))))
-    row["relevance_tier"], row["topic_tags"] = relevance(row)
-    if raw.get("relevance_tier") in ("A", "B", "C"):
-        row["relevance_tier"] = raw["relevance_tier"]
-        row["topic_tags"] = strings(raw.get("topic_tags"))
+    row["relevance_tier"], row["topic_tags"] = relevance(raw)
     if row["registry"] == "chictr" and row.get("recruiting_raw") == "正在进行":
         row["recruiting"] = "进行中（招募状态未确认）"
     row["missing_fields"] = missing_fields(row)

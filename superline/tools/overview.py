@@ -1,50 +1,34 @@
 """Patient-scoped snapshots and recent trends assembled from local records."""
-import json
 from datetime import date, datetime, timedelta
 
-from .. import clock, db, ledger, points
+from .. import clock, db, ledger, points, profile
 from ..appapi.date_context import WEEKDAYS, date_table
 from ..hospital import bookings
 from ..integrations import trials_catalogue
 from ..integrations.memory import opening_from_groups
-from ..medical.profiles import profile
 from . import care, memory_items, memory_mirror
 
-INDICATORS = {"pads": ("x_pads", "point_639"), "psa": ("x_tpsa",), "testosterone": ("x_testosterone",),
-              "glucose": ("x_glucose", "point_409")}
 SCALE_NAMES = {"ICIQ": "ICIQ-SF", "EPIC26": "EPIC-26", "SSRS": "SSRS", "PFMT": "PFMT"}
 SCALE_TREND_POINTS = {"ICIQ": "point_631", "EPIC26": "point_643", "SSRS": "point_683", "PFMT": "point_716"}
 BOOKING_NAMES = {"lab": "抽血", "clinic": "复诊", "inject": "打针"}
 TRIAL_LABELS = {"eligible": "符合", "ineligible": "不符合", "uncertain": "还说不准"}
-SIDE_EFFECT_CONTEXT = ("副作用", "不良反应", "用药后", "服药后", "吃药后", "打针后", "注射后", "服用后")
-MCP_DATA_LIMIT = 3200
 DUE_WINDOW_DAYS = 7
+TREND_DAYS = 90
 
 
 def phone_now():
     return clock.real.now()
 
 
-def _compact(value, maximum=80):
-    if isinstance(value, str) and len(value) > maximum:
-        return value[:maximum - 1] + "…"
-    return value
-
-
 def _rows(patient, keys, now, *, limit=1, since=None):
     facts = [row for key in keys for row in ledger.patient_facts(patient, key, since=since, now=now, limit=limit)]
     facts.sort(key=lambda row: (row["observed_at"], row["id"]), reverse=True)
-    if keys == INDICATORS["glucose"]:
-        unique = {}
-        for row in facts:
-            identity = (row["source_ref"], row["observed_at"], row["value"]) if row["source_ref"] else row["id"]
-            unique.setdefault(identity, row)
-        facts = list(unique.values())
     return facts[:limit]
 
 
 def _reading(fact, *, unit=True):
-    item = {"value": _compact(fact["value"]), "date": fact["observed_at"][:10], "source": fact["source_kind"]}
+    item = {"point": fact["point"], "label": points.ALL[fact["point"]].name, "value": fact["value"],
+            "date": fact["observed_at"][:10], "source": fact["source_kind"]}
     if "source_label" in fact:
         item["source_label"] = fact["source_label"]
     if unit and (symbol := points.ALL[fact["point"]].unit):
@@ -52,18 +36,56 @@ def _reading(fact, *, unit=True):
     return item
 
 
-def _appointments(patient, today, maximum):
+def _scale_points():
+    return {point for keys in care.SCALES.values() for point in keys}
+
+
+def reading_points(patient, now):
+    """The numeric points this patient actually has values for, newest observation first. Which indicators a
+    snapshot shows is derived from his own record, never from a disease list. Questionnaire answers are not readings,
+    and a mirrored copy of the same observation (same source, date and value under another point) is shown once."""
+    scale = _scale_points()
+    rows = db.connect().execute(
+        """SELECT point, value_json, observed_at, source_ref, id FROM facts AS f
+           WHERE patient=? AND status='active' AND observed_at<=? AND source_kind!='sim'
+           AND id=(SELECT id FROM facts WHERE patient=f.patient AND point=f.point AND status='active' AND observed_at<=?
+                   AND source_kind!='sim' ORDER BY observed_at DESC, id DESC LIMIT 1)
+           ORDER BY observed_at DESC, id DESC""", (patient, now.isoformat(), now.isoformat())).fetchall()
+    seen, result = set(), []
+    for row in rows:
+        info = points.ALL.get(row["point"])
+        if info is None or info.kind != "number" or row["point"] in scale:
+            continue
+        key = (row["source_ref"], row["observed_at"], row["value_json"]) if row["source_ref"] else None
+        if key in seen:
+            continue
+        if key:
+            seen.add(key)
+        result.append(row["point"])
+    return result
+
+
+def _appointments(patient, today):
     rows = db.connect().execute(
         """SELECT service,date,time FROM bookings
             WHERE patient=? AND status='booked' AND date>=?
-            ORDER BY date,time,id LIMIT ?""", (patient, today.isoformat(), maximum),
+            ORDER BY date,time,id""", (patient, today.isoformat()),
     ).fetchall()
     return [{**dict(row), "service": BOOKING_NAMES.get(row["service"], row["service"]), "source": "booking"} for row in rows]
 
 
+def _scales(patient, now):
+    """The questionnaires this patient's care plan includes (profile `scales`), else the ones he has ever filled."""
+    planned = profile.value(patient, "scales")
+    if planned is not None:
+        return planned
+    return [scale for scale, keys in care.SCALES.items() if _rows(patient, keys, now)]
+
+
 def _scales_due(patient, now):
     result = []
-    for scale, keys in care.SCALES.items():
+    for scale in _scales(patient, now):
+        keys = care.SCALES[scale]
         last = next(iter(_rows(patient, keys, now)), None)
         last_day = date.fromisoformat(last["observed_at"][:10]) if last else None
         due = last_day + timedelta(days=care.INTERVALS[scale]) if last_day else None
@@ -74,14 +96,14 @@ def _scales_due(patient, now):
     return result
 
 
-def _checks(patient, now, maximum):
+def _checks(patient, now):
     rows = db.connect().execute(
         """SELECT job_id,trial_id,status,started_at,finished_at,
                   CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.verdict') END AS verdict
              FROM (SELECT *, row_number() OVER (PARTITION BY trial_id ORDER BY started_at DESC,rowid DESC) AS rank
                      FROM trial_runs WHERE patient=? AND coalesce(finished_at,started_at)<=?)
-            WHERE rank=1 ORDER BY coalesce(finished_at,started_at) DESC,job_id DESC LIMIT ?""",
-        (patient, now.isoformat(), maximum),
+            WHERE rank=1 ORDER BY coalesce(finished_at,started_at) DESC,job_id DESC""",
+        (patient, now.isoformat()),
     )
     from ..integrations import matching
     from .trials import _current
@@ -94,44 +116,37 @@ def _checks(patient, now, maximum):
             label = TRIAL_LABELS.get(row["verdict"])
             if not _current(matching.JobStore().get(row["job_id"]), trial=trial):
                 status, label = "historical", f"以前核对过（旧资料）（{label or '已完成'}）"
-        result.append({"trial_id": row["trial_id"], "title": _compact(trial.get("title_zh"), 64), "status": status,
+        result.append({"trial_id": row["trial_id"], "title": trial.get("title_zh"), "status": status,
                        "label": label, "date": (row["finished_at"] or row["started_at"])[:10]})
     return result
 
 
-def _memory(patient, maximum):
+def _memory(patient):
     row = memory_mirror.state(patient)
     if memory_mirror.blocked(row):
         return None
     groups = memory_items.groups(patient, row["snapshot"])
-    if not any(groups.values()):
+    address = profile.address_as(patient)
+    if not any(groups.values()) and not address:
         return None
-    address = opening_from_groups(groups)["address_as"]
-    result = {"address_as": address, "address_date": None}
+    result = {"address_as": address}
     for category, key in (("about", "about"), ("habit", "habits"), ("doing", "doing")):
-        lines = groups.get(category, [])
-        described = []
-        for line in lines:
-            when = (line.get("source") or {}).get("date") or (line.get("created_at") or "")[:10] or None
-            if (address and result["address_date"] is None and address in line["text"]
-                    and opening_from_groups({category: [line]})["address_as"] == address):
-                result["address_date"] = when
-            if len(described) < maximum:
-                described.append({"text": _compact(line["text"], 48), "date": when})
+        described = [{"text": line["text"],
+                      "date": (line.get("source") or {}).get("date") or (line.get("created_at") or "")[:10] or None}
+                     for line in groups.get(category, [])]
         result[key] = described or None
     return result
 
 
-def _summary(data, maximum=600):
+def _summary(data):
     now = datetime.fromisoformat(data["as_of"]).astimezone(clock.WALL_TZ)
     weekday = WEEKDAYS[now.weekday()]
     context = "\n".join([f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）。", "未来14天日期表",
                          *date_table(now.date()), ""])
     phrases = []
-    for key, label in data.get("_labels", {}).items():
-        if item := data.get(key):
-            source = f"（{item['source_label']}）" if item.get("source_label") else ""
-            phrases.append(f"{item['date']} {label}{source} {item['value']} {item.get('unit', '')}".strip())
+    for item in data["readings"] or ():
+        source = f"（{item['source_label']}）" if item.get("source_label") else ""
+        phrases.append(f"{item['date']} {item['label']}{source} {item['value']} {item.get('unit', '')}".strip())
     if item := data["next_injection"]:
         drug = f"（{item['drug']}）" if item["drug"] else ""
         label = "已约打针" if item["source"] == "booking" else "按间隔估的打针日期"
@@ -146,39 +161,35 @@ def _summary(data, maximum=600):
         phrases.append(f"{item['date']} {item['trial_id']} {item['label'] or '已核对'}")
     if memory := data["memory"]:
         if memory["address_as"]:
-            when = f"（{memory['address_date']}）" if memory["address_date"] else ""
-            phrases.append(f"称呼 {memory['address_as']}{when}")
-        for line in (memory["habits"] or [])[:2]:
+            phrases.append(f"称呼 {memory['address_as']}")
+        for line in memory["habits"] or ():
             when = f"（{line['date']}）" if line["date"] else ""
             phrases.append(f"已记习惯 {line['text']}{when}")
-        if memory["doing"]:
-            line = memory["doing"][0]
+        for line in memory["doing"] or ():
             when = f"（{line['date']}）" if line["date"] else ""
             phrases.append(f"在办 {line['text']}{when}")
     if not phrases:
         phrases.append("暂时没有可用的近况记录")
-    return context + _compact("。".join(phrases) + "。", maximum - len(context))
+    return context + "。".join(phrases) + "。"
 
 
 def patient_snapshot(patient, *, now=None):
     now = (now or phone_now()).astimezone(clock.WALL_TZ)
-    data = {"as_of": clock.iso(now)}
-    who = profile(patient)
-    for name, keys in who.indicators.items():
-        facts = _rows(patient, keys, now)
-        data[name] = _reading(facts[0]) if facts else None
+    data = {"as_of": clock.iso(now),
+            "readings": [_reading(_rows(patient, (point,), now)[0]) for point in reading_points(patient, now)] or None}
     data.update(next_injection=bookings.next_injection(patient, now=now),
-                scales_due=(_scales_due(patient, now) or None) if who.scales else None,
-                bookings=_appointments(patient, now.date(), 3) or None,
-                trial_checks=_checks(patient, now, 3) or None,
-                memory=_memory(patient, 2))
-    data["text"] = _summary({**data, "_labels": who.labels})
+                scales_due=_scales_due(patient, now) or None,
+                bookings=_appointments(patient, now.date()) or None,
+                trial_checks=_checks(patient, now) or None,
+                memory=_memory(patient))
+    data["text"] = _summary(data)
     return data
 
 
 def _scale_trends(patient, now, since):
     trends = {}
-    for name, point in SCALE_TREND_POINTS.items():
+    for name in _scales(patient, now):
+        point = SCALE_TREND_POINTS[name]
         rows = _rows(patient, (point,), now, limit=2, since=since)
         trends[name] = [{"point": point, **_reading(row)} for row in rows] or None
     return trends
@@ -188,47 +199,25 @@ def _reminders(patient, now):
     horizon = clock.iso(now + timedelta(days=DUE_WINDOW_DAYS))
     rows = db.connect().execute(
         """SELECT at,text FROM reminders WHERE patient=? AND fired_at IS NULL AND at<=?
-           ORDER BY at,id LIMIT 3""", (patient, horizon),
+           ORDER BY at,id""", (patient, horizon),
     )
-    return [{"at": row["at"], "text": _compact(row["text"], 48), "source": "reminder"} for row in rows]
+    return [{"at": row["at"], "text": row["text"], "source": "reminder"} for row in rows]
 
 
 def health_overview(patient, *, now=None):
     now = now or phone_now()
     snapshot = patient_snapshot(patient, now=now)
-    since = (now.date() - timedelta(days=90)).isoformat()
-    who = profile(patient)
-    trends = {name: [_reading(row) for row in _rows(patient, keys, now, limit=3, since=since)] or None
-              for name, keys in who.indicators.items()}
-    trends["scales"] = _scale_trends(patient, now, since) if who.scales else {}
-    symptoms = ledger.patient_facts(patient, "x_symptom", since=since, now=now)
-    trends["side_effects"] = [
-        _reading(row, unit=False) for row in symptoms
-        if any(term in row["value"] for term in SIDE_EFFECT_CONTEXT)
-    ][:3] or None
+    since = (now.date() - timedelta(days=TREND_DAYS)).isoformat()
+    # The last three values of every reading in the snapshot, within the trend window.
+    trends = {"readings": {item["point"]: [_reading(row) for row in _rows(patient, (item["point"],), now, limit=3, since=since)]
+                           for item in snapshot["readings"] or ()} or None,
+              "scales": _scale_trends(patient, now, since)}
+    # Every symptom he reported in the window; whether one is a side effect is the model's reading, not a word list.
+    trends["symptoms"] = [_reading(row, unit=False)
+                          for row in ledger.patient_facts(patient, "x_symptom", since=since, now=now)] or None
     due = {key: snapshot[key] for key in ("scales_due", "next_injection", "bookings")}
     due["reminders"] = _reminders(patient, now) or None
     return {"snapshot": snapshot, "due": due, "trends": trends}
-
-
-def _fit_overview(data):
-    """Keep every section and each available series inside the MCP result budget."""
-    snapshot, trends = data["snapshot"], data["trends"]
-    memory = snapshot["memory"] or {}
-    series = [snapshot["trial_checks"], snapshot["bookings"], data["due"]["reminders"], *trends["scales"].values(),
-              *(value for key, value in trends.items() if key != "scales"),
-              *(memory.get(key) for key in ("about", "habits", "doing"))]
-
-    def size():
-        return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-
-    while size() > MCP_DATA_LIMIT:
-        longest = max((rows for rows in series if rows and len(rows) > 1), key=len, default=None)
-        if longest is None:
-            snapshot["text"] = _summary(snapshot, maximum=250)
-            break
-        longest.pop()
-        snapshot["text"] = _summary(snapshot)
 
 
 def _snapshot(patient, args):
@@ -238,7 +227,6 @@ def _snapshot(patient, args):
 
 def _overview(patient, args):
     result = health_overview(patient)
-    _fit_overview(result)
     return {"data": result, "as_of": result["snapshot"]["as_of"]}
 
 

@@ -14,7 +14,11 @@ from ..appapi.auth import PRIVATE, device_required, operator_required, respond
 from ..config import CONFIG
 
 UPSTREAM = "https://api.deepseek.com/v1/chat/completions"
-MAX_BODY = 2 * 1024 * 1024
+# DeepSeek's window is 1,000,000 tokens. A full window of Chinese text JSON-escaped by the client (\uXXXX, six bytes
+# a character) is about 8 MiB, so 16 MiB admits any request the upstream itself accepts and still bounds memory.
+MAX_BODY = 16 * 1024 * 1024
+# A prefill of a near-full window can take minutes before the first byte; the read timeout is per chunk.
+READ_TIMEOUT_S = 600
 MODEL = "deepseek-flash"
 CONFIRM_TOKEN = re.compile(rb"cfm_[A-Za-z0-9_-]{32}")
 ERROR_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
@@ -143,7 +147,7 @@ async def chat(request):
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > MAX_BODY:
-            return _error("请求内容最多 2 MB", 413)
+            return _error("请求内容最多 16 MB", 413)
         body.extend(chunk)
     try:
         data = json.loads(body)
@@ -172,7 +176,7 @@ async def chat(request):
     if not key:
         return _error("现在取不到模型服务", 503)
     started = time.monotonic()
-    client = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(90, connect=10))
+    client = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(READ_TIMEOUT_S, connect=10))
     try:
         outbound = client.build_request("POST", UPSTREAM, content=payload,
                                         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",

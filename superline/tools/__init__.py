@@ -29,7 +29,6 @@ HANDLERS = {}
 ATOMIC = {"ledger_add", "ledger_correct", "report_import", "checkin", "scale_submit",
           "booking_propose", "booking_submit", "reminder_set"}
 VERSIONS = ("2025-03-26", "2025-06-18")
-MAX_RESULT = 3500
 MAX_REQUEST = 2 * 1024 * 1024
 RESULT_FIELDS = {"ok", "data", "say", "card", "cards", "warnings", "duplicate", "error", "as_of"}
 
@@ -98,72 +97,6 @@ def _contains_number(value):
     return False
 
 
-def _fit(value, budget):
-    """Fit a JSON subtree, preserving ordered object keys and list prefixes."""
-    if len(_json(value)) <= budget:
-        return value
-    if isinstance(value, dict):
-        result, remaining = {}, budget - 2
-        for key, item in value.items():
-            overhead = len(_json(key)) + 1 + bool(result)
-            if remaining - overhead < 2:
-                continue
-            kept = _fit(item, remaining - overhead)
-            size = len(_json(kept))
-            if size + overhead <= remaining:
-                result[key] = kept
-                remaining -= size + overhead
-        return result
-    if isinstance(value, list):
-        result, remaining = [], budget - 2
-        for item in value:
-            available = remaining - bool(result)
-            size = len(_json(item))
-            if size > available:
-                if not result and available >= 2:
-                    kept = _fit(item, available)
-                    if len(_json(kept)) <= available:
-                        result.append(kept)
-                break
-            remaining = available - size
-            result.append(item)
-        return result
-    if isinstance(value, str):
-        low, high = 0, min(len(value), budget)
-        while low < high:
-            mid = (low + high + 1) // 2
-            if len(_json(value[:mid] + "…")) <= budget:
-                low = mid
-            else:
-                high = mid - 1
-        return value[:low] + "…" if budget >= 3 else ""
-    return None
-
-
-def _truncate(body):
-    if len(_json(body)) <= MAX_RESULT:
-        return
-    data = body.get("data", {})
-    if not isinstance(data, dict):
-        data = {"value": data}
-    outside = {key: value for key, value in body.items() if key != "data"}
-    if "error" in outside:
-        error = outside["error"]
-        outside["error"] = {**error, "message": error["message"][:230]}
-        if "allowed" in error:
-            outside["error"]["allowed"] = _fit(error["allowed"], 1200)
-        if isinstance(error.get("point"), str):
-            outside["error"]["point"] = error["point"][:80]
-    if isinstance(outside.get("say"), str):
-        outside["say"] = _fit(outside["say"], 350)
-    outside["warnings"] = _fit(outside.get("warnings", []), 700)
-    outside["data"] = {"truncated": True}
-    room = MAX_RESULT - len(_json(outside)) - 1
-    outside["data"].update(_fit({k: v for k, v in data.items() if k != "truncated"}, max(2, room)))
-    body.clear()
-    body.update(outside)
-
-
 def _envelope(result, warnings, *, stamp=None):
     stamp = stamp or clock.real.now()
     if isinstance(result, dict) and RESULT_FIELDS.intersection(result):
@@ -178,8 +111,7 @@ def _envelope(result, warnings, *, stamp=None):
     if _contains_number(fields):
         body.setdefault("as_of", body["server_time"])
     offered = body.get("warnings", [])
-    body["warnings"] = [item[:130] for item in [*warnings, *offered] if isinstance(item, str)][:10]
-    _truncate(body)
+    body["warnings"] = [item for item in [*warnings, *offered] if isinstance(item, str)]
     return body
 
 
@@ -276,10 +208,11 @@ async def call_tool(request, params):
         args = {key: value for key, value in raw.items() if key in schema["properties"] and key != "reason"}
         if "reason" in schema["properties"] and isinstance(reason, str):
             args["reason"] = reason[:schema["properties"]["reason"].get("maxLength", 300)]
+        # Unknown argument names come from the model; name the first few (a bad call can carry thousands) and count the rest.
         extra = [key[:70] for key in raw if key not in schema["properties"] and key != "reason"]
-        warnings = [f"已忽略参数 {key}" for key in extra[:9]]
-        if len(extra) > 9:
-            warnings.append(f"其余忽略参数共 {len(extra) - 9} 项")
+        warnings = [f"已忽略参数 {key}" for key in extra[:20]]
+        if len(extra) > 20:
+            warnings.append(f"其余忽略参数共 {len(extra) - 20} 项")
         with activity.tool_call(request.state.patient):
             result = await run_handler(request, name, args, spec, reason)
         if isinstance(result, dict) and result.get("duplicate"):

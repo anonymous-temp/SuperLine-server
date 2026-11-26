@@ -3,15 +3,21 @@ import json
 import statistics
 from datetime import date, datetime, time, timedelta
 
-from .. import clock, ids, ledger, points
+from .. import clock, ledger, points
 from ..appapi import store
 
-PANEL = "术后复查化验"
-MARKERS = [
-    ("x_tpsa", "总 PSA", "单子上没写"),
-    ("x_testosterone", "睾酮", "单子上没写"),
-    ("x_glucose", "空腹血糖", "3.9–6.1"),
-]
+PANEL = "复查化验"
+REFERENCE = "单子上没写"
+
+
+def _markers(conn, patient, until):
+    """The lab points this patient already has numeric history for, newest first: the simulated follow-up panel
+    re-reports what his own record tracks instead of a fixed disease panel."""
+    rows = conn.execute(
+        """SELECT point, max(observed_at) AS last FROM facts WHERE patient=? AND status='active' AND observed_at<=?
+           AND source_kind!='sim' GROUP BY point ORDER BY last DESC, point""", (patient, until)).fetchall()
+    return [row["point"] for row in rows if row["point"] in points.ALL and points.ALL[row["point"]].group == "labs"
+            and points.ALL[row["point"]].kind == "number"]
 
 
 def clean_legacy_copy():
@@ -44,36 +50,26 @@ def clean_legacy_copy():
 def _report(conn, effects, booking, due):
     patient = booking["patient"]
     observed_at = f"{booking['date']}T{booking['time']}:00+08:00"
-    since = "2026-08-27" if patient == ids.ZHOU else None
-    histories = {point: ledger.facts(patient, point, since=since, until=observed_at, limit=6)
-                 for point, _, _ in MARKERS}
-    if not histories["x_glucose"]:
-        histories["x_glucose"] = ledger.facts(patient, "point_409", since=since, until=observed_at, limit=6)
-    number = conn.execute("SELECT count(*) FROM hospital_reports WHERE patient=?", (patient,)).fetchone()[0]
-    trend = {
-        "x_tpsa": (.03, .03, .04, .03)[number % 4],
-        "x_testosterone": (.60, .57, .61, .58)[number % 4],
-        "x_glucose": round(6.45 + .12 * min(number, 5), 2),
-    }
     items = []
-    for point, name, reference in MARKERS:
-        value = trend[point]
-        comparison = histories[point]
-        values = [fact["value"] for fact in comparison]
-        items.append({"point": point, "name": name, "value": value, "unit": points.ALL[point].unit,
-                      "reference": reference, "last": values[0] if values else None,
-                      "last_date": comparison[0]["observed_at"] if comparison else None,
-                      "last_source": comparison[0]["source_kind"] if comparison else None,
-                      "last_source_label": comparison[0].get("source_label") if comparison else None,
-                      "baseline": statistics.median(values) if values else None,
-                      "flag": "↑" if point == "x_glucose" and value > 6.1 else ""})
+    for point in _markers(conn, patient, observed_at):
+        comparison = ledger.facts(patient, point, until=observed_at, limit=6)
+        values = [fact["value"] for fact in comparison if isinstance(fact["value"], (int, float))]
+        if not values:
+            continue
+        # The simulated hospital re-measures the patient's own latest value; it never invents a new trend.
+        items.append({"point": point, "name": points.ALL[point].name, "value": values[0], "unit": points.ALL[point].unit,
+                      "reference": REFERENCE, "last": values[0], "last_date": comparison[0]["observed_at"],
+                      "last_source": comparison[0]["source_kind"],
+                      "last_source_label": comparison[0].get("source_label"),
+                      "baseline": statistics.median(values), "flag": ""})
     report_id = booking["id"]
     origin = {"source_kind": "sim_hospital", "source_label": "临江医院"}
     body = {"id": report_id, "panel": PANEL, "date": booking["date"], "ready_at": due, "items": items, **origin}
     conn.execute("INSERT INTO hospital_reports VALUES (?,?,?,?,?)",
                  (report_id, patient, booking["date"], due, json.dumps(body, ensure_ascii=False)))
+    if not items:
+        return
     event_items = [{key: item[key] for key in ("point", "value", "unit", "flag")} for item in items]
-    event_items.append({**event_items[-1], "point": "point_409"})
     result = ledger.store_batch(conn, effects, patient, {item["point"]: item["value"] for item in event_items},
                                 observed_at, "sim_hospital", source_ref=report_id, source_text="临江医院随访检验",
                                 panel=PANEL, event_data=event_items)

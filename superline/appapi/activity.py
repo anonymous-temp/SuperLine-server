@@ -8,6 +8,10 @@ from ..integrations import frontier
 _active = Counter()
 
 
+def busy_patients():
+    return frontier.busy_patients()
+
+
 def refresh(patient):
     held = db.connect().execute(
         "SELECT 1 FROM proposals WHERE patient=? AND status='held' AND expires_at>? LIMIT 1",

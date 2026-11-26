@@ -1,0 +1,43 @@
+{
+ "note": "Scope of the trial catalogue: registry search terms and the substring terms a registry record must contain to be admitted.",
+ "ct_queries": [
+  "prostate cancer",
+  "prostatectomy incontinence",
+  "post-prostatectomy urinary incontinence",
+  "prostate cancer androgen deprivation therapy",
+  "prostate cancer adjuvant",
+  "biochemical recurrence prostate",
+  "prostate cancer radiotherapy",
+  "rezvilutamide",
+  "triptorelin prostate",
+  "prostate cancer radical prostatectomy",
+  "pelvic floor muscle training prostatectomy",
+  "high-risk localized prostate cancer",
+  "prostate cancer androgen receptor inhibitor",
+  "prostate cancer erectile dysfunction rehabilitation",
+  "prostate cancer quality of life exercise"
+ ],
+ "evimed_queries": [
+  "前列腺癌",
+  "前列腺癌 根治术后",
+  "前列腺癌术后尿失禁",
+  "前列腺癌 内分泌治疗",
+  "前列腺癌 去势抵抗",
+  "前列腺癌 生化复发",
+  "前列腺癌 辅助治疗",
+  "前列腺癌 放疗",
+  "前列腺癌 雄激素剥夺",
+  "前列腺切除 盆底肌训练",
+  "前列腺癌 PSMA",
+  "前列腺癌 高危",
+  "瑞维鲁胺",
+  "曲普瑞林 前列腺癌",
+  "prostate cancer",
+  "prostatectomy incontinence",
+  "prostate cancer androgen deprivation"
+ ],
+ "scope_terms": [
+  "prostat",
+  "前列腺"
+ ]
+}

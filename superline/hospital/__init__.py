@@ -1,6 +1,5 @@
 """临江医院 browsing, appointment, and patient record routes."""
 import hashlib
-import hmac
 import secrets
 import time
 from datetime import timedelta
@@ -8,12 +7,11 @@ from html import escape
 
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from .. import clock, db, ids, ledger
+from .. import clock, db, ledger, profile
 from ..appapi.audit import AuditRoute as Route
 from ..appapi.auth import PRIVATE
 from . import bookings, capacity, reports
 
-NAME, CARD = "周建国", "88430217"
 SESSION_TTL = 12 * 3600
 
 
@@ -91,16 +89,16 @@ async def notices(request):
 async def login(request):
     async with request.form(max_fields=4, max_files=0) as form:
         card, name = form.get("card", ""), form.get("name", "")
-    matches_card = hmac.compare_digest("".join(card.split()).encode(), CARD.encode())
-    matches_name = hmac.compare_digest(name.strip().encode(), NAME.encode())
-    if not (matches_card and matches_name):
+    # Each patient's card number and name are a profile record (seed data); no patient is built in.
+    patient = profile.hospital_patient(card, name)
+    if patient is None:
         return _login_form("就诊卡号或姓名不符，请核对后重试。")
     token = secrets.token_urlsafe(32)
     expires = time.time() + SESSION_TTL
     with db.tx() as conn:
         conn.execute("DELETE FROM hospital_sessions WHERE expires_wall<=?", (time.time(),))
         conn.execute("INSERT INTO hospital_sessions VALUES (?,?,?)",
-                     (hashlib.sha256(token.encode()).hexdigest(), ids.ZHOU, expires))
+                     (hashlib.sha256(token.encode()).hexdigest(), patient, expires))
     response = RedirectResponse("/hospital/mine", status_code=303, headers=PRIVATE)
     response.set_cookie("sl_hospital", token, max_age=SESSION_TTL, path="/hospital", httponly=True,
                         samesite="strict", secure=request.url.scheme == "https")

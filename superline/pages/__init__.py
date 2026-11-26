@@ -359,19 +359,16 @@ async def foryou_data(request):
             return error_response(request, "not_found", "这项试验找不到了。", 404)
         return data_response(request, {"ok": True, "patient": patient, "trial": trial, "notice": result["notice"]})
     problems = {}
-    profile = {}
     try:
-        profile = frontier.profile_for(patient)
         news = frontier.foryou_view(patient)
     except Exception:
         log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("新进展暂时打不开。")
     try:
         trial_result = trials.trials_view(patient)
+        # Fit to the patient is the per-patient screening's verdict (fit_status), not a keyword match on the title.
         trial_items = [item for item in trial_result["trials"] if recruiting_now(item.get("recruiting"))
-                       and item["fit_status"] in {"possible", "unknown"}
-                       and frontier.patient_topic_matches(" ".join(str(item.get(key) or "")
-                           for key in ("title", "title_zh", "title_en", "topic_tags", "conditions")), profile)]
+                       and item["fit_status"] in {"possible", "unknown"}]
         seen_titles = set()
         trial_items = [item for item in trial_items if not (
             (key := frontier.title_key(item["title"])) in seen_titles or seen_titles.add(key))]

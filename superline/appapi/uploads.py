@@ -43,7 +43,6 @@ GENERIC_NAME = re.compile(
     r"[-_ .]*(?:[\d_-]+)?|[\d_ .-]+)", re.I,
 )
 DOCUMENT_LABELS = {"application/pdf": "PDF 文件", DOCX: "Word 文档", "text/plain": "文本文件"}
-REPORT_WORD = re.compile(r"\b(?:lab|labs|blood|bloodwork|clinic|hospital|results?|psa|testosterone|glucose)\b", re.I)
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS lab_imports (
     doc_id TEXT PRIMARY KEY REFERENCES uploads(id) ON DELETE CASCADE,
@@ -90,10 +89,10 @@ def _display_name(name, mime, uploaded_at, device_token):
     name = re.sub(r"(?:Bearer[ _-]+[A-Za-z0-9_.~-]+|eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}|[A-Za-z0-9_-]{24,})",
                   "[凭证]", name, flags=re.I)
     stem = PurePosixPath(name).stem.replace("[凭证]", "").strip(" -_.")
-    words = re.sub(r"[_.-]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stem))
+    # Format only: a name with Chinese characters or at least two separated words was typed by a person; a camera
+    # or app default (GENERIC_NAME) is replaced by a neutral label.
     separated_words = re.findall(r"\b[A-Z]?[a-z]{3,}\b", re.sub(r"[_.-]", " ", stem))
-    human_readable = (re.search(r"[\u3400-\u9fff]", stem) or REPORT_WORD.search(words)
-                      or len(separated_words) >= 2)
+    human_readable = re.search(r"[\u3400-\u9fff]", stem) or len(separated_words) >= 2
     if human_readable and not GENERIC_NAME.fullmatch(stem):
         return name[:100]
     label = "化验单照片" if mime.startswith("image/") else DOCUMENT_LABELS.get(mime, "化验单文件")

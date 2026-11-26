@@ -3,15 +3,12 @@ import asyncio
 import logging
 import math
 import os
-import re
 from datetime import timedelta
 from html import escape
 
-from .. import clock, db, ids, ledger, population
+from .. import clock, db, ids, ledger, seeds
 from ..config import CONFIG
 from ..hospital import page
-from ..integrations.matching import JobStore
-from ..ledger.seed import restore_zhou
 from ..tools import memory, trials
 from . import confirmations, problem, read_json
 from .audit import AuditRoute as Route
@@ -99,7 +96,7 @@ async def adjust(request):
 
 
 def _mint(data):
-    patient = data.get("patient", ids.ZHOU)
+    patient = data.get("patient")
     if not isinstance(patient, str) or not ids.PATIENT_RE.fullmatch(patient):
         raise ledger.RuleError("invalid_argument", "就诊人编号有误")
     with db.tx() as conn:
@@ -121,9 +118,10 @@ def _console(note="", *, status=200):
     message = f'<p role="status">{escape(note)}</p>' if note else ""
     confirm_panel = """<section class="panel"><h2>签发确认凭证</h2>
 <form method="post" action="/admin/confirm">
-<label>就诊人编号<input name="patient" value="P000043" required></label>
+<label>就诊人编号<input name="patient" required pattern="P[0-9]{6}"></label>
 <label>项目类型<select name="kind"><option value="proposal">预约</option><option value="trial">试验核对</option></select></label>
 <label>项目编号<input name="ref" required></label><button>签发凭证</button></form></section>""" if _operator_confirm_enabled() else ""
+    seed_options = "".join(f'<option value="{escape(name)}">{escape(name)}</option>' for name in seeds.names())
     return page("Super-Line 运维台", f"""{message}
 <section class="panel"><h2>时间机</h2><p>当前时间 {clock.iso()} · {clock.rate():g} 倍速</p>
 <form method="post" action="/admin/clock">
@@ -131,9 +129,11 @@ def _console(note="", *, status=200):
 <label>速度倍数<input name="rate" type="number" min="0.01" max="300" step="any"></label><button>应用</button>
 </form></section>
 {confirm_panel}
-<section class="panel"><h2>重置周叔的数据</h2>
-<p>清除周叔的随访、预约、提醒、上传文件和平台记忆，并恢复初始账本。平台记忆清除后无法恢复。</p>
-<form method="post" action="/admin/reset"><label>输入 P000043 确认<input name="patient" required></label>
+<section class="panel"><h2>重置就诊人的数据</h2>
+<p>清除这位就诊人的账本、随访、预约、提醒、上传文件和平台记忆；选了演示资料就再按它写入。平台记忆清除后无法恢复。</p>
+<form method="post" action="/admin/reset"><label>就诊人编号<input name="patient" required pattern="P[0-9]{6}"></label>
+<label>演示资料<select name="seed"><option value="">不写入</option>{seed_options}</select></label>
+<label>再输一次编号确认<input name="confirm" required></label>
 <button>重置</button></form></section>
 <section class="panel"><h2>模型用量</h2>{f"<ul>{used}</ul>" if used else "<p>暂无调用记录。</p>"}</section>""", status=status, operator=True)
 
@@ -179,77 +179,84 @@ async def mint(request):
         return _console("确认凭证已签发。")
 
 
-def _reset():
-    patient = ids.ZHOU
-    state = population.get_state()
-    with state.lock:
-        with db.tx() as conn:
-            changes = conn.execute("SELECT field,old FROM transitions WHERE patient=? ORDER BY rowid DESC", (patient,)).fetchall()
-            docs = [row[0] for row in conn.execute("SELECT id FROM uploads WHERE patient=?", (patient,))]
-            for table in ("facts", "bookings", "proposals", "confirm_tokens", "inbox", "cards", "reminders",
-                          "uploads", "hospital_reports", "hospital_sessions", "write_results", "tool_calls",
-                          "transitions", "ledger_events", "frontier_pushes", "frontier_push_meta", "frontier_prefs"):
-                conn.execute(f"DELETE FROM {table} WHERE patient=?", (patient,))
-            removed_jobs = JobStore(conn).delete_patient(patient)
-            restore_zhou(conn)
-            memory.begin_reset(conn, patient)
-        state.restore_patient(patient, changes)
-    for doc in docs:
-        if re.fullmatch(r"doc_[0-9a-f]{32}", doc):
-            (CONFIG.home / "uploads" / doc).unlink(missing_ok=True)
-    return removed_jobs
+async def _reset_patient(patient, seed):
+    """Reset one patient and optionally seed him from a seed file; then clear his platform memory subject."""
+    result = seeds.reset_and_seed(patient, seed)
+    jobs = result.pop("jobs")
+    if jobs:
+        await trials.after_patient_reset(jobs)
+    memory.start_reset(patient)
+    return {**result, "removed_jobs": len(jobs)}
 
 
 @operator_required
 async def reset(request):
-    async with request.form(max_fields=2, max_files=0) as form:
-        if form.get("patient") != ids.ZHOU:
-            return _console("请输入正确的就诊人编号。", status=400)
-        removed_jobs = _reset()
-        if removed_jobs:
-            await trials.after_patient_reset(removed_jobs)
-    memory.start_reset(ids.ZHOU)
-    return _reset_result()
+    async with request.form(max_fields=4, max_files=0) as form:
+        patient, seed, again = form.get("patient"), form.get("seed") or None, form.get("confirm")
+    if not isinstance(patient, str) or not ids.PATIENT_RE.fullmatch(patient) or again != patient:
+        return _console("请输入正确的就诊人编号，并再输一次确认。", status=400)
+    try:
+        await _reset_patient(patient, seed)
+    except seeds.SeedError as exc:
+        return _console(str(exc), status=400)
+    return _reset_result(patient)
 
 
-def _reset_result():
-    status, reason = memory.reset_status(ids.ZHOU)
+def _reset_result(patient):
+    status, reason = memory.reset_status(patient)
     if status is None:
         return _console("还没有重置记录。")
+    link = f"/admin/reset/status?patient={patient}"
     if status == "pending":
-        detail = '<p role="status">正在清除平台记忆… <a href="/admin/reset/status">查看进度</a></p>'
+        detail = f'<p role="status">正在清除平台记忆… <a href="{link}">查看进度</a></p>'
     elif status == "failed":
         detail = (f'<p role="alert">平台记忆没清掉：{escape(reason)}</p>'
-                  '<form method="post" action="/admin/reset/retry"><button>再试一次清平台记忆</button></form>')
+                  f'<form method="post" action="/admin/reset/retry"><input type="hidden" name="patient" value="{patient}">'
+                  '<button>再试一次清平台记忆</button></form>')
     else:
         detail = '<p role="status">平台记忆已清除。</p>'
-    response = page("周叔的数据重置结果",
-                    f'<p>本机数据已重置，账本已恢复至初始记录。</p>{detail}<p><a href="/admin/">返回运维台</a></p>',
-                    operator=True)
+    response = page(f"{patient} 的数据重置结果",
+                    f'<p>本机数据已重置。</p>{detail}<p><a href="/admin/">返回运维台</a></p>', operator=True)
     if status == "pending":
-        response.headers["Refresh"] = "2; url=/admin/reset/status"
+        response.headers["Refresh"] = f"2; url={link}"
     return response
+
+
+def _patient_param(value):
+    return value if isinstance(value, str) and ids.PATIENT_RE.fullmatch(value) else None
 
 
 @operator_required
 async def reset_progress(request):
-    return _reset_result()
+    patient = _patient_param(request.query_params.get("patient"))
+    return _reset_result(patient) if patient else _console("请指定就诊人编号。", status=400)
 
 
 @operator_required
 async def reset_retry(request):
-    memory.retry_reset(ids.ZHOU)
-    return _reset_result()
+    async with request.form(max_fields=2, max_files=0) as form:
+        patient = _patient_param(form.get("patient"))
+    if not patient:
+        return _console("请指定就诊人编号。", status=400)
+    memory.retry_reset(patient)
+    return _reset_result(patient)
 
 
 @operator_required
-async def demo_lung(request):
-    """Reset and seed the lung-cancer demo patient (P388801)."""
-    from ..medical import demo_lung as demo
-
-    from starlette.responses import JSONResponse
-
-    return JSONResponse(demo.reset_and_seed())
+async def reseed(request):
+    """Reset any patient and seed him from `data/seed/patients/<seed>.json` (`{"seed": null}` resets only)."""
+    patient = _patient_param(request.path_params["pid"])
+    if not patient:
+        return respond({"error": {"code": "invalid_argument", "message": "就诊人编号有误"}}, 400)
+    try:
+        data = await read_json(request)
+        result = await _reset_patient(patient, data.get("seed"))
+    except ledger.RuleError as exc:
+        return problem(exc)
+    except seeds.SeedError as exc:
+        return respond({"error": {"code": "invalid_argument", "message": str(exc), "allowed": seeds.names()}}, 400)
+    status, _ = memory.reset_status(patient)
+    return respond({**result, "memory_reset": status})
 
 
 @operator_required
@@ -266,5 +273,5 @@ def routes():
         Route("/admin/", console), Route("/admin/clock", adjust_form, methods=["POST"]),
         Route("/admin/confirm", mint, methods=["POST"]), Route("/admin/reset", reset, methods=["POST"]),
         Route("/admin/reset/status", reset_progress), Route("/admin/reset/retry", reset_retry, methods=["POST"]),
-        Route("/admin/demo/lung", demo_lung, methods=["POST"]),
+        Route("/admin/patients/{pid}/reseed", reseed, methods=["POST"]),
     ]

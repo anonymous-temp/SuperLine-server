@@ -5,10 +5,9 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 
-from .. import bus, clock, ids
+from .. import bus, clock
 from ..integrations import base, matching, trials_v2 as v2
 from ..integrations.trials_v2 import screening
 from ..integrations import trials_catalogue as cat
@@ -29,7 +28,6 @@ CRIT_ZH = {
     "exclusion": {"pass": "没碰到排除条件", "blocks": "碰到排除条件", "unknown": "还说不准"},
 }
 EFFECT_ORDER = {"blocks": 0, "unknown": 1, "pass": 2}
-MAX_BODY = 3000          # characters of JSON a result may carry (the transport truncates at 3,500)
 START_TIMEOUT = 3.0
 
 
@@ -56,10 +54,10 @@ def _make_card(patient: str, type_: str, title: str, data: dict) -> str | None:
 
 def _fit_item(r: dict) -> dict:
     t = r["trial"]
-    why = [f"{c['text_zh']}（{c['evidence_zh']}）" if c["evidence_zh"] else c["text_zh"] for c in r["passed"]][:3]
-    unknown = r["needs"][:3]
-    item = {"trial_id": t["trial_id"], "title": t["title_zh"], "original_title": _short(t["title"], 90), "phase": t["phase"],
-            "recruiting": t["status_zh"], "url": t["url"], "sites": _short(t["sites"], 90),
+    why = [f"{c['text_zh']}（{c['evidence_zh']}）" if c["evidence_zh"] else c["text_zh"] for c in r["passed"]]
+    unknown = r["needs"]
+    item = {"trial_id": t["trial_id"], "title": t["title_zh"], "original_title": t["title"], "phase": t["phase"],
+            "recruiting": t["status_zh"], "url": t["url"], "sites": t["sites"],
             "fit": "可能符合" if r["status"] == "eligible" else "还说不准",
             "why": why, "unknown": unknown, "overseas": t["access"] == "overseas"}
     if t["criteria_source"] == "title_only":
@@ -131,7 +129,7 @@ def _card_next_step(card):
     return (f"{count}。" if count else "") + step
 
 
-def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = 10, *, for_page=False,
+def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None = None, *, for_page=False,
                  historical=False) -> dict:
     t = cat.get(j["trial_id"]) or {}
     out = {"job_id": j["job_id"], "trial_id": j["trial_id"], "title": t.get("title_zh", j["trial_id"]), "status": j["status"],
@@ -175,19 +173,15 @@ def _run_summary(j: dict, with_criteria: bool = True, max_criteria: int | None =
                               "reason": c.get("evidence") or c["text"]}
                              for c in crit if c["effect"] == "blocks"]
             questions.extend(c["needs"] for c in crit if c["effect"] == "unknown" and isinstance(c.get("needs"), str))
-            out["open_questions"] = list(dict.fromkeys(q.strip() for q in questions if q.strip()))
-        else:
-            out["open_questions"] = [_short(q, 40) for q in questions][:6]
+        out["open_questions"] = list(dict.fromkeys(q.strip() for q in questions if q.strip()))
         if with_criteria:
             crit = sorted(crit, key=lambda c: EFFECT_ORDER[c["effect"]])
             out["criteria"] = [
-                {"text": c["text"] if for_page else _short(c["text"], 48),
-                 "kind": "入选" if c["kind"] == "inclusion" else "排除",
+                {"text": c["text"], "kind": "入选" if c["kind"] == "inclusion" else "排除",
                  **({"effect": c["effect"]} if for_page else {}),
                  "verdict": CRIT_ZH[c["kind"]][c["effect"]],
-                 "reason": (c.get("evidence") or "") if for_page else _short(c.get("evidence"), 70),
-                 **({"needs": str(c["needs"]) if for_page else _short(str(c["needs"]), 40)}
-                    if c.get("needs") and c["effect"] == "unknown" else {})}
+                 "reason": c.get("evidence") or "",
+                 **({"needs": str(c["needs"])} if c.get("needs") and c["effect"] == "unknown" else {})}
                 for c in crit[:max_criteria]]
             omitted = len(crit) - len(out["criteria"])
             if omitted:
@@ -216,42 +210,23 @@ def _match_say(title: str, result: dict, label: str) -> str:
     return "".join(parts)
 
 
-def _fit_size(data: dict, key: str) -> dict:
-    """Shed the least important detail until the JSON fits MAX_BODY (the transport would cut it mid-way)."""
-    for _ in range(60):
-        if len(json.dumps(data, ensure_ascii=False)) <= MAX_BODY:
-            break
-        items = data[key]
-        if key == "runs":
-            fat = max((r for r in items if r.get("criteria")), key=lambda r: len(r["criteria"]), default=None)
-            if fat is not None:
-                fat["criteria"].pop()
-                fat["criteria_omitted"] = fat.get("criteria_omitted", 0) + 1
-            elif len(items) > 1:
-                items.pop()
-            else:
-                break
-        elif items:
-            items.pop()
-        else:
-            break
-        data["truncated"] = True
-    return data
-
-
 # ---------------------------------------------------------------- handlers
 
 async def trial_prescreen(ctx, args: dict) -> dict:
+    # Explicit pages instead of a silent cap: `cursor` is an offset into the screening order, `next_cursor` is null on
+    # the last page.
     limit = max(1, min(10, int(args.get("limit") or 5)))
-    res = trials_view(ctx.patient, with_match=False, prostate_only=False)
+    offset = max(0, int(args.get("cursor") or 0))
+    res = trials_view(ctx.patient, with_match=False)
     fits = [card for card in res["trials"] if card["fit_status"] != "ineligible"
             and v2.view.recruiting_now(card.get("recruiting"))]
-    shown = fits[:limit]
+    shown = fits[offset:offset + limit]
     data = {"trials": [v2.summary(card) for card in shown], "counts": res["counts"], "total_trials": len(res["trials"]),
+            "matching_total": len(fits), "next_cursor": offset + limit if offset + limit < len(fits) else None,
             "notice": NOTICE}
     say = (f"按现在的资料粗看，有 {len(fits)} 个试验你可能合适，或者还说不准。" if fits
            else "按现在的资料粗看，暂时没有适合你的试验。")
-    out = {"data": _fit_size(data, "trials"), "say": say, "as_of": clock.real.iso()}
+    out = {"data": data, "say": say, "as_of": clock.real.iso()}
     if shown and (card := _make_card(ctx.patient, "push.trial", shown[0]["title"], shown[0])):
         out["card"] = card
     return out
@@ -359,8 +334,9 @@ async def trial_match_result(ctx, args: dict) -> dict:
     jobs = store.for_patient(ctx.patient, trial_id, latest_only=True) if store is not None else []
     facts_version = matching.review_facts_version(ctx.patient) if jobs else None
     stale = [job["status"] in ("done", "queued", "running") and not _current(job, facts_version=facts_version)
-             for job in jobs[:5]]
-    runs = [_run_summary(j, with_criteria=(i < 2), historical=stale[i]) for i, j in enumerate(jobs[:5])]
+             for job in jobs]
+    # One run per trial (latest_only); the two newest carry their criteria, older ones their verdict and counts.
+    runs = [_run_summary(j, with_criteria=(i < 2), historical=stale[i]) for i, j in enumerate(jobs)]
     data = {"runs": runs, "notice": NOTICE}
     out = {"data": data, "as_of": clock.real.iso()}
     if trial_id:
@@ -374,7 +350,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
         if card:
             out["card"] = card
         data["trial"] = v2.summary(trial)
-        if not runs and len(json.dumps(trial, ensure_ascii=False)) <= 2500:
+        if not runs:
             data["trial"] = trial
     for run in runs:
         if trial := _card_for(ctx.patient, run["trial_id"], store=catalogue):
@@ -394,7 +370,7 @@ async def trial_match_result(ctx, args: dict) -> dict:
         say = f"《{head['title']}》{head['error']['message']}"
     else:
         say = _match_say(head["title"], matching.public_result(jobs[0]), head["verdict_zh"])
-    out.update(data=_fit_size(data, "runs"), say=say)
+    out.update(data=data, say=say)
     return out
 
 
@@ -462,7 +438,7 @@ def _latest_runs(patient: str) -> dict[str, dict]:
     return {j["trial_id"]: j for j in store.for_patient(patient, latest_only=True)} if store is not None else {}
 
 
-def trials_view(patient: str = ids.ZHOU, *, with_match=True, prostate_only=True) -> dict:
+def trials_view(patient: str, *, with_match=True) -> dict:
     """Return uncapped trial v2 cards in patient screening order."""
     store = v2.catalogue()
     jobs = _store(adapter()) if with_match else None
@@ -479,8 +455,6 @@ def trials_view(patient: str = ids.ZHOU, *, with_match=True, prostate_only=True)
     seen = {row["trial_id"] for row in rows}
     rows.extend(row for tid in runs.keys() - seen if (row := _legacy_record(tid)) is not None)
     for row in rows:
-        if prostate_only and patient == ids.ZHOU and not v2.view.concerns_prostate_cancer(row):
-            continue
         attempts = runs.get(row["trial_id"], [])
         if row["relevance_tier"] == "C" and not attempts:
             continue
@@ -520,7 +494,7 @@ def refresh_stored_review(patient, data):
     return _card_for(patient, job["trial_id"], history=history) or data
 
 
-def orbit_trials(patient: str = ids.ZHOU, limit: int = 8) -> list[dict]:
+def orbit_trials(patient: str, limit: int = 8) -> list[dict]:
     """Orbit-view segment entries for the star map: `category` is always `trial`."""
     res = cat.prescreen_patient(patient)
     runs = _latest_runs(patient)
@@ -541,7 +515,7 @@ def orbit_trials(patient: str = ids.ZHOU, limit: int = 8) -> list[dict]:
     return out
 
 
-def patient_card_trials(patient: str = ids.ZHOU) -> dict:
+def patient_card_trials(patient: str) -> dict:
     """`trials` part of GET /api/v1/patients/{id} (operator person card)."""
     res = cat.prescreen_patient(patient)
     runs = _latest_runs(patient)

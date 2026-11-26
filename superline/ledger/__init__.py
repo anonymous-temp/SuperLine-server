@@ -3,9 +3,8 @@ import hashlib
 import json
 import logging
 import math
-import re
 from threading import Lock
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from .. import bus, clock, db, ids, points, population
 
@@ -25,8 +24,6 @@ LAB_POINTS = {"x_leak_g", "point_409", "point_637", "point_638"} | {
     key for key, point in points.ALL.items() if point.group in LAB_GROUPS
 }
 SOURCE_LABELS = {"patient_report": "你说的", "lab": "化验单", "sim_hospital": "临江医院"}
-RELATIVE_DAYS = {"今天": 0, "今早": 0, "昨晚": -1, "昨天": -1, "昨早": -1, "昨日": -1, "前天": -2}
-SPOKEN_DAY = re.compile(r"^\s*(?:我\s*)?(\d{4}-\d{2}-\d{2}|今天|今早|昨晚|昨天|昨早|昨日|前天)")
 log = logging.getLogger(__name__)
 _delivery_lock = Lock()
 
@@ -59,9 +56,8 @@ def observed(value=None, *, allow_future=False):
 
 
 def observation_date(value, source_text=None):
-    if value is None and (match := SPOKEN_DAY.match(source_text or "")):
-        day = match[1]
-        value = (clock.real.today() + timedelta(days=RELATIVE_DAYS[day])).isoformat() if day in RELATIVE_DAYS else day
+    """The model fills `observed_at` from what the patient said (the date table is in its context); an absent date
+    is today. The patient's words are never parsed for a day here."""
     return observed(value)
 
 

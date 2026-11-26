@@ -4,14 +4,12 @@ import secrets
 from collections import Counter
 from datetime import date, timedelta
 
-from .. import clock, db, ids, ledger
+from .. import clock, db, ids, ledger, profile
 from ..appapi import activity, confirmations, store
 from ..appapi.date_context import weekday
 from . import capacity
 
 HOLD_MINUTES = 30
-INJECTION_CYCLE_DAYS = 84
-ZHOU_INJECTION_DRUG = "曲普瑞林"
 
 
 def init():
@@ -263,11 +261,18 @@ def next_injection(patient, *, now=None):
     ).fetchone()
     if booked:
         return {"drug": None, "date": booked["date"], "source": "booking"}
-    if patient != ids.ZHOU:
+    # The injection interval is the patient's own care-plan record (profile `injection`); without one, no due date.
+    schedule = profile.value(patient, "injection")
+    if not schedule:
         return None
     last = next(iter(ledger.facts(patient, "x_injection", until=clock.real.iso(now), limit=1)), None)
-    if last and ZHOU_INJECTION_DRUG in last["value"]:
-        day = date.fromisoformat(last["observed_at"][:10])
-        return {"drug": ZHOU_INJECTION_DRUG, "date": (day + timedelta(days=INJECTION_CYCLE_DAYS)).isoformat(),
-                "source": "injection_schedule", "last_date": day.isoformat()}
-    return None
+    if last is None:
+        return None
+    day = date.fromisoformat(last["observed_at"][:10])
+    return {"drug": schedule.get("drug"), "date": (day + timedelta(days=schedule["every_days"])).isoformat(),
+            "source": "injection_schedule", "last_date": day.isoformat(), "every_days": schedule["every_days"]}
+
+
+def injection_cycle_days(patient):
+    schedule = profile.value(patient, "injection")
+    return schedule["every_days"] if schedule else None

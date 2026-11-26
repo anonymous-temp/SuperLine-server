@@ -271,7 +271,7 @@
    "name": "patient_snapshot",
    "title": "患者状态快照",
    "group": "care",
-   "description": "现查最近垫片数、下一针、总 PSA、睾酮、到期问卷、已约检查、试验核对和记忆要点。按记录日期转述，缺失字段为 null。本轮上下文已带状态快照时，只有用户要求刷新或快照缺项才调用。",
+   "description": "现查状态快照：他有记录的各项数值（每项最近一次，按日期从新到旧）、下一针、到期问卷、已约检查、试验核对和记忆要点。按记录日期转述，缺失字段为 null。本轮上下文已带状态快照时，只有用户要求刷新或快照缺项才调用。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -289,7 +289,7 @@
    "name": "health_overview",
    "title": "健康近况",
    "group": "care",
-   "description": "回答“最近身体怎么样”时一次现查状态快照、近期垫片及化验和问卷变化、已报告的用药不适、到期事项。按观察日期和出处转述。",
+   "description": "回答“最近身体怎么样”时一次现查：状态快照、90 天内各项数值的变化和问卷变化、报告过的症状、到期事项。按观察日期和出处转述；哪些症状和用药有关由你判断。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -514,7 +514,7 @@
    "name": "symptom_triage",
    "title": "症状分诊",
    "group": "care",
-   "description": "按规则判断一个症状：在家观察、打电话给科室、还是马上去医院。不下诊断。",
+   "description": "按规则判断一个症状：在家观察、打电话给科室、还是马上去医院。由你从他的描述里判断有哪些危险信号（red_flags）、体温多少、是轻了好了还是一直不好；不下诊断。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -525,6 +525,34 @@
      "since": {
       "type": "string",
       "maxLength": 40
+     },
+     "red_flags": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "blood_in_urine",
+        "cannot_urinate",
+        "severe_abdominal_pain",
+        "injection_site_pus",
+        "breathing_chest_or_consciousness",
+        "heavy_bleeding"
+       ]
+      },
+      "description": "他描述里确实有的危险信号（他说“没有”的不算）：尿里有血、完全尿不出、剧烈腹痛、打针处流脓或越来越红肿、喘不上气/胸痛/意识不清、出血止不住；没有就给空数组"
+     },
+     "temperature_c": {
+      "type": "number",
+      "description": "他说的体温（摄氏度），没说就不填"
+     },
+     "course": {
+      "type": "string",
+      "enum": [
+       "mild_or_resolved",
+       "persistent_or_worse",
+       "unclear"
+      ],
+      "description": "没有危险信号时：轻微或已经好了、一直不好或在加重、说不清"
      }
     },
     "required": [
@@ -772,7 +800,7 @@
    "name": "mem_remember",
    "title": "记住",
    "group": "memory",
-   "description": "他明确要你记住的一件事（习惯、偏好、家里情况、称呼）。病程数据归账本。回执的 save_stage 区分正在保存、服务端接收待同步和平台确认可读；无法保存或未归入记忆时如实说明。",
+   "description": "他明确要你记住的一件事（习惯、偏好、家里情况、称呼）。分类由你按 category 填；他说了希望怎么称呼时一并填 address_as。病程数据（化验、用药、症状）用账本工具记。回执的 save_stage 区分正在保存、服务端接收待同步和平台确认可读；无法保存时如实说明。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -786,7 +814,8 @@
        "about",
        "habit",
        "doing"
-      ]
+      ],
+      "description": "你判断这件事属于哪一类：about 关于他本人和家里，habit 习惯和偏好，doing 他在办的事"
      },
      "source_text": {
       "type": "string",
@@ -796,6 +825,11 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{8,80}$",
       "description": "本次写入的唯一编号，同一件事重试时用同一个编号"
+     },
+     "address_as": {
+      "type": "string",
+      "maxLength": 20,
+      "description": "他说希望你怎么称呼他时，填这个称呼（比如“老林”）；以后的开场和问候都这样叫"
      }
     },
     "required": [
@@ -815,7 +849,7 @@
    "name": "mem_recall",
    "title": "回想",
    "group": "memory",
-   "description": "他问以前记过什么、某件事有没有记下时，先从记忆里查找。回执说明是本机记录还是已与云端核对。",
+   "description": "他问以前记过什么、某件事有没有记下时，从记忆里查找（由记忆平台检索；平台连不上时返回全部记忆由你看）。回执说明是本机记录还是已与云端核对。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -843,7 +877,7 @@
    "name": "mem_forget",
    "title": "忘掉",
    "group": "memory",
-   "description": "忘掉一条记忆（可以恢复）。用原话描述要忘的那条；有几条都像时不会忘，会返回 candidates 让你问他是哪条。",
+   "description": "忘掉一条记忆（可以恢复）。最好用 mem_list 或 mem_recall 给的 line_id；只给原话且不能逐字对上时不会忘，会返回 status=choose 和全部 candidates，由你挑出 line_id 或问他是哪条。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -853,7 +887,7 @@
      "text": {
       "type": "string",
       "maxLength": 200,
-      "description": "不知道编号时，用原话描述要忘掉的那条"
+      "description": "不知道编号时，这条记忆的原文（逐字一致才算）"
      },
      "request_id": {
       "type": "string",
@@ -877,7 +911,7 @@
    "name": "mem_update",
    "title": "改记忆",
    "group": "memory",
-   "description": "把一条记忆改成新的说法，一步完成（新的写好才放下旧的，写不进去旧的原样留着）。用原话描述要改的那条；有几条都像时不会改，会返回 candidates 让你问他是哪条。",
+   "description": "把一条记忆改成新的说法，一步完成（新的写好才放下旧的，写不进去旧的原样留着）。用 line_id 指明哪条；只给原文且对不上时返回 status=choose 和 candidates。改法：old_value 在原句里逐字出现时换成 new_value，否则用 new_text 给出改好后的整句。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -887,12 +921,12 @@
      "text": {
       "type": "string",
       "maxLength": 200,
-      "description": "不知道编号时，用原话描述要改的那条，比如“复查偏好的时间”"
+      "description": "不知道编号时，这条记忆的原文（逐字一致才算）"
      },
      "old_value": {
       "type": "string",
       "maxLength": 100,
-      "description": "他说的原来的值，比如“周一下午”"
+      "description": "原句里要换掉的那几个字，逐字照抄，比如“周一下午”"
      },
      "new_value": {
       "type": "string",
@@ -902,7 +936,7 @@
      "new_text": {
       "type": "string",
       "maxLength": 200,
-      "description": "改好后整条的说法；不知道原来的值时用它"
+      "description": "改好后整条的说法；old_value 不在原句里时必须给"
      },
      "source_text": {
       "type": "string",
@@ -1027,7 +1061,7 @@
    "name": "trial_prescreen",
    "title": "试验初筛",
    "group": "trials",
-   "description": "按结构化条件初筛他可能适合的临床试验，列出还不确定、需要补什么。只是初筛，不代表能入组。",
+   "description": "按结构化条件初筛他可能适合的临床试验，列出还不确定、需要补什么。只是初筛，不代表能入组。结果分页：next_cursor 不为 null 时还有下一页。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1035,6 +1069,11 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 10
+     },
+     "cursor": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "上一页结果里的 next_cursor；不填从头开始"
      }
     },
     "required": [],
