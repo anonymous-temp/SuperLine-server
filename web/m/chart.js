@@ -1,5 +1,5 @@
 const NS = "http://www.w3.org/2000/svg";
-const COLORS = {current: "var(--series-1)", training: "var(--series-2)", history: "var(--ink)"};
+const COLORS = {current: "var(--series-1)", training: "var(--series-2)", "fork-0": "var(--series-2)", history: "var(--ink)"};
 
 function node(tag, attrs = {}, content = null) {
   const item = document.createElementNS(NS, tag);
@@ -69,7 +69,7 @@ export function axisTop(pastValues, forecasts) {
   return Math.max(MIN_AXIS, Math.ceil(top * 1.2));
 }
 
-export function drawRecovery(svg, history, forecasts) {
+export function drawRecovery(svg, history, forecasts, unit = "") {
   clear(svg);
   const width = Math.max(220, Math.round(svg.clientWidth || 320));
   const height = 230, left = 32, right = 8, top = 12, bottom = 48;
@@ -91,10 +91,10 @@ export function drawRecovery(svg, history, forecasts) {
   const ticks = new Set([0, 1, maxY, Math.round(maxY / 2)]);
   for (const tick of [...ticks].sort((a, b) => a - b)) {
     svg.append(node("line", {x1: left, y1: y(tick), x2: width - right, y2: y(tick),
-      class: tick === 1 ? "target-line" : "grid", ...(tick === 1 ? {"stroke": "var(--ink3)", "stroke-dasharray": "2 4"} : {})}));
-    text(svg, left - 6, y(tick) + 4, `${tick}片`, {"text-anchor": "end", class: "axis-label"});
+      class: tick === 1 && unit === "片" ? "target-line" : "grid", ...(tick === 1 && unit === "片" ? {"stroke": "var(--ink3)", "stroke-dasharray": "2 4"} : {})}));
+    text(svg, left - 6, y(tick) + 4, String(tick), {"text-anchor": "end", class: "axis-label"});
   }
-  text(svg, left, height - 14, "过去 31 天（按天）", {class: "axis-label"});
+  text(svg, left, height - 14, "最近记录（按次）", {class: "axis-label"});
   if (hasFuture) {
     svg.append(node("line", {x1: todayX, y1: top, x2: todayX, y2: height - bottom, stroke: "var(--hair)",
       "stroke-width": 1}));
@@ -135,8 +135,8 @@ export function drawPeers(svg, percentile) {
     return;
   }
   svg.hidden = false;
-  text(svg, left, 15, "用垫多");
-  text(svg, right, 15, "用垫少", {"text-anchor": "end"});
+  text(svg, left, 15, "指标较高");
+  text(svg, right, 15, "指标较低", {"text-anchor": "end"});
   svg.append(node("line", {x1: left, y1: y, x2: right, y2: y, stroke: "var(--fill)", "stroke-width": 6,
     "stroke-linecap": "round"}));
   const bounded = Math.max(0, Math.min(100, percentile));

@@ -15,7 +15,9 @@
   "high-risk localized prostate cancer",
   "prostate cancer androgen receptor inhibitor",
   "prostate cancer erectile dysfunction rehabilitation",
-  "prostate cancer quality of life exercise"
+  "prostate cancer quality of life exercise",
+  "EGFR mutant non-small cell lung cancer",
+  "osimertinib"
  ],
  "evimed_queries": [
   "前列腺癌",
@@ -34,10 +36,17 @@
   "曲普瑞林 前列腺癌",
   "prostate cancer",
   "prostatectomy incontinence",
-  "prostate cancer androgen deprivation"
+  "prostate cancer androgen deprivation",
+  "EGFR突变 非小细胞肺癌",
+  "奥希替尼"
  ],
  "scope_terms": [
   "prostat",
-  "前列腺"
+  "前列腺",
+  "non-small cell lung",
+  "non-small-cell lung",
+  "nsclc",
+  "非小细胞肺癌",
+  "肺腺癌"
  ]
 }

@@ -81,7 +81,9 @@ def _device_signature(key, payload):
 
 def mint_page_token(patient: str, ttl_s: int = PAGE_TTL_S, *, device_token: str | None = None) -> str:
     exp = int(time.time()) + ttl_s
-    if device_token is not None and not device_token.startswith("sl1."):
+    if device_token is not None:
+        if device_token.startswith("sl1."):
+            device_token = hashlib.sha256(device_token.encode()).hexdigest()
         payload = f"{patient}.{exp}"
         return f"{payload}.{_device_signature(device_token, payload)}"
     msg = f"{patient}|{exp}".encode()
@@ -100,6 +102,9 @@ def check_page_token(token: str | None) -> str | None:
         patient, exp, sig = parts
         if not ids.PATIENT_RE.fullmatch(patient) or not exp.isascii() or not exp.isdecimal() or int(exp) <= time.time():
             return None
+        install = installations.page_key(patient)
+        if install and hmac.compare_digest(sig.encode(), _device_signature(install, f"{patient}.{exp}").encode()):
+            return patient
         for key, owner in _devices().items():
             if owner == patient and hmac.compare_digest(sig.encode(), _device_signature(key, f"{patient}.{exp}").encode()):
                 return patient

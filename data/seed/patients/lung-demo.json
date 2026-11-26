@@ -32,7 +32,8 @@
     "action": "send",
     "text": "有没有适合我的临床试验？"
    }
-  ]
+  ],
+  "forecast_spec": "nsclc_egfr_tki"
  },
  "facts": [
   {

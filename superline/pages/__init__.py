@@ -92,12 +92,14 @@ async def trajectory_data(request):
         return error
     problems = {}
     now = clock.real.now()
+    spec = None
     try:
-        history = ledger.patient_facts(patient, point="x_pads", now=now)
+        spec = wm.disease_of(patient, now)
+        history = ledger.patient_facts(patient, point=spec.outcome["points"][0], now=now) if spec else []
         history.sort(key=lambda row: (row["observed_at"], row["id"]))
     except Exception:
         log.exception("patient trajectory facts unavailable")
-        history, problems["history"] = [], unavailable("以前的垫片记录暂时打不开。")
+        history, problems["history"] = [], unavailable("以前的指标记录暂时打不开。")
     try:
         timeline = ledger.timeline(patient, as_of=now.isoformat())
         tasks = task_list(timeline)
@@ -106,7 +108,7 @@ async def trajectory_data(request):
         tasks, problems["tasks"] = [], unavailable("要办的事暂时打不开。")
     labs = [task for task in tasks if task["id"].startswith("lab:")]
     labs.sort(key=lambda row: row["date"] or "", reverse=True)
-    data = {"patient": patient, "history": history, "tasks": tasks,
+    data = {"patient": patient, "history": history, "disease": spec.public if spec else None, "tasks": tasks,
             "labs": labs[:12], "errors": problems}
     if request.query_params.get("include_peers") != "0":
         data["peers"] = await peer_comparison(patient, problems)
@@ -120,14 +122,8 @@ async def peer_comparison(patient, problems):
         percentile = position.get("percentile")
         text = "暂时比不了。"
         if isinstance(percentile, (int, float)):
-            tenths = min(9, round(percentile / 10))
-            if tenths and percentile > 50:
-                text = f"和你情况差不多的人里，你用垫比大多数人少（约 {tenths} 成）。"
-            elif percentile < 45:
-                text = f"和你情况差不多的人里，你用垫比大多数人多（约 {min(9, 10 - tenths)} 成）。"
-            else:
-                text = "和你情况差不多的人里，你用垫大致在中间。"
-        return {**peers, "estimate": True, "text": text}
+            text = f"在模型选取的相似模拟个体中，约 {percentile:g}% 的指标值高于你（相同值按一半计）。"
+        return {"position": position, "estimate": True, "text": text}
     except Exception:
         log.exception("patient peers unavailable")
         problems["peers"] = unavailable("暂时比不了。")
@@ -207,9 +203,13 @@ def forecast_arguments(request, patient):
     if not 4 <= weeks <= 52 or not 1 <= n <= 2000:
         raise ValueError("周数或计算次数超出范围。")
     scenario_name = request.query_params.get("scenario", "current")
-    if scenario_name not in {"current", "training"}:
+    spec = wm.disease_of(patient, clock.real.now())
+    choices = {f"fork-{index}": fork["scenario"] for index, fork in enumerate(spec.forks())} if spec else {}
+    if spec and "pfmt_sets_per_day" in spec.actions:
+        choices["training"] = {"pfmt_sets_per_day": 3}
+    if scenario_name != "current" and scenario_name not in choices:
         raise ValueError("这种情况暂时算不了。")
-    scenario = {"pfmt_sets_per_day": 3} if scenario_name == "training" else None
+    scenario = choices.get(scenario_name)
     return {"patient": patient, "weeks": weeks, "n": n, "scenario": scenario, "stream": True}
 
 
@@ -361,6 +361,13 @@ async def foryou_data(request):
     problems = {}
     try:
         news = frontier.foryou_view(patient)
+        if not news:
+            # Cold start: show dated public source material under its own label until a personal match exists.
+            recent = sorted(frontier.stored_items(frontier.FEED_DAYS), key=lambda item: item["published_at"], reverse=True)
+            news = [{"item_id": item["item_id"], "title": item["title"], "source": item.get("source"),
+                     "date": item["published_at"][:10], "url": item.get("url"), "kind": "前沿动态",
+                     "sentences": [item["summary"]] if item.get("summary") else []}
+                    for item in recent if item.get("url")]
     except Exception:
         log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("新进展暂时打不开。")

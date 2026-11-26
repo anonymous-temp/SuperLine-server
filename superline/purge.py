@@ -9,6 +9,7 @@ Used by the operator reseed (inside the server) and by `scripts/purge_patient.py
 from __future__ import annotations
 
 import re
+import json
 import sqlite3
 from pathlib import Path
 
@@ -76,6 +77,12 @@ def purge(conn: sqlite3.Connection, patient: str, *, uploads_dir: Path | None = 
     for table, cols in tables.items():
         if "patient" in cols and table not in KEEP:
             conn.execute(f'DELETE FROM "{table}" WHERE patient=?', (patient,))
+    if "frontier_items" in tables and "relevance_json" in tables["frontier_items"]:
+        for item_id, raw in conn.execute("SELECT item_id,relevance_json FROM frontier_items WHERE relevance_json IS NOT NULL"):
+            decisions = json.loads(raw)
+            kept = {key: value for key, value in decisions.items() if not key.startswith(patient + ":")}
+            if kept != decisions:
+                conn.execute("UPDATE frontier_items SET relevance_json=? WHERE item_id=?", (json.dumps(kept), item_id))
     if uploads_dir is not None:
         for doc in found["uploads"]:
             (uploads_dir / doc).unlink(missing_ok=True)

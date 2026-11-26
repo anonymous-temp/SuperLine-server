@@ -90,7 +90,15 @@ def context(patient, as_of, *, history=False, current=True, assume=None, omit=No
     rows = hypothetical(read_facts(patient, history=history), assume, now or as_of)
     visible = snapshot(rows, as_of, omit=omit)
     data = cohort(patient) if data is None else data
-    spec = disease_for(visible, data)
+    from superline import profile
+    selected = profile.value(patient, "forecast_spec")
+    if selected:
+        spec = _spec.get(selected)
+    elif ids.patient_num(patient) > config.CONFIG.pop_n:
+        # Clinical model selection for a real account requires an explicit care profile.
+        spec = None
+    else:
+        spec = disease_for(visible, data)
     inputs = family(spec).derive(spec, visible, as_of, data, current=current) if spec else None
     return spec, inputs, visible, data, rows
 
@@ -232,7 +240,7 @@ def _candidate_profiles(pop, patient, day, spec):
     roster, indexes = roster[keep], indexes[keep]
     arrays = pop.arrays
     if "disease" in arrays:
-        same = arrays["disease"][indexes] == spec.code
+        same = (arrays["disease"][indexes] == spec.code) & ~arrays["live"][indexes]
         roster, indexes = roster[same], indexes[same]
 
     pad_points, leak_points = _decay.measure(spec, "pads"), _decay.measure(spec, "leak")
@@ -343,7 +351,7 @@ def _course_peers(pop, patient, k, now, spec, inputs, rows, data):
     arrays = pop.arrays
     marker = spec.model["marker_points"]["primary"]
     with pop.lock:
-        member = np.flatnonzero(arrays["disease"] == spec.code)
+        member = np.flatnonzero((arrays["disease"] == spec.code) & ~arrays["live"])
         own = pop.index_or_none(patient)
         if own is not None:
             member = member[member != own]

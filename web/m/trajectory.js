@@ -9,14 +9,15 @@ const peersStatus = document.querySelector("#peers-status");
 const chart = document.querySelector("#recovery-chart");
 const peerChart = document.querySelector("#peers-chart");
 const summary = document.querySelector("#forecast-summary");
-const scenarios = {current: "照现在这样", training: "每天练满三组"};
+let disease;
+let scenarios = {};
 const HORIZON_WEEKS = 40;
 let history = [];
 let forecasts = {};
 let percentile;
 
 function redraw() {
-  drawRecovery(chart, history, forecasts);
+  drawRecovery(chart, history, forecasts, disease?.outcome.unit || "");
   drawPeers(peerChart, percentile);
 }
 
@@ -76,25 +77,11 @@ async function loadPeers() {
 
 function renderSummaries() {
   summary.replaceChildren();
-  for (const name of ["training", "current"]) {
-    const weeks = forecasts[name]?.summary?.goal?.weeks_to_goal;
-    if (!weeks) continue;
-    const details = element("details", "", "row-detail");
-    const header = element("summary", "", "row");
-    const text = element("span", "", "row-text");
-    const target = "每天不超过 1 片垫";
-    const median = weeks.median;
-    const primary = median == null ? `照这样，${HORIZON_WEEKS} 周内多半还做不到${target}`
-      : `大约 ${median} 周能做到${target}`;
-    text.append(element("span", scenarios[name], "row-title"), element("span", primary, "row-sub"));
-    header.append(text);
-    details.append(header);
-    const range = weeks.p25 != null && weeks.p75 != null
-      ? `一般在 ${weeks.p25} 到 ${weeks.p75} 周之间。`
-      : weeks.p25 != null ? `快的话 ${weeks.p25} 周，也可能更久。` : "多记几次，曲线会跟着变。";
-    const lab = forecasts[name].labInput;
-    details.append(element("p", range, "quiet forecast-detail"));
-    if (lab?.observed_at) details.append(element("p", `漏尿量用的是 ${day(lab.observed_at)} 的数${lab.source_label ? `（${lab.source_label}）` : ""}。`, "quiet forecast-detail"));
+  for (const name of Object.keys(scenarios)) {
+    const headline = forecasts[name]?.summary?.goal?.headline?.text;
+    if (!headline) continue;
+    const details = element("div", "", "row");
+    details.append(element("span", scenarios[name], "row-title"), element("span", headline, "row-sub"));
     summary.append(details);
   }
 }
@@ -127,14 +114,27 @@ async function load() {
     const data = await getJSON("/m/api/trajectory?include_peers=0");
     if (data.errors?.history || data.errors?.tasks) throw new Error();
     history = data.history || [];
+    disease = data.disease;
+    chart.closest("section").hidden = !disease;
+    peerChart.closest("section").hidden = !disease;
+    scenarios = {current: "当前情景"};
+    const fork = disease?.forks?.[0];
+    if (fork) scenarios["fork-0"] = fork.zh;
+    if (disease) {
+      const metric = [disease.outcome.zh, disease.outcome.unit].filter(Boolean).join(" · ");
+      document.querySelector("#recovery-title").textContent = metric;
+      chart.setAttribute("aria-label", metric);
+      const legend = document.querySelector(".legend .training").parentElement;
+      legend.hidden = !fork;
+      if (fork) legend.lastChild.textContent = fork.zh;
+    }
     renderRows("#tasks", (data.tasks || []).filter(item =>
       ["lab", "clinic", "inject"].includes(item.kind) && !item.done &&
       !["cancelled", "no_show"].includes(item.status) && !item.id.startsWith("lab:")));
     renderRows("#labs", data.labs || [], true);
     content.hidden = false;
     redraw();
-    void loadPeers();
-    void loadForecasts();
+    if (disease) { void loadPeers(); void loadForecasts(); }
   } catch {
     retryCard(status, load);
   } finally {

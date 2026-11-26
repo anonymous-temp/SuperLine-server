@@ -12,7 +12,7 @@ import json
 
 from . import clock, db, ids
 
-KEYS = {"address_as", "quick_actions", "injection", "scales", "hospital_login"}
+KEYS = {"forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login"}
 SCALE_IDS = ("ICIQ", "EPIC26", "SSRS", "PFMT")
 ACTION_KINDS = {"camera", "fill", "send"}
 SCHEMA = """CREATE TABLE IF NOT EXISTS patient_profile (
@@ -34,6 +34,11 @@ def _check(key, value):
     """Shape checks only (types, lengths, closed ids); what the values say is the patient's own data."""
     if key not in KEYS:
         raise ProfileError(f"unknown profile key {key!r}")
+    if key == "forecast_spec":
+        from .wm import specs
+        if value not in {spec.id for spec in specs.specs()}:
+            raise ProfileError("unknown forecast spec")
+        return value
     if key == "address_as":
         if not isinstance(value, str) or not 0 < len(value.strip()) <= 20:
             raise ProfileError("address_as must be 1-20 characters")

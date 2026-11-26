@@ -14,6 +14,11 @@ def patients():
     return [row[0] for row in db.connect().execute("SELECT owner FROM installations")]
 
 
+def page_key(owner):
+    row = db.connect().execute("SELECT digest FROM installations WHERE owner=?", (owner,)).fetchone()
+    return row[0] if row else None
+
+
 def resolve(token, legacy):
     match = TOKEN.fullmatch(token)
     if not match:
@@ -34,6 +39,9 @@ def resolve(token, legacy):
         taken = set(patients()) | set(legacy)
         for owner in policy.get("reserved", []):
             if owner not in taken and ids.PATIENT_RE.fullmatch(owner) and ids.patient_num(owner) > CONFIG.pop_n:
+                from .purge import plan
+                if any(plan(conn, owner)["tables"].values()):
+                    continue
                 conn.execute("INSERT INTO installations(digest,owner) VALUES (?,?)", (digest, owner))
                 return owner
     return None
