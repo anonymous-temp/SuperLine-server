@@ -6,3 +6,4 @@ import './population.test.mjs';
 import './space.test.mjs';
 import './forecast.test.mjs';
 import './capture.test.mjs';
+import './memory-ring.test.mjs';
