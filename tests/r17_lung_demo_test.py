@@ -7,19 +7,19 @@ import json
 
 
 def test_profiles_name_the_patient_and_his_key_test():
-    lung = profiles.persona_for("P500101")
+    lung = profiles.persona_for("P388801")
     assert "林叔" in lung and "CEA" in lung and "周叔" not in lung and "PSA" not in lung
     assert profiles.persona_for("P000043").count("周叔") >= 2
     assert "周叔" not in profiles.persona_for("P000044")
-    assert profiles.greeting("P500101").startswith("林叔，")
+    assert profiles.greeting("P388801").startswith("林叔，")
     assert profiles.alias("P000044") == "P000044"
 
 
 def test_lung_patient_seed_snapshot_and_report(client, s1_home):
-    (s1_home / "test-credentials" / "devices.json").write_text(json.dumps({"patient-one": "P000043", "lung-one": "P500101"}))
+    (s1_home / "test-credentials" / "devices.json").write_text(json.dumps({"patient-one": "P000043", "lung-one": "P388801"}))
     seeded = client.post("/admin/demo/lung", headers=OPERATOR)
     assert seeded.status_code == 200 and seeded.json()["seeded"] == 19
-    snap = overview.patient_snapshot("P500101")
+    snap = overview.patient_snapshot("P388801")
     assert snap["cea"]["value"] == 4.6 and snap["scales_due"] is None and "pads" not in snap
     assert "CEA（癌胚抗原）" in snap["text"] and "垫片" not in snap["text"] and "问卷" not in snap["text"]
     boot = client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer lung-one"}).json()

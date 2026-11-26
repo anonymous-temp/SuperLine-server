@@ -244,7 +244,7 @@ async def reset_retry(request):
 
 @operator_required
 async def demo_lung(request):
-    """Reset and seed the lung-cancer demo patient (P500101)."""
+    """Reset and seed the lung-cancer demo patient (P388801)."""
     from ..medical import demo_lung as demo
 
     from starlette.responses import JSONResponse

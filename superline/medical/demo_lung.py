@@ -1,9 +1,9 @@
-"""林叔 (P500101), the lung-cancer demo patient: reset his local rows and seed his earlier 临江医院 results before the
+"""林叔 (P388801), the lung-cancer demo patient: reset his local rows and seed his earlier 临江医院 results before the
 11-24 report, his age and a one-line history. Runs inside the server (operator route), so the ledger write
 path, the clock and the event bus are the server's own."""
 from .. import db, ledger
 
-PATIENT = "P500101"
+PATIENT = "P388801"
 HISTORY = {
     "2026-04-02": {"x_cea": 48.6, "x_cyfra211": 8.9, "x_nse": 14.2, "x_age": 64},
     "2026-06-15": {"x_cea": 6.2, "x_cyfra211": 3.5},

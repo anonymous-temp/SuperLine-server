@@ -1,6 +1,6 @@
 """Who each demo patient is: how 小茵 addresses him, the plain words for his key test, the readings that open his
 status snapshot, and whether the continence questionnaires apply. 周叔 (P000043) is the original prostate-cancer
-patient; 林叔 (P500101) is a lung-cancer patient on targeted therapy."""
+patient; 林叔 (P388801) is a lung-cancer patient on targeted therapy."""
 from dataclasses import dataclass, field
 
 from .persona import PERSONA
@@ -35,7 +35,7 @@ LUNG = Profile(
         {"id": "trials", "label": "找试验", "action": "send", "text": "有没有适合我的临床试验？"},
     ),
 )
-PROFILES = {"P000043": PROSTATE, "P500101": LUNG}
+PROFILES = {"P000043": PROSTATE, "P388801": LUNG}
 
 
 def profile(patient: str) -> Profile:
