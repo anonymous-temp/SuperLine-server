@@ -10,7 +10,8 @@ import numpy as np
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from superline import clock, ids, points
+from superline import clock, ids, points, wm
+from .generate import TITLES
 from superline.appapi.auth import operator_required as authorized
 from superline.hospital import bookings
 from superline.integrations import frontier, trials_catalogue
@@ -121,7 +122,8 @@ async def trial_catalogue(request):
         result = trials_catalogue.prescreen_population(trial["trial_id"], publish=False)
         sample = result["patients_sample"][:32]
         indexes = np.asarray([current.index(patient) for patient in sample], dtype=np.intp)
-        arrays = {key: current.arrays[key][indexes] for key in ("level", "stage", "regimen", "surgery_day")}
+        arrays = {key: current.arrays[key][indexes]
+                  for key in ("level", "stage", "regimen", "surgery_day", "disease", "dstate")}
         rows.append({"trial_id": trial["trial_id"], "title": trial["title_zh"],
                      "eligible": result["eligible"], "uncertain": result["uncertain"],
                      "patients_sample": sample,
@@ -225,8 +227,11 @@ async def patient_sections(current, patient, index, *, orbit):
             for name in values if isinstance(values, list) else [values]:
                 names.setdefault(name, fact["observed_at"])
         result = [{"category": "drugs", "name": name, "observed_at": when} for name, when in names.items()]
-        if not result:
+        if not result and index is not None:
             result = [{"category": "drugs", "name": name} for name in current.value(index, "point_2")]
+        if not result and (spec := wm.disease_of(patient)) is not None:
+            # The disease spec names its regimen (e.g. first-line osimertinib for its cohort).
+            result = [{"category": "drugs", "name": row["name"], "from": "disease"} for row in spec.raw.get("regimen", ())]
         injection = ledger.latest(patient, "x_injection")
         if injection:
             result.append({"category": "drugs", "name": injection["value"], "observed_at": injection["observed_at"]})
@@ -271,15 +276,36 @@ async def patient_memory(request):
         return response({"memory": [], "unavailable": True}, 503)
 
 
+def _doctor(current, patient, index):
+    if index is not None:
+        return current.doctor(index)
+    a = current.arrays
+    d = current.placed[patient]["doctor_index"]
+    return {"id": ids.doctor(d + 1), "dept": layout.DEPTS[a["doctor_dept"][d]],
+            "title": TITLES[a["doctor_title"][d]], "n_patients": int(a["doctor_load"][d])}
+
+
+def _known(current, patient):
+    index = current.index_or_none(patient)
+    if index is None and patient not in current.placed:
+        current.place(patient)
+    if index is None and patient not in current.placed:
+        return None, False
+    return index, True
+
+
 @authorized
 async def patient_card(request):
     current = state()
     patient = request.path_params["id"]
-    try:
-        index = current.index(patient)
-    except ValueError:
+    if not ids.PATIENT_RE.match(patient):
+        return response({"error": "未找到患者"}, 404)
+    index, found = _known(current, patient)
+    if not found:
         return response({"error": "未找到患者"}, 404)
     person = current.state_of(patient)
+    spec = wm.disease_of(patient)
+    person["groups"] = layout.patient_groups(current, patient)
     rows = current.conn.execute(
         "SELECT old, new, sim_time FROM transitions WHERE patient=? AND field='level' ORDER BY rowid", (patient,),
     )
@@ -287,33 +313,61 @@ async def patient_card(request):
     for previous, new, when in rows:
         old, level = json.loads(previous), json.loads(new)
         history.append({"sim_time": when, "from": old if old >= 0 else None, "to": level if level >= 0 else None})
-    data = {"patient": patient, "state": person, "level_history": history, "latest_facts": latest_facts(current, patient, index),
-            "doctor": current.doctor(index), "regimen": {"group": person["regimen"],
-                                                         "drugs": person["points"].get("point_2", [])},
-            "beacons": current.beacons(index), **await patient_sections(current, patient, index, orbit=False)}
-    if patient == ids.ZHOU:
-        data["alias"] = "周叔"
+    facts = latest_facts(current, patient, index) if index is not None else latest_facts_ledger(patient)
+    data = {"patient": patient, "state": person, "disease": spec.public if spec else None, "level_history": history,
+            "latest_facts": facts, "doctor": _doctor(current, patient, index),
+            "regimen": {"group": person["regimen"], "drugs": person["points"].get("point_2", [])},
+            "beacons": current.beacons(index) if index is not None else [],
+            **await patient_sections(current, patient, index, orbit=False)}
     return response(data)
+
+
+def latest_facts_ledger(patient):
+    from .. import ledger
+
+    seen, result = set(), []
+    for fact in ledger.facts(patient):
+        if fact["point"] in seen:
+            continue
+        seen.add(fact["point"])
+        point = points.ALL.get(fact["point"])
+        result.append({**fact, "name": point.name if point else fact["point"]})
+    return sorted(result, key=lambda row: row["observed_at"], reverse=True)
 
 
 @authorized
 async def patient_orbit(request):
     current = state()
     patient = request.path_params["id"]
-    try:
-        index = current.index(patient)
-    except ValueError:
+    if not ids.PATIENT_RE.match(patient):
         return response({"error": "未找到患者"}, 404)
-    a = current.arrays
-    matches = np.flatnonzero((a["stage"] == a["stage"][index]) & (a["level"] == a["level"][index]))
-    matches = matches[matches != index]
-    if len(matches) > 12:
-        scores = layout.mix((matches + index + 1).astype(np.uint32))
-        matches = np.sort(matches[np.argpartition(scores, 11)[:12]])
-    peers = [{"patient": ids.patient(int(i) + 1), "category": "peers"} for i in matches]
+    index, found = _known(current, patient)
+    if not found:
+        return response({"error": "未找到患者"}, 404)
+    # The orbit's peers are the world model's 同伴 answer, so the star map lights the same people.
+    try:
+        result = await asyncio.to_thread(wm.peers, {"patient": patient, "k": 12})
+        peers = [{"patient": row["patient"], "category": "peers", "similarity": row["similarity"],
+                  **({"explain": row["explain"]} if "explain" in row else {})} for row in result["peers"][:12]]
+    except wm.RequestError:
+        peers = []
     return response({"patient": patient, "peers": peers,
-                     "doctors": [{**current.doctor(index), "category": "doctors"}],
+                     "doctors": [{**_doctor(current, patient, index), "category": "doctors"}],
                      **await patient_sections(current, patient, index, orbit=True)})
+
+
+@authorized
+async def tour(request):
+    """The seven motions for one patient, built from his disease spec, his ledger and the population."""
+    from . import tour as tours
+
+    patient = request.query_params.get("patient", "")
+    if not ids.PATIENT_RE.match(patient):
+        return response({"error": "患者编号不正确"}, 400)
+    script = await asyncio.to_thread(tours.build, state(), patient)
+    if script is None:
+        return response({"error": "记录里还没有能推演的数据"}, 404)
+    return response(script)
 
 
 def routes():
@@ -324,4 +378,5 @@ def routes():
         Route("/api/v1/patients/{id}", patient_card), Route("/api/v1/patients/{id}/orbit", patient_orbit),
         Route("/api/v1/patients/{id}/memory", patient_memory), Route("/api/v1/portrait", portrait), Route("/api/v1/attention", attention),
         Route("/api/v1/frontier/recent", frontier_recent), Route("/api/v1/trials/catalogue", trial_catalogue),
+        Route("/api/v1/tour", tour),
     ]

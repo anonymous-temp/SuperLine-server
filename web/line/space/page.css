@@ -45,3 +45,17 @@ header button:disabled { opacity: .45; cursor: default; }
   padding: .4rem .7rem;
   pointer-events: none;
 }
+
+body.film header { display: none; }
+body.film #cue {
+  left: 3.2rem;
+  bottom: 3rem;
+  padding: .55rem 1rem .55rem .9rem;
+  font-size: 1.35rem;
+  letter-spacing: .03em;
+  font-weight: 500;
+  color: #eaf4ff;
+  background: #04101ccc;
+  border-left: 2px solid #8fd8e4;
+}
+body.film .line-space-info { display: none; }

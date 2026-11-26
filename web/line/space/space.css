@@ -65,3 +65,29 @@ button.line-space-label:hover, button.line-space-label:focus-visible, button.lin
 .line-space-selection { font-weight: 650; }
 .line-space-summary { color: #b5cce6; white-space: pre-line; font-variant-numeric: tabular-nums; }
 .line-space-notice { right: 1rem; color: #bdcce0; max-width: min(21rem, 48%); }
+
+.line-space-readout {
+  position: absolute;
+  top: 4.4rem;
+  right: 1.2rem;
+  width: min(25rem, 40%);
+  padding: .8rem .95rem .7rem;
+  border-radius: 6px;
+  background: #050f1bcc;
+  border: 1px solid #1c3550;
+  color: #cfe0f2;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.line-space-readout-title { font-size: .78rem; letter-spacing: .02em; color: #8fa9c6; margin-bottom: .35rem; }
+.line-space-readout-chart { width: 100%; height: auto; display: block; }
+.line-space-readout-chart .axis { stroke: #3a5878; stroke-width: 1; }
+.line-space-readout-chart .grid { stroke: #1d3349; stroke-width: 1; }
+.line-space-readout-chart .limit { stroke: #8a6b55; stroke-width: 1; stroke-dasharray: 3 3; }
+.line-space-readout-chart .tick { fill: #6f88a4; font-size: 10px; }
+.line-space-readout-rows { margin-top: .45rem; display: grid; gap: .25rem; }
+.line-space-readout-row { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; font-size: .86rem; }
+.line-space-readout-row span { color: #9fb6cf; display: flex; align-items: center; gap: .45rem; }
+.line-space-readout-row span::before { content: ""; width: .9rem; height: 2px; background: var(--strand); display: inline-block; }
+.line-space-readout-row strong { font-weight: 600; color: #eef6ff; font-size: .95rem; }
+.line-space-readout-foot { margin-top: .4rem; font-size: .72rem; color: #6f88a4; }

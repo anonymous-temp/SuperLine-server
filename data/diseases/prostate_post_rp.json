@@ -18,7 +18,7 @@
   ],
   "outcome": {
     "id": "pads", "zh": "每天用垫", "en": "Pads per day", "unit": "片", "points": ["x_pads", "point_639"],
-    "display": {"lo": 0, "hi": 6, "log": false, "decimals": 1}
+    "display": {"lo": 0, "hi": 8, "log": false, "decimals": 1}
   },
   "goal": {
     "id": "pads_le_1", "kind": "reach", "threshold": 1, "direction": "below",

@@ -6,7 +6,8 @@ const { source, params } = launchSource();
 const capture = captureClock(params);
 const tier = capture ? 'hardware' : detectRenderTier();
 const force3d = params.get('force3d') === '1';
-const space = mountSpace(document.querySelector('#viewport'), source, { tier, force3d, capture });
+const focus = /^P\d{6}$/.test(params.get('patient') ?? '') ? params.get('patient') : null;
+const space = mountSpace(document.querySelector('#viewport'), source, { tier, force3d, capture, tourPatient: focus });
 const back = document.querySelector('#back');
 const training = document.querySelector('#training');
 const tour = document.querySelector('#tour');
@@ -14,7 +15,7 @@ const patient = document.querySelector('#patient');
 const force = document.querySelector('#force');
 const cue = document.querySelector('#cue');
 const captions = {
-  overview: '全景', cluster: '飞进周叔所在星团', orbit: '周叔的个人轨道', forecast: '推演路径重新展开',
+  overview: '全景', cluster: '飞进所在星团', orbit: '个人轨道', forecast: '推演路径重新展开',
   memory: '记忆轨道', frontier: '前沿推送', trial: '试验匹配', return: '回到全景',
 };
 
@@ -29,10 +30,17 @@ space.on('tour', ({ stop, running }) => {
   tour.disabled = running;
 });
 space.on('comparison', ({ scenario }) => {
-  training.setAttribute('aria-pressed', String(scenario?.pfmt_sets_per_day === 3));
+  training.setAttribute('aria-pressed', String(Boolean(scenario)));
+});
+space.on('patient', ({ card }) => {
+  const fork = card?.disease?.forks?.[0];
+  training.textContent = fork ? `比较${fork.zh}` : '比较';
+  training.disabled = !fork;
 });
 back.addEventListener('click', () => void space.setMode('back'));
-patient.addEventListener('click', () => void space.flyTo('P000043'));
+patient.hidden = !focus;
+if (focus) patient.textContent = `前往 ${focus}`;
+patient.addEventListener('click', () => { if (focus) void space.flyTo(focus); });
 tour.addEventListener('click', () => void space.tour());
 training.addEventListener('click', () => {
   const enabled = training.getAttribute('aria-pressed') !== 'true';

@@ -117,7 +117,9 @@
         "sigma": 0.35
       },
       "trend_weight": 0.5,
-      "source": "cea_rise"
+      "source": "cea_rise",
+      "after_detection_factor": 0.35,
+      "after_detection_note": "Once a progression is found at a follow-up visit the treatment changes and the marker rises more slowly (direction only); a longer interval leaves it rising for longer."
     },
     "current_state": {
       "response_drop": 0.5,
@@ -133,10 +135,11 @@
     },
     "marker_hazard": {
       "reference_doubling_weeks": 12.0,
-      "hr_at_reference": 1.8,
+      "hr_at_reference": 1.5,
       "max_hr": 4.0,
       "source": "cea_rise",
-      "note": "A rising CEA raises the progression hazard; the cohort study reports HR 5.77 only for CEA at least 16.2 times the upper limit, so this smaller graded effect is set by direction."
+      "note": "A rising CEA raises the progression hazard, more so the higher it sits relative to the upper limit of normal; the cohort study reports HR 5.77 only for CEA at least 16.2 times the upper limit, so this smaller graded effect is set by direction.",
+      "scale_by_upper_normal": true
     },
     "adverse": {
       "grade3_weekly": 0.0059,

@@ -118,7 +118,9 @@ def derive(spec, rows: list[Fact], as_of: datetime, data: dict, *, current: bool
     hr = 1.0
     if slope is not None and slope > 0:
         doubling = LN2 / slope
-        hr = min(hazard["max_hr"], 1 + (hazard["hr_at_reference"] - 1) * hazard["reference_doubling_weeks"] / doubling)
+        level = min(1.0, marker / upper) if hazard.get("scale_by_upper_normal") and upper else 1.0
+        hr = min(hazard["max_hr"],
+                 1 + (hazard["hr_at_reference"] - 1) * hazard["reference_doubling_weeks"] / doubling * level)
     fact = next((f for f in reversed(rows) if f.point == model["marker_points"]["primary"]), None)
     return CourseInputs(week, tuple(probs), marker, nadir, slope, hr, fact, True)
 
@@ -171,7 +173,8 @@ def paths(spec, inputs: CourseInputs, scenario: dict | None, weeks: int, size: i
     doubling = median_dt * np.exp(marker_model["progression_doubling_weeks"]["sigma"] * normal)
     rise = LN2 / doubling
 
-    hr_action, _, _ = _effects(spec, scenario)
+    hr_action, _, follow_up = _effects(spec, scenario)
+    after_detection = marker_model.get("after_detection_factor", 1.0)
     multiplier = {response: progression["state_multiplier"]["response"],
                   stable: progression["state_multiplier"]["stable"]}
     state_hr = np.ones(size)
@@ -200,7 +203,9 @@ def paths(spec, inputs: CourseInputs, scenario: dict | None, weeks: int, size: i
         state = np.where(progressed, prog, np.where(to_stable, stable, np.where(to_response, response, state)))
         hits = np.where(progressed & (hits < 0), w + 1, hits)
         if has_marker:
-            drift = np.where(state == prog, rise,
+            detected = np.ceil(np.maximum(hits, 1) / follow_up) * follow_up
+            slowed = (hits >= 0) & (w + 1 > detected)
+            drift = np.where(state == prog, np.where(slowed, rise * after_detection, rise),
                              np.where(state == response, marker_model["response_reversion"] * (log_nadir - log_marker),
                                       marker_model["stable_drift"] + trend))
             log_marker = log_marker + drift + marker_model["noise_sigma"] * z

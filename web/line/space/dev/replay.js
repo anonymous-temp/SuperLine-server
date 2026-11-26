@@ -9,6 +9,8 @@ const hold = capture?.wait ?? waitFor;
 const cue = document.querySelector('#cue');
 const restart = document.querySelector('#restart');
 const name = params.get('script') ?? 'seven-motions';
+const patient = params.get('patient');
+if (params.get('capture') === '1' || params.get('film') === '1') document.body.classList.add('film');
 let controller;
 let space;
 let replayStatus = 'idle';
@@ -22,7 +24,7 @@ async function play() {
   restart.disabled = true;
   replayStatus = 'loading';
   replayStep = null;
-  if (!['seven-motions', 'guided-tour'].includes(name)) {
+  if (!['seven-motions', 'guided-tour', 'world'].includes(name) || (name === 'world' && !/^P\d{6}$/.test(patient ?? ''))) {
     cue.textContent = '找不到该事件脚本。';
     replayStatus = 'failed';
     return false;
@@ -33,9 +35,16 @@ async function play() {
     cue.textContent = '回放载入中断，请检查授权后重试。';
   }
   try {
-    const response = await fetch(new URL(`./${name}.json`, import.meta.url), { signal });
-    if (!response.ok) throw new Error('Replay asset unavailable');
-    const script = await response.json();
+    let script;
+    if (name === 'world') {
+      // Built by the server for this patient from his disease spec, his ledger and the population.
+      await source.snapshot(signal);
+      script = await source.tour(patient, signal);
+    } else {
+      const response = await fetch(new URL(`./${name}.json`, import.meta.url), { signal });
+      if (!response.ok) throw new Error('Replay asset unavailable');
+      script = await response.json();
+    }
     let baseline;
     let batch;
     let seq;
@@ -52,10 +61,12 @@ async function play() {
         return () => { batch = null; };
       },
     };
-    space = mountSpace(document.querySelector('#viewport'), replay, { force3d: true, capture });
+    space = mountSpace(document.querySelector('#viewport'), replay, {
+      force3d: true, capture, tourPatient: script.patient, mode: script.grouping,
+    });
     const localSpace = space;
     const tourCues = {
-      overview: '巡游 · 全景', cluster: '巡游 · 飞入周叔所在星团', orbit: '巡游 · 个人轨道',
+      overview: '巡游 · 全景', cluster: '巡游 · 飞入所在星团', orbit: '巡游 · 个人轨道',
       forecast: '巡游 · 推演路径重新展开', memory: '巡游 · 记忆星',
       frontier: '巡游 · 前沿光束', trial: '巡游 · 试验匹配', return: '巡游 · 回到全景',
     };
@@ -76,6 +87,11 @@ async function play() {
         if (signal.aborted) return;
         replayStep = index;
         cue.textContent = step.caption;
+        for (const frame of step.frames ?? []) {
+          if (signal.aborted) return;
+          batch({ seq: ++seq, levels: baseline.levels, groups: frame.groups, group_flows: frame.group_flows, events: [] });
+          await hold(step.frame_ms ?? 400, signal);
+        }
         if (step.flows || step.events) {
           const levels = [...baseline.levels];
           const flows = [];
@@ -94,14 +110,23 @@ async function play() {
         let completed;
         if (step.action === 'patient') completed = await localSpace.flyTo(script.patient);
         if (step.action === 'training') void localSpace.compareTraining();
+        if (step.action === 'forecast') void localSpace.regrow();
+        if (step.action === 'fork') void localSpace.compareFork(step.fork ?? 0);
+        if (step.action === 'fact') void localSpace.assumeFact(step.fact);
+        if (step.action === 'peers') completed = await localSpace.lightPeers();
+        if (step.action === 'orbit') {
+          completed = await localSpace.returnToOrbit();
+          if (completed) completed = await localSpace.showOrbitSections();
+        }
         if (step.action === 'back' || step.action === 'overview') completed = await localSpace.setMode(step.action);
         if (step.action === 'tour') completed = await localSpace.tour();
         if (capture && completed === false) throw new Error('Replay action interrupted');
-        await hold(step.hold ?? 1000, signal);
+        const framesTime = (step.frames?.length ?? 0) * (step.frame_ms ?? 400);
+        await hold(Math.max(0, (step.hold ?? 1000) - framesTime), signal);
       }
       if (!signal.aborted) {
         replayStatus = 'complete';
-        cue.textContent = '回放完成';
+        if (!document.body.classList.contains('film')) cue.textContent = '回放完成';
       }
     }
   } catch {
