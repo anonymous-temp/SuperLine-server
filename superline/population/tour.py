@@ -47,7 +47,7 @@ def _new_fact(spec, patient):
     value = forecast["quantiles"]["p90"][NEW_FACT_WEEK]
     if value is None:
         return None
-    return {"point": point, "value": round(float(value), 1), "observed_at": clock.today().isoformat()}
+    return {"point": point, "value": round(float(value), 1), "observed_at": wm.model_time(patient).date().isoformat()}
 
 
 def build(state, patient):

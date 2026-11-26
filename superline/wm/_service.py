@@ -8,7 +8,7 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 
-from superline import clock, config, db, ids, points, population
+from superline import clock, config, db, ids, points, population, profile
 from superline.population.generate import REGIMENS, STAGES
 
 from . import _decay, _spec
@@ -57,6 +57,23 @@ def disease_for(rows: list[Fact], data: dict):
     return spec
 
 
+def model_time(patient):
+    if profile.value(patient, "forecast_spec") or ids.patient_num(patient) > config.CONFIG.pop_n:
+        return clock.real.now()
+    return clock.now()
+
+
+def patient_spec(patient, visible, data):
+    selected = profile.value(patient, "forecast_spec")
+    if selected:
+        return _spec.get(selected)
+    elif ids.patient_num(patient) > config.CONFIG.pop_n:
+        # Clinical model selection for a real account requires an explicit care profile.
+        return None
+    else:
+        return disease_for(visible, data)
+
+
 def hypothetical(rows: list[Fact], assume, now) -> list[Fact]:
     if assume is None:
         return rows
@@ -90,15 +107,7 @@ def context(patient, as_of, *, history=False, current=True, assume=None, omit=No
     rows = hypothetical(read_facts(patient, history=history), assume, now or as_of)
     visible = snapshot(rows, as_of, omit=omit)
     data = cohort(patient) if data is None else data
-    from superline import profile
-    selected = profile.value(patient, "forecast_spec")
-    if selected:
-        spec = _spec.get(selected)
-    elif ids.patient_num(patient) > config.CONFIG.pop_n:
-        # Clinical model selection for a real account requires an explicit care profile.
-        spec = None
-    else:
-        spec = disease_for(visible, data)
+    spec = patient_spec(patient, visible, data)
     inputs = family(spec).derive(spec, visible, as_of, data, current=current) if spec else None
     return spec, inputs, visible, data, rows
 
@@ -122,7 +131,7 @@ def _drivers(spec, rows):
 
 
 def state(req, *, now=None):
-    now = now or clock.now()
+    now = now or model_time(patient_id(req))
     patient = patient_id(req)
     as_of = cutoff(req["as_of"], now) if "as_of" in req else now
     current = as_of == now
@@ -154,7 +163,7 @@ def _prepare(req, now):
 
 
 def predict(req, *, now=None):
-    now = now or clock.now()
+    now = now or model_time(patient_id(req))
     forecast = _prepare(req, now)
     paths, hits = forecast.draw(forecast.n, forecast.generator())
     return {**forecast.header, **summarize(forecast, paths, hits), "paths_sample": path_values(paths[:SAMPLE_SIZE]),
@@ -162,7 +171,7 @@ def predict(req, *, now=None):
 
 
 async def predict_stream(req, *, now=None):
-    now = now or clock.now()
+    now = now or model_time(patient_id(req))
     forecast = _prepare(req, now)
     async for line in stream(forecast, now, delay_seconds()):
         yield line
@@ -175,7 +184,7 @@ def prepare_stream(req, now):
 # --- baseline --------------------------------------------------------------------------------------
 
 def baseline(req, *, now=None):
-    now = now or clock.now()
+    now = now or model_time(patient_id(req))
     patient = patient_id(req)
     point = req.get("point")
     if not isinstance(point, str) or point not in points.ALL:
@@ -280,7 +289,7 @@ def _peer_scores(target, profiles, scales):
 
 
 def peers(req, *, refresh_after=PEERS_TTL, now=None):
-    now = now or clock.now()
+    now = now or model_time(patient_id(req))
     patient = patient_id(req)
     k = integer(req.get("k", 200), 1, 400_000, "同伴数量必须是 1 到 400000 之间的整数。")
     pop = population.get_state()
@@ -465,8 +474,8 @@ def _features(spec, inputs):
 
 
 def impact(req):
-    now = clock.now()
     patient = patient_id(req)
+    now = model_time(patient)
     candidate = req.get("fact")
     scenario = req.get("scenario")
     if candidate is None and scenario is None:
@@ -499,8 +508,8 @@ def impact(req):
 
 
 def attribution(req):
-    now = clock.now()
     patient = patient_id(req)
+    now = model_time(patient)
     before_ts = cutoff(req.get("before_ts"), now)
     after_ts = cutoff(req.get("after_ts"), now)
     if before_ts > after_ts:
@@ -509,7 +518,7 @@ def attribution(req):
     rows = read_facts(patient, history=True)
     data = cohort(patient)
     before_rows, after_rows = snapshot(rows, before_ts), snapshot(rows, after_ts)
-    spec = disease_for(after_rows, data)
+    spec = patient_spec(patient, after_rows, data)
     if spec is None:
         return {"delta": {"weeks_to_goal_median": None}, "contributions": [], "insufficient": True, **metadata(now)}
     derive = family(spec).derive

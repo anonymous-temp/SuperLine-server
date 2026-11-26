@@ -15,7 +15,7 @@ from ._decay import Transition
 from ._inputs import RequestError
 from ._model import delay_seconds, metadata, stream
 from ._service import (
-    attribution, baseline, cohort, disease_for, impact, inputs_for, peers, predict, predict_stream, prepare_stream,
+    attribution, baseline, cohort, disease_for, impact, inputs_for, model_time, peers, predict, predict_stream, prepare_stream,
     state,
 )
 
@@ -36,7 +36,7 @@ def transition(spec):
 
 def disease_of(patient, now=None):
     """The spec that describes this patient from his ledger (or cohort profile), else None."""
-    spec, _ = inputs_for(patient, now or clock.now())
+    spec, _ = inputs_for(patient, now or model_time(patient))
     return spec
 
 
@@ -63,7 +63,8 @@ def endpoint(handler):
             return error_response("请求正文必须为 JSON 对象。", 400)
         try:
             if handler is predict and body.get("stream") is True:
-                now = clock.now()
+                from ._inputs import patient_id
+                now = model_time(patient_id(body))
                 forecast = await run_in_threadpool(prepare_stream, body, now)
                 response = StreamingResponse(ndjson(forecast, now, delay_seconds()), media_type="application/x-ndjson")
             else:

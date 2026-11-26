@@ -107,7 +107,7 @@ class Population:
         overlay star beside it. Returns the disease spec, or None when the ledger names no disease."""
         from superline.wm import _service
 
-        now = now or clock.now()
+        now = now or _service.model_time(patient)
         index = self.index_or_none(patient)
         data = self.state_of(patient) if index is not None else self.placed.get(patient, {})
         spec, inputs, rows, _, _ = _service.context(patient, now, data=data)

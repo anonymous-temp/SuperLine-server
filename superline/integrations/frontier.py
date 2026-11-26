@@ -425,7 +425,7 @@ def patient_news_sentences(text):
                   lambda match: "" if _STAT.search(match[1]) else match[0], text)
     clean = []
     for sentence in re.split(r"(?<=[。！？!?])|(?<=\.)\s+", " ".join(text.split())):
-        if not _STAT.search(sentence) and _has_news_content(sentence):
+        if not _STAT.search(sentence) and sentence.strip():
             clean.append(sentence)
     return clean[:3]
 

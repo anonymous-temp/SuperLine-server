@@ -168,7 +168,7 @@ async def mine(request):
 <p>回 Super-Line 点同意就约上。</p></section>""")
     rows = _booking_rows(bookings.list_bookings(patient))
     entries = f"<ul>{rows}</ul>" if rows else "<p>暂无预约。</p>"
-    return page("我的预约", f"""<p>{NAME} · 就诊卡尾号 0217</p>{''.join(drafts)}
+    return page("我的预约", f"""<p>{escape(profile.value(patient, "address_as", "我的就诊卡"))}</p>{''.join(drafts)}
 <section class="panel"><h2>预约记录</h2>{entries}</section>
 <nav class="links"><a href="/hospital/reports">检验报告</a><a href="/hospital/visits">就诊记录</a></nav>""")
 
