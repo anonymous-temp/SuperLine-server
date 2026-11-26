@@ -1,63 +1,47 @@
-"""Public world-model API (docs/contracts/05-forecast.md)."""
+"""Public world-model API (docs/contracts/05-forecast.md), for every disease in data/diseases/."""
 
-import asyncio
 import json
-import logging
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
-from superline import bus, clock, ids
+from superline import clock
 from superline.appapi.auth import operator_required
 
+from . import _spec as specs
+from ._course import population_step
+from ._decay import Transition
 from ._inputs import RequestError
-from ._model import delay_seconds, metadata, prepare, stream, weekly_transition, weekly_transition_vec
-from ._service import PEERS_TTL, attribution, baseline, impact, peers, predict, predict_stream, state
+from ._model import delay_seconds, metadata, stream
+from ._service import (
+    attribution, baseline, cohort, disease_for, impact, inputs_for, peers, predict, predict_stream, prepare_stream,
+    state,
+)
 
 __all__ = [
     "state", "predict", "predict_stream", "baseline", "peers", "impact", "attribution",
-    "weekly_transition", "weekly_transition_vec", "routes",
+    "specs", "transition", "population_step", "disease_of", "routes",
 ]
 
-log = logging.getLogger(__name__)
+_transitions = {}
 
 
-async def warm_zhou_peers():
-    loop = asyncio.get_running_loop()
-    changed = asyncio.Event()
-    interval = PEERS_TTL / 2
+def transition(spec):
+    """The population transition of a `log_decay` spec, built once from its matrix."""
+    if spec.id not in _transitions:
+        _transitions[spec.id] = Transition(spec)
+    return _transitions[spec.id]
 
-    def on_event(event):
-        if (event.get("source") == "app" and event["kind"].startswith("patient.")
-                and event.get("actor", {}).get("id") == ids.ZHOU and event.get("data", {}).get("observed_at")):
-            loop.call_soon_threadsafe(changed.set)
 
-    unsubscribe = bus.subscribe(on_event)
-    try:
-        while True:
-            changed.clear()
-            work = asyncio.create_task(asyncio.to_thread(
-                peers, {"patient": ids.ZHOU}, refresh_after=interval, now=clock.real.now()))
-            try:
-                await asyncio.shield(work)
-            except asyncio.CancelledError:
-                await asyncio.gather(work, return_exceptions=True)
-                raise
-            except Exception:
-                log.exception("could not warm Zhou peers")
-            try:
-                await asyncio.wait_for(changed.wait(), interval)
-            except TimeoutError:
-                pass  # Refresh before the normal request cache expires.
-    finally:
-        unsubscribe()
+def disease_of(patient, now=None):
+    """The spec that describes this patient from his ledger (or cohort profile), else None."""
+    spec, _ = inputs_for(patient, now or clock.now())
+    return spec
 
 
 def init():
-    from ..app import register_startup
-
-    register_startup(warm_zhou_peers)
+    """Nothing to warm: every answer is computed from the asking patient's own ledger on demand."""
 
 
 def error_response(message: str, status: int):
@@ -80,7 +64,7 @@ def endpoint(handler):
         try:
             if handler is predict and body.get("stream") is True:
                 now = clock.now()
-                forecast = await run_in_threadpool(prepare, body, now)
+                forecast = await run_in_threadpool(prepare_stream, body, now)
                 response = StreamingResponse(ndjson(forecast, now, delay_seconds()), media_type="application/x-ndjson")
             else:
                 response = JSONResponse(await run_in_threadpool(handler, body))

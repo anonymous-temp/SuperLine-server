@@ -11,7 +11,36 @@ DRUG_POINTS = {"point_" + str(i) for i in (2, 3, 4, 53, 55, 56, 144, 145, 397, 3
 FOLLOWUP_END = array_day(portrait_source()["updatedAt"])
 
 
+def course_facts(arrays, index):
+    """A short marker history for a member of a non-portrait disease, ending at his current values."""
+    from superline.wm import specs
+
+    spec = specs.by_code(int(arrays["disease"][index]))
+    start = int(arrays["tx_day"][index])
+    if spec is None or spec.kind != "markov_marker" or not start:
+        return
+    primary = spec.model["marker_points"]["primary"]
+    current = number(arrays[primary][index])
+    end = min(FOLLOWUP_END, max(start + 14, FOLLOWUP_END - 3))
+    yield "x_age", float(arrays["age"][index]), iso_day(start)
+    if current is None:
+        return
+    state = spec.states[int(arrays["dstate"][index])]["id"] if arrays["dstate"][index] >= 0 else None
+    # Response falls from a higher start, progression rises from a lower nadir, stable stays level.
+    first = {"response": current * 4.0, "stable": current * 1.2, "progression": current / 2.5}.get(state, current)
+    middle = {"response": current * 1.1, "stable": current, "progression": current / 1.6}.get(state, current)
+    for day, value in ((start, first), ((start + end) // 2, middle), (end, current)):
+        yield primary, round(float(value), 1), iso_day(day)
+    for point in spec.model["marker_points"]["secondary"]:
+        value = number(arrays[point][index]) if point in arrays else None
+        if value is not None:
+            yield point, value, iso_day(end)
+
+
 def dated_facts(arrays, index):
+    if arrays["template"][index] == 255:
+        yield from course_facts(arrays, index)
+        return
     template = cohort_facts()[arrays["template"][index]]
     shift = int(arrays["date_shift"][index])
     dx = int(arrays["dx_day"][index])

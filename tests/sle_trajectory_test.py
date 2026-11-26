@@ -51,32 +51,30 @@ def test_trajectory_cache_headers(client):
         assert response.is_success and "no-store" in response.headers["cache-control"]
 
 
-def test_peers_are_warm_at_startup_and_after_committed_fact(s1_home, monkeypatch):
+def test_peers_are_computed_on_demand_and_after_committed_fact(s1_home, monkeypatch):
+    """Nothing is warmed for a fixed patient: the asking patient's peers are computed when asked, and a
+    committed fact changes the cache key so the next request recomputes."""
     from starlette.testclient import TestClient
 
     from superline.app import create_app
 
-    computed = Event()
     calls = []
     compute = _service._compute_peers
 
     def record(pop, patient, k, now):
         result = compute(pop, patient, k, now)
         calls.append((patient, k, pop.external_revision))
-        computed.set()
         return result
 
     monkeypatch.setattr(_service, "_compute_peers", record)
     with TestClient(create_app()) as client:
-        assert computed.wait(5), "startup did not warm peers"
+        assert calls == []
         open_trajectory(client)
         first = client.get("/m/api/trajectory/peers").json()
         assert first["peers"]["estimate"] is True
-        assert calls == [(ids.ZHOU, 200, 0)]
-
-        computed.clear()
+        assert len(calls) == 1
+        patient = calls[0][0]
         assert call(client, "checkin", {"pads": 8, "request_id": "sle-peers-checkin"})["ok"]
-        assert computed.wait(5), "committed fact did not warm peers"
         second = client.get("/m/api/trajectory/peers").json()
         assert second["peers"]["position"]["percentile"] < first["peers"]["position"]["percentile"]
-        assert len(calls) == 2 and calls[1][:2] == (ids.ZHOU, 200) and calls[1][2] > calls[0][2]
+        assert len(calls) == 2 and calls[1][0] == patient

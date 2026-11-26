@@ -10,8 +10,25 @@ from superline.population.generate import generate
 from superline.population.detail import seed_details
 from superline.population.state import Population
 from superline.wm import _service as service
-from superline.wm._inputs import (DRIVER_POINTS, PAD_POINTS, derive_inputs, number, observed_number, observed_value,
-                                  population_level, population_measure, read_facts, snapshot, weeks_since_surgery)
+from superline.wm import _decay, specs
+from superline.wm._inputs import number, observed_number, observed_value, read_facts, snapshot
+
+PROSTATE = specs.get("prostate_post_rp")
+DRIVER_POINTS = _decay.relevant(PROSTATE)
+PAD_POINTS = _decay.measure(PROSTATE, "pads")
+ZHOU = "P000043"
+
+
+def derive_inputs(patient, rows, now, data):
+    return _decay.derive(PROSTATE, rows, now, data)
+
+
+def population_level(data):
+    return _decay.population_level(PROSTATE, data)
+
+
+population_measure = _decay.population_measure
+weeks_since_surgery = _decay.weeks_since_surgery
 
 
 def scalar_similarity(target, candidate):
@@ -41,6 +58,8 @@ def scalar_peers(patient, k):
             if candidate == patient:
                 continue
             data = population.state_of(candidate)
+            if data["disease"] != PROSTATE.id:
+                continue
             profile = (weeks_since_surgery(data), number(data.get("age")), data.get("stage"),
                        data.get("regimen"), population_level(data))
             yield scalar_similarity(target, profile), candidate, profile[0], data
@@ -91,7 +110,7 @@ def test_vector_peers_equal_scalar_and_materialize_only_displayed(sample, monkey
         calls.append(patient)
         return get(patient)
 
-    for patient, k in ((ids.ZHOU, 200), (other, 1200), (other, 3)):
+    for patient, k in ((ZHOU, 200), (other, 1200), (other, 3)):
         start = perf_counter()
         with monkeypatch.context() as patch:
             patch.setattr(population, "state_of", counted)
@@ -106,7 +125,7 @@ def test_vector_peers_equal_scalar_and_materialize_only_displayed(sample, monkey
 
 
 def test_peers_cache_reuses_day_and_invalidates_on_fact_and_rebuild(sample, monkeypatch):
-    req = {"patient": ids.ZHOU, "k": 3}
+    req = {"patient": ZHOU, "k": 3}
     wm.peers(req)
     traces = []
     sample.conn.set_trace_callback(traces.append)
@@ -123,7 +142,7 @@ def test_peers_cache_reuses_day_and_invalidates_on_fact_and_rebuild(sample, monk
         return original(*args)
 
     monkeypatch.setattr(service, "level_path", path)
-    ledger.add_fact(ids.ZHOU, "x_pads", 1, str(clock.today()), "checkin", request_id="slc-peer-write")
+    ledger.add_fact(ZHOU, "x_pads", 1, str(clock.today()), "checkin", request_id="slc-peer-write")
     wm.peers(req)
     assert len(checked) == 3
 

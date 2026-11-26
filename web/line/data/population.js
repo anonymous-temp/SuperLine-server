@@ -6,7 +6,11 @@ import { getJson } from './api.js';
 import { fetchStars, parseStarBinary } from './binary.js';
 
 export const UNASSESSED_LABEL = '未评估（缺尿控评估）';
-export const isUnassessed = (mode, key) => mode === 'level' && key === 5;
+export const isUnassessed = (mode, key, layout) => {
+  const cluster = layout?.clusters?.[key];
+  if (cluster && 'unassessed' in cluster) return Boolean(cluster.unassessed);
+  return mode === 'level' && key === 5;
+};
 
 export function fetchLayout(mode, options) {
   return getJson(`/api/v1/layout?mode=${encodeURIComponent(mode)}`, options);

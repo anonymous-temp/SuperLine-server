@@ -18,6 +18,8 @@ export function levelTrail(history = [], live = []) {
 export class SpaceMotion {
   seq = -1;
   levels = [];
+  groups = [];
+  groupFlows = new Map();
   beacons = new Map();
   flows = new Map();
   effects = [];
@@ -34,7 +36,9 @@ export class SpaceMotion {
   reset(snapshot) {
     this.seq = snapshot.seq;
     this.levels = snapshot.levels ?? [];
+    this.groups = snapshot.groups ?? [];
     this.flows.clear();
+    this.groupFlows.clear();
     this.effects = [];
     this.beacons.clear();
     this.memberships.clear();
@@ -127,11 +131,11 @@ export class SpaceMotion {
     if (kind === 'trial.prescreen' && data.eligible > 0) return 'trial:scan';
     if ((kind === 'frontier.publish' && (data.relevant || data.pushed)) || kind === 'xiaoyin.news_push') return 'frontier';
     if (kind === 'system.forecast') {
-      const sets = data.scenario?.pfmt_sets_per_day;
-      if (patient && Number.isInteger(sets) && sets >= 0 && sets <= 6
+      const scenario = data.scenario;
+      if (patient && scenario && typeof scenario === 'object' && !Array.isArray(scenario)
           && (this.scenarios.get(patient)?.id ?? -Infinity) < event.id) {
         this.scenarios.delete(patient);
-        this.scenarios.set(patient, { id: event.id, scenario: { pfmt_sets_per_day: sets } });
+        this.scenarios.set(patient, { id: event.id, scenario: { ...scenario } });
         if (this.scenarios.size > LIMIT) this.scenarios.delete(this.scenarios.keys().next().value);
       }
       return 'forecast';
@@ -144,6 +148,14 @@ export class SpaceMotion {
     if (batch.seq <= this.seq) return [];
     this.seq = batch.seq;
     if (batch.levels?.length) this.levels = batch.levels;
+    if (batch.groups?.length) this.groups = batch.groups;
+    for (const [from, to, count] of batch.group_flows ?? []) {
+      if (from === to || count <= 0) continue;
+      const key = `${from}:${to}`;
+      const old = this.groupFlows.get(key);
+      this.groupFlows.set(key, { from, to, count: (old?.until > now ? old.count : 0) + count,
+        at: old?.until > now ? old.at : now, until: now + FLOW_MS });
+    }
     for (const [rawFrom, rawTo, count] of batch.flows ?? []) {
       const from = rawFrom === null || rawFrom === -1 ? 5 : rawFrom;
       const to = rawTo === null || rawTo === -1 ? 5 : rawTo;
@@ -181,6 +193,7 @@ export class SpaceMotion {
   expire(now) {
     this.effects = this.effects.filter((effect) => effect.until > now);
     for (const [key, flow] of this.flows) if (flow.until <= now) this.flows.delete(key);
+    for (const [key, flow] of this.groupFlows) if (flow.until <= now) this.groupFlows.delete(key);
   }
 
   spotlight(type, now, patient) {

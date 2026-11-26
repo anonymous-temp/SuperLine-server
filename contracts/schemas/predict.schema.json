@@ -32,9 +32,22 @@
    "type": "object",
    "required": [
     "week",
-    "level",
-    "pads"
-   ]
+    "level"
+   ],
+   "properties": {
+    "value": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "pads": {
+     "type": [
+      "number",
+      "null"
+     ]
+    }
+   }
   },
   "quantiles": {
    "type": "object",
@@ -79,6 +92,22 @@
     "estimate": {
      "const": true
     }
+   }
+  },
+  "disease": {
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "hits_sample": {
+   "type": "array",
+   "maxItems": 50,
+   "items": {
+    "type": [
+     "integer",
+     "null"
+    ]
    }
   }
  },

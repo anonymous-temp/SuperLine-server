@@ -8,7 +8,46 @@ from superline import clock, ids, points
 from superline.integrations.trials_catalogue import star_list
 from .generate import DEPTS, REGIMENS, STAGES
 
+
+def _disease_blocks():
+    """Disease-mode clusters: one per (disease, state), plus a disease's unassessed slot when its spec has one."""
+    from superline.wm import specs
+
+    blocks, labels = [], []
+    for spec in specs.specs():
+        start = len(labels)
+        for state in spec.states:
+            labels.append(f"{spec.raw['short']['zh']} · {state['zh']}")
+        unassessed = spec.population.get("cluster_unassessed")
+        if unassessed:
+            labels.append(f"{spec.raw['short']['zh']} · {unassessed['zh']}")
+        blocks.append((spec, start, len(spec.states), bool(unassessed)))
+    return blocks, tuple(labels)
+
+
+BLOCKS, DISEASE_LABELS = _disease_blocks()
+
+
+def _disease_centres():
+    """Each disease's states on its own arc, diseases side by side; positions only, fixed per spec order."""
+    centres = []
+    span = 210 / len(BLOCKS)
+    for b, (spec, start, count, unassessed) in enumerate(BLOCKS):
+        slots = count + unassessed
+        left = -105 + b * span + 10
+        step = (span - 20) / max(1, slots - 1)
+        for j in range(slots):
+            x = left + j * step
+            y = (-14 if j % 2 else 16) + (8 if b % 2 else 0)
+            z = (j % 3 - 1) * 9
+            if unassessed and j == slots - 1:
+                y, z = -30, -12
+            centres.append((round(x, 1), y, z))
+    return tuple(centres)
+
+
 MODES = {
+    "disease": DISEASE_LABELS,
     "level": tuple(label for _, label in points.LEVELS) + ("未评估",),
     "stage": tuple(f"{stage} 期" for stage in STAGES) + ("未分期",),
     "since_surgery": ("0–3 个月", "3–6 个月", "6–12 个月", "12 个月以上", "无手术日期"),
@@ -16,6 +55,7 @@ MODES = {
     "doctors": DEPTS,
 }
 CENTRES = {
+    "disease": _disease_centres(),
     "level": ((-77, -16, 0), (-45, 18, 8), (-12, -5, -6), (24, 24, 12), (58, 5, -9), (88, -26, 0)),
     "stage": ((-72, 24, 4), (-40, -15, 7), (0, 20, -5), (38, -5, 12), (78, 11, -8)),
     "since_surgery": ((-65, -19, 7), (-36, 16, -7), (-3, -13, 7), (33, 18, -5), (72, -15, 10)),
@@ -27,7 +67,27 @@ STAR = np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("number", "<u4"),
 CLUSTER_LIMIT = 150_000
 
 
-def groups(arrays, mode, today=None):
+def unassessed_keys(mode):
+    if mode == "level":
+        return {len(MODES["level"]) - 1}
+    if mode == "disease":
+        return {start + count for _, start, count, unassessed in BLOCKS if unassessed}
+    return set()
+
+
+def groups(arrays, mode, today=None, index=None):
+    """Cluster codes per person; with `index`, the code of that one row."""
+    pick = (lambda key: arrays[key]) if index is None else (lambda key: arrays[key][index])
+    if mode == "disease":
+        disease = pick("disease")
+        result = np.zeros(np.shape(disease), dtype=np.int64)
+        for code, (spec, start, count, unassessed) in enumerate(BLOCKS):
+            state = pick(spec.state_field)
+            slot = np.where((state >= 0) & (state < count), state, count if unassessed else 0)
+            result = np.where(disease == code, start + slot, result)
+        return result if index is None else int(result)
+    if index is not None:
+        raise ValueError("Only the disease grouping is computed per row.")
     if mode == "doctors":
         return arrays["doctor_dept"]
     if mode == "since_surgery":
@@ -50,9 +110,18 @@ def radius(state, mode):
 
 def clusters(state, mode):
     counts = np.bincount(groups(state.arrays, mode), minlength=len(MODES[mode]))
-    return [{"key": i, "label": label, "centre": list(centre), "radius": float(r), "count": int(count),
-             "colour_index": i} for i, (label, centre, r, count) in
-            enumerate(zip(MODES[mode], CENTRES[mode], radius(state, mode), counts))]
+    unassessed = unassessed_keys(mode)
+    result = [{"key": i, "label": label, "centre": list(centre), "radius": float(r), "count": int(count),
+               "colour_index": i, "unassessed": i in unassessed} for i, (label, centre, r, count) in
+              enumerate(zip(MODES[mode], CENTRES[mode], radius(state, mode), counts))]
+    if mode == "disease":
+        for spec, start, count, has_unassessed in BLOCKS:
+            for j in range(count + has_unassessed):
+                row = result[start + j]
+                row["disease"] = spec.id
+                row["state"] = spec.states[j]["id"] if j < count else None
+                row["colour_index"] = j if j < count else 5
+    return result
 
 
 def mix(values):
@@ -95,8 +164,9 @@ def binary(state, mode, group, offset=0):
             indices = np.flatnonzero(memberships == code)
             if size < count:
                 hashed = mix(indices.astype(np.uint32) + np.uint32(0x5D921C1C))
-                if mode != "doctors" and len(memberships) >= 43 and memberships[42] == code:
-                    hashed[np.searchsorted(indices, 42)] = 0
+                if mode != "doctors":
+                    # Live patients (with their own ledgers) always appear among the sampled stars.
+                    hashed[state.arrays["live"][indices]] = 0
                 indices = np.sort(indices[np.argpartition(hashed, size - 1)[:size]])
             base, remainder = divmod(count, size)
             weights = np.full(size, base, dtype=np.uint8)
@@ -128,8 +198,45 @@ def layout(state, mode):
         phase = key / 2 ** 32 * 2 * np.pi
         trials.append({**trial,
                        "pos": [float(89 * np.cos(phase)), 41, float(51 * np.sin(phase))]})
+    live = []
+    for patient, row in sorted(state.placed.items()):
+        group = overlay_group(row, mode)
+        number = np.asarray([ids.patient_num(patient)], dtype=np.uint32)
+        pos = positions(state, mode, number, np.asarray([group]))[0]
+        live.append({"patient": patient, "group": group, "pos": [round(float(v), 3) for v in pos]})
     attention = state.beacons(limit=24)
     links = {(row["patient"], state.doctor(state.index(row["patient"]))["id"]) for row in attention}
     return {"mode": mode, "clusters": clusters(state, mode), "doctor_clusters": clusters(state, "doctors"),
             "trial_stars": trials, "frontier_band": {"centre": [0, -60, 0], "radius": 96, "width": 12},
-            "beams": [{"from": doctor, "to": patient} for patient, doctor in sorted(links)]}
+            "beams": [{"from": doctor, "to": patient} for patient, doctor in sorted(links)], "live_stars": live}
+
+
+def overlay_group(row, mode):
+    """The cluster of a real patient outside the cohort (only his disease and state are known)."""
+    last = len(MODES[mode]) - 1
+    if mode == "disease":
+        for spec, start, count, unassessed in BLOCKS:
+            if spec.id == row.get("disease"):
+                state = row.get("dstate") if spec.state_field != "level" else row.get("level")
+                return start + state if state is not None and 0 <= state < count else start + (count if unassessed else 0)
+    if mode == "level" and row.get("level") is not None:
+        return int(row["level"])
+    return last
+
+
+def patient_groups(state, patient):
+    """The cluster index of one patient under every grouping, so pages never derive it themselves."""
+    index = state.index_or_none(patient)
+    if index is None:
+        row = state.placed.get(patient, {})
+        return {mode: overlay_group(row, mode) for mode in MODES if mode != "doctors"}
+    result = {}
+    for mode in MODES:
+        if mode == "doctors":
+            continue
+        if mode == "disease":
+            result[mode] = groups(state.arrays, mode, index=index)
+        else:
+            arrays = {key: state.arrays[key][index:index + 1] for key in ("level", "stage", "regimen", "surgery_day")}
+            result[mode] = int(groups(arrays, mode)[0])
+    return result

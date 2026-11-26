@@ -100,7 +100,7 @@ def parse_args(argv=None):
     duration = parser.add_mutually_exclusive_group(required=True)
     duration.add_argument("--seconds", type=float, help="录制时长，单位为秒")
     duration.add_argument("--tour", action="store_true", help="从启动一键巡游录到结束")
-    duration.add_argument("--replay", choices=("seven-motions", "guided-tour"), help="录制指定回放脚本")
+    duration.add_argument("--replay", choices=("seven-motions", "guided-tour", "world"), help="录制指定回放脚本")
     parser.add_argument("--actions", help="定时操作 JSON，可传文本或文件路径")
     parser.add_argument("--out", type=Path, required=True, help="输出 MP4 路径")
     args = parser.parse_args(argv)
@@ -167,6 +167,7 @@ def capture_frames(page, args, write_frame):
     duration = 1000 / args.fps
     frame_count = 0
     action_index = 0
+    marks = []
     while frame_limit is None or frame_count < frame_limit:
         frame_time = (frame_count + 1) / args.fps
         while action_index < len(args.actions) and args.actions[action_index]["t"] <= frame_time:
@@ -176,11 +177,18 @@ def capture_frames(page, args, write_frame):
         write_frame(page.screenshot(type="png", scale="css"))
         frame_count += 1
         if status_key:
-            status = page.evaluate("() => window.__lineCapture.state()").get(status_key)
+            state = page.evaluate("() => window.__lineCapture.state()")
+            step = state.get("replayStep")
+            if step is not None and (not marks or marks[-1]["step"] != step):
+                marks.append({"step": step, "frame": frame_count, "seconds": round(frame_count / args.fps, 3)})
+            status = state.get(status_key)
             if status == "complete":
                 break
             if status not in {"loading", "running"}:
                 raise CaptureError("巡游或回放提前中断。")
+    if marks:
+        # Where each replay step starts, so a recording can be cut into one clip per motion.
+        Path(str(args.out) + ".steps.json").write_text(json.dumps(marks), encoding="utf-8")
     return frame_count
 
 

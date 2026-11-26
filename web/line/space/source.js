@@ -3,7 +3,8 @@
  * snapshot(signal), layout(mode, signal), patient(id, signal), orbit(id, signal) -> JSON.
  * overview(mode, groupCount, signal), doctors(groupCount, signal) -> decoded SLST groups.
  * cluster(mode, group, groupCount, signal) -> async iterable of decoded SLST pages.
- * predict(id, scenario, signal) -> async iterable of S3 NDJSON records.
+ * predict(id, scenario, signal, {assume, weeks}) -> async iterable of S3 NDJSON records.
+ * tour(id, signal) -> the patient's seven-motion script, built by the server from his disease spec.
  * subscribe({after, batch, reset, status}) -> unsubscribe. Replay batches newer than
  * snapshot.seq, then deliver live batches. Call reset on an expired cursor.
  * Each decoded group has positions (Float32 xyz), ids (Uint32), weights (Uint8), flags (Uint16).
@@ -59,6 +60,7 @@ export function createSpaceSource({
     doctors: (count, signal) => binary('/api/v1/doctors/overview.bin', count, signal),
     patient: (id, signal) => json(`/api/v1/patients/${encodeURIComponent(id)}`, signal),
     orbit: (id, signal) => json(`/api/v1/patients/${encodeURIComponent(id)}/orbit`, signal),
+    tour: (id, signal) => json(`/api/v1/tour?patient=${encodeURIComponent(id)}`, signal),
     async *cluster(mode, group, count, signal) {
       let offset = 0;
       while (true) {
@@ -76,10 +78,13 @@ export function createSpaceSource({
         offset = cursor;
       }
     },
-    async *predict(patient, scenario, signal) {
+    async *predict(patient, scenario, signal, { assume, weeks } = {}) {
+      // The horizon defaults to the patient's disease spec; `assume` adds facts that are not stored.
+      const body = { patient, n: 1000, scenario, stream: true };
+      if (weeks) body.weeks = weeks;
+      if (assume?.length) body.assume = assume;
       const response = await request('/wm/v1/predict', {
-        method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ patient, weeks: 16, n: 1000, scenario, stream: true }),
+        method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       yield* readNdjson(response);
     },

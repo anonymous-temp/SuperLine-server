@@ -1,0 +1,80 @@
+{
+  "id": "prostate_post_rp",
+  "order": 0,
+  "name": {"zh": "前列腺癌术后", "en": "Prostate cancer after radical prostatectomy"},
+  "short": {"zh": "前列腺", "en": "Prostate"},
+  "identify": {
+    "note": "Ledger or cohort points that only this condition records, with weights; the best score at or above min_score names the disease.",
+    "min_score": 2,
+    "points": {"x_pads": 2, "point_639": 2, "x_leak_g": 2, "point_637": 2, "x_pfmt_sets": 2, "point_182": 1,
+               "x_tpsa": 2, "x_fpsa": 2, "x_testosterone": 1, "point_643": 2, "point_716": 2}
+  },
+  "states": [
+    {"id": "dry", "zh": "干爽", "en": "Dry"},
+    {"id": "nearly", "zh": "基本干爽", "en": "Nearly dry"},
+    {"id": "mild", "zh": "轻度漏尿", "en": "Mild leakage"},
+    {"id": "moderate", "zh": "中度漏尿", "en": "Moderate leakage"},
+    {"id": "severe", "zh": "重度漏尿", "en": "Severe leakage"}
+  ],
+  "outcome": {
+    "id": "pads", "zh": "每天用垫", "en": "Pads per day", "unit": "片", "points": ["x_pads", "point_639"],
+    "display": {"lo": 0, "hi": 8, "log": false, "decimals": 1}
+  },
+  "goal": {
+    "id": "pads_le_1", "kind": "reach", "threshold": 1, "direction": "below",
+    "zh": "连续 7 天每天不超过 1 片垫", "en": "Seven days in a row with at most one pad a day",
+    "achieved": {"zh": "做到了"}, "pending": {"zh": "还没做到"},
+    "headline": {"zh": "约第 {value} 周做到", "none_zh": "{weeks} 周内未达中位目标", "unit": "week"}
+  },
+  "time_on": {"zh": "术后周数", "anchor_points": ["point_182"]},
+  "horizon": {"default": 16, "max": 52, "ring_weeks": 1},
+  "model": {
+    "kind": "log_decay",
+    "version": "0.2.0",
+    "note": "Parameters are set by expected direction and have not been fitted to data.",
+    "measure_points": {"pads": ["x_pads", "point_639"], "leak": ["x_leak_g", "point_637"], "sets": ["x_pfmt_sets"],
+                       "age": ["x_age"], "anchor": ["point_182"]},
+    "pads_by_level": [0.0, 1.0, 2.0, 3.5, 5.0],
+    "individual": {
+      "sigma": 0.18, "setback_probability": 0.05, "setback_factor": 1.30,
+      "effective_recovery": {"base": 0.6, "per_set": 0.15}
+    },
+    "personal": {
+      "min_recent_values": 2, "window_days": 30,
+      "prior": {"k": 0.10, "age_ref": 65, "age_slope": 0.012, "week_slope": 0.025},
+      "trend_weight": 0.35, "sets_for_full_adherence": 3, "k_bounds": [0.028, 0.25],
+      "trend_training": {"base": 0.6, "per_adherence": 0.45}
+    },
+    "population_defaults": {"k_recovery": 0.07, "adherence": 0.0},
+    "transition": {
+      "matrix": [
+        [0.955, 0.045, 0, 0, 0],
+        [0.16, 0.77, 0.07, 0, 0],
+        [0, 0.19, 0.725, 0.085, 0],
+        [0, 0, 0.22, 0.68, 0.10],
+        [0, 0, 0, 0.24, 0.76]
+      ],
+      "recovery": {"k_ref": 0.10, "bounds": [0.25, 1.8], "adherence_base": 0.65, "adherence_gain": 0.60},
+      "worsen_damping": {"base": 0.60, "per_recovery": 0.40}
+    }
+  },
+  "actions": [
+    {"id": "pfmt_sets_per_day", "kind": "integer", "range": [0, 6], "zh": "每天盆底肌训练组数",
+     "forks": [{"value": 3, "zh": "每天练满三组"}]}
+  ],
+  "peers": {
+    "match_on": ["weeks_since_surgery", "age", "stage", "regimen", "level"],
+    "scales": [8, 15, null, null, 4],
+    "of_point": "x_pads"
+  },
+  "population": {
+    "share": 0.75,
+    "portrait": "portrait.sample.json",
+    "state_field": "level",
+    "cluster_unassessed": {"zh": "未评估"}
+  },
+  "regimen": [],
+  "sources": [
+    {"id": "direction", "text": "Five-state weekly continence transitions and the individual recovery curve are placeholder parameters set by expected direction (more training, faster recovery); not learned from data."}
+  ]
+}

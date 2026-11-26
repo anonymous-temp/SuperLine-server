@@ -10,9 +10,9 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
-from superline import ids, points
+from superline import points
 
-VERSION = 3
+VERSION = 4  # 4: several diseases (data/diseases), `disease`/`dstate`/`tx_day` columns, no fixed live patient
 SCALE = 1000
 CHOICES = {key: point for key, point in points.ALL.items() if point.kind == "choice"}
 OPTIONS = {key: {value: i for i, value in enumerate(point.options)} for key, point in CHOICES.items()}
@@ -178,7 +178,7 @@ def training_days(codes):
     return days[codes]
 
 
-def generate(n, doctors, seed):
+def _portrait_cohort(n, doctors, seed):
     if not 1 <= n <= 999_999 or not 1 <= doctors <= 999_999:
         raise ValueError("Population and doctor counts must fit six-digit identifiers.")
     rng = np.random.default_rng(seed)
@@ -213,7 +213,7 @@ def generate(n, doctors, seed):
         arrays[key] = np.full(n, -1, dtype=np.int8)
     refresh_traits(arrays, slice(None))
     arrays["baseline_glucose"] = arrays["point_409"].copy()
-    arrays["live"] = np.arange(n) == ids.patient_num(ids.ZHOU) - 1
+    arrays["live"] = np.zeros(n, dtype=bool)
 
     pads = arrays["point_639"].copy()
     epic_pads = np.array([int(value[0]) if value[0].isdigit() else 0 for value in CHOICES["point_643"].options] + [-1])
@@ -277,4 +277,133 @@ def load_or_generate(path: Path, n, doctors, seed):
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
+    return arrays
+
+
+# --- several diseases -------------------------------------------------------------------------------
+
+DOCTOR_KEYS = frozenset(("doctor_dept", "doctor_title", "doctor_load"))
+MINUS_ONE = frozenset(("stage", "metastatic", "prostatectomy", "ecog", "diabetes", "on_adt", "regimen", "level",
+                       "injection_drug"))
+
+
+def _specs():
+    from superline.wm import specs
+    return specs.specs()
+
+
+def disease_sizes(n):
+    """Rows per disease from the specs' population shares. The portrait disease keeps the original cohort
+    (the first rows) and a whole number of template copies, so its portrait counts stay exact."""
+    specs = _specs()
+    portrait = next(i for i, spec in enumerate(specs) if spec.population.get("portrait"))
+    total = sum(spec.population["share"] for spec in specs)
+    templates = len(cohort())
+    first = min(templates, n)
+    sizes = [0] * len(specs)
+    want = max(first, int(round(n * specs[portrait].population["share"] / total / templates)) * templates)
+    sizes[portrait] = min(n, want) if n > templates else n
+    rest = n - sizes[portrait]
+    others = [i for i in range(len(specs)) if i != portrait]
+    weight = sum(specs[i].population["share"] for i in others)
+    for j, i in enumerate(others):
+        sizes[i] = rest - sum(sizes[k] for k in others[:j]) if j == len(others) - 1 else \
+            int(rest * specs[i].population["share"] / weight)
+    return portrait, sizes
+
+
+def _fill(key, column):
+    if key == "template":
+        return 255
+    if key.startswith("ever:") or column.ndim == 2 or column.dtype == bool:
+        return 0
+    if key in MINUS_ONE or (key in CHOICES and not CHOICES[key].multiple):
+        return -1
+    if column.dtype.kind == "f":
+        return np.nan
+    return 0
+
+
+def _course_rows(spec, count, rng, day, doctors_in_dept):
+    """Synthetic members of a `markov_marker` disease, drawn from its spec."""
+    pop = spec.population
+    model = spec.model
+    progression = model["progression"]
+    response, stable, prog = (spec.state_index(s) for s in ("response", "stable", "progression"))
+    weeks_on = rng.uniform(0, pop["weeks_on"]["max"], count)
+    survival = np.exp(-(weeks_on / progression["scale_weeks"]) ** progression["shape"])
+    progressed = rng.random(count) > survival
+    responding = rng.random(count) < model["starting_ratio"]["response"]
+    state = np.where(progressed, prog, np.where(responding, response, stable)).astype(np.int8)
+    age = np.clip(rng.normal(pop["age"]["mean"], pop["age"]["sd"], count), *pop["age"]["bounds"]).round()
+    marker = pop["marker"]
+    baseline = marker["baseline_median"] * np.exp(marker["baseline_sigma"] * rng.standard_normal(count))
+    nadir = marker["nadir_median"] * np.exp(marker["nadir_sigma"] * rng.standard_normal(count))
+    decayed = np.maximum(nadir, baseline * 2 ** (-weeks_on / marker["response_halving_weeks"]))
+    cea = np.where(state == response, decayed,
+                   np.where(state == stable, np.maximum(nadir, baseline * 0.6),
+                            nadir * np.exp(rng.uniform(0.4, 2.6, count))))
+    second = pop["secondary_marker"]
+    cyfra = second["nadir_median"] * np.exp(second["nadir_sigma"] * rng.standard_normal(count))
+    cyfra = np.where(state == prog, cyfra * np.exp(rng.uniform(0.3, 1.6, count)), cyfra)
+    tx_day = (day - np.round(weeks_on * 7)).astype(np.int32)
+    adherence = np.clip(rng.normal(0.88, 0.08, count), 0, 1)
+    return {
+        "dstate": state, "tx_day": tx_day, "dx_day": tx_day - 21, "drug_day": tx_day, "age": age.astype(np.int16),
+        "x_age": age.astype(np.float32), "x_cea": cea.astype(np.float32), second["point"]: cyfra.astype(np.float32),
+        "stage": np.where(rng.random(count) < 0.9, 3, 2).astype(np.int8),
+        "ecog": np.where(rng.random(count) < 0.6, 0, 1).astype(np.int8),
+        "adherence": adherence.astype(np.float32), "k_recovery": np.zeros(count, dtype=np.float32),
+        "doctor": rng.choice(doctors_in_dept, count).astype(np.int32),
+        "visit_due": (day + rng.integers(1, 29, count)).astype(np.int32),
+        "engagement": (0.65 + adherence * 0.55 + rng.uniform(0, 0.45, count)).astype(np.float32),
+    }
+
+
+def generate(n, doctors, seed):
+    """The whole cohort: each disease in its data-set share, deterministic for (n, doctors, seed)."""
+    if not 1 <= n <= 999_999 or not 1 <= doctors <= 999_999:
+        raise ValueError("Population and doctor counts must fit six-digit identifiers.")
+    specs = _specs()
+    portrait, sizes = disease_sizes(n)
+    base = _portrait_cohort(sizes[portrait], doctors, seed)
+    rng = np.random.default_rng([seed, 4])
+    first = min(len(cohort()), n)
+    order = np.r_[np.arange(first), first + rng.permutation(n - first)]
+    rows = {portrait: np.sort(order[:sizes[portrait]])}
+    rest = np.sort(order[sizes[portrait]:])
+    shuffled = rest[rng.permutation(len(rest))]
+    start = 0
+    for code, size in enumerate(sizes):
+        if code == portrait:
+            continue
+        rows[code] = np.sort(shuffled[start:start + size])
+        start += size
+
+    arrays = {}
+    for key, column in base.items():
+        if key in DOCTOR_KEYS:
+            arrays[key] = column
+            continue
+        shape = (*column.shape[:-1], n)
+        full = np.full(shape, _fill(key, column), dtype=column.dtype)
+        full[..., rows[portrait]] = column
+        arrays[key] = full
+    arrays["disease"] = np.zeros(n, dtype=np.uint8)
+    arrays["dstate"] = np.full(n, -1, dtype=np.int8)
+    arrays["tx_day"] = np.zeros(n, dtype=np.int32)
+    day = array_day(portrait_source()["updatedAt"])
+    for code, spec in enumerate(specs):
+        index = rows[code]
+        arrays["disease"][index] = code
+        if code == portrait or not len(index):
+            continue
+        dept = DEPTS.index(spec.population["doctor_dept"])
+        in_dept = np.flatnonzero(arrays["doctor_dept"] == dept)
+        if not len(in_dept):
+            in_dept = np.arange(doctors)
+        generated = _course_rows(spec, len(index), np.random.default_rng([seed, 5, code]), day, in_dept)
+        for key, values in generated.items():
+            arrays[key][index] = values
+    arrays["doctor_load"] = np.bincount(arrays["doctor"], minlength=doctors).astype(np.int32)
     return arrays

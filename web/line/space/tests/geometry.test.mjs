@@ -120,7 +120,7 @@ test('orbit geometry shares the start point, draws the previous paths dashed and
   const scene = new THREE.Scene();
   const orbit = new OrbitScene(scene, [1, 2, 3], { patient: 'P000043' }, { memory: [] }, unit, 'hardware');
   const forecast = new ForecastMotion();
-  for (const [key, pads] of [['current', 3], ['training', 2]]) {
+  for (const [key, pads] of [['current', 3], ['fork0', 2]]) {
     forecast.begin(key);
     forecast.push(key, { type: 'meta', n: 2, weeks: 4, start: { pads } }, 100);
     forecast.push(key, { type: 'paths', from: 0, paths: [[pads, 2, 0.8, null, null], [pads, 2, 2, 2, 2]] }, 110);
@@ -129,7 +129,7 @@ test('orbit geometry shares the start point, draws the previous paths dashed and
   }
   orbit.forecast(forecast, 1350);
   const first = orbit.views.get('current');
-  const second = orbit.views.get('training');
+  const second = orbit.views.get('fork0');
   assert.deepEqual([...first.lines.geometry.attributes.position.array.slice(0, 3)],
     [...second.lines.geometry.attributes.position.array.slice(0, 3)]);
   assert.equal(first.dots.geometry.drawRange.count, 2);

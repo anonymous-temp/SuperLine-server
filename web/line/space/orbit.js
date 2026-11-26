@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { firstGoalWeek } from './forecast.js';
+import { achieved, firstGoalWeek } from './forecast.js';
 import { FRONTIER_COLOUR, MovingStars, randomUnit, removeObject, starLayer, stroke, TRIAL_COLOUR } from './graphics.js';
 
 const RADIUS = 26;
@@ -9,6 +9,23 @@ const ARC = Math.PI * 0.45;
 const BLUE = '#79cfff';
 const GREEN = '#78f1ce';
 const AMBER = '#ffc98d';
+const PINK = '#f3a3d6';
+export const FORK_KEYS = ['current', 'fork0', 'fork1'];
+export const STRAND_COLOURS = { current: BLUE, fork0: AMBER, fork1: PINK };
+const FORK_SHAPE = { current: [-0.08, 0.64], fork0: [0.08, -0.78], fork1: [0.2, -0.15] };
+
+/** Map an outcome value onto [0, 1] with the display range the disease spec gives (log or linear). */
+export function normaliser(meta) {
+  const display = meta?.disease?.outcome?.display;
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  if (!display) return (value) => (value == null ? null : clamp(value / 8));
+  if (display.log) {
+    const lo = Math.log(display.lo);
+    const hi = Math.log(display.hi);
+    return (value) => (value == null ? null : clamp((Math.log(Math.max(value, display.lo)) - lo) / (hi - lo)));
+  }
+  return (value) => (value == null ? null : clamp((value - display.lo) / (display.hi - display.lo)));
+}
 
 const SECTIONS = [
   ['memory', '记忆', '#b9a4ff'], ['doctors', '医生', '#95c3fa'], ['drugs', '药物', '#7fe4dc'],
@@ -28,30 +45,32 @@ function arc(parent, radius, start, end, colour, alpha, depth = 0) {
   return stroke(parent, points, colour, alpha);
 }
 
-function originPoint(pads) {
-  if (pads == null) return new THREE.Vector3();
-  return new THREE.Vector3(0, (Math.min(8, pads) - 2) * 0.82, Math.min(4, pads * 0.65));
+function originPoint(level) {
+  if (level == null) return new THREE.Vector3();
+  const scaled = level * 8;
+  return new THREE.Vector3(0, (scaled - 2) * 0.82, Math.min(4, scaled * 0.65));
 }
 
-function pathPoints(path, index, weeks, training, startPads) {
-  const reached = firstGoalWeek(path);
-  const angle = reached === null ? PENDING_ANGLE : GOAL_ANGLE;
+function pathPoints(path, hit, index, weeks, key, norm, startLevel, kind) {
+  const reached = firstGoalWeek(path, hit);
+  const angle = achieved(kind, reached) ? GOAL_ANGLE : PENDING_ANGLE;
   const week = reached ?? weeks;
-  const location = (week - 1) / Math.max(1, weeks - 1);
+  const location = (Math.max(1, week) - 1) / Math.max(1, weeks - 1);
   const jitter = randomUnit(index + 431) - 0.5;
   const spread = reached === null ? jitter * 0.77 : (location - 0.5) * 0.98 + jitter * 0.11;
-  const end = angle + spread * ARC + (training ? 0.08 : -0.08);
-  const twist = (training ? -0.78 : 0.64) + jitter * 1.1;
-  const start = originPoint(startPads);
+  const [offset, turn] = FORK_SHAPE[key] ?? FORK_SHAPE.current;
+  const end = angle + spread * ARC + offset;
+  const twist = turn + jitter * 1.1;
+  const start = originPoint(startLevel);
   const points = [start];
-  let last = path[0];
+  let last = norm(path[0]) ?? startLevel ?? 0;
   for (let i = 1; i <= weeks; i += 1) {
-    last = path[i] ?? last;
+    last = norm(path[i]) ?? last;
     const fraction = i / weeks;
-    const padShift = Math.tanh((last - startPads) / 2) * 0.61;
+    const padShift = Math.tanh((last - (startLevel ?? 0)) * 4) * 0.61;
     const bend = Math.sin(fraction * Math.PI);
     const a = end + bend * (padShift + twist);
-    const z = (1 - fraction) * start.z + bend * (last * 0.34 + jitter * 4);
+    const z = (1 - fraction) * start.z + bend * (last * 8 * 0.34 + jitter * 4);
     const point = new THREE.Vector3(...polar(RADIUS * fraction, a, z));
     point.y += (1 - fraction) ** 3 * start.y;
     points.push(point);
@@ -59,20 +78,26 @@ function pathPoints(path, index, weeks, training, startPads) {
   return points;
 }
 
-function bundle(root, stream, training, origin, old = false) {
-  const { paths, meta } = stream;
+function startLevel(origin, norm, path) {
+  return norm(origin?.value ?? origin?.pads ?? path?.[0]);
+}
+
+function bundle(root, stream, key, origin, old = false) {
+  const { paths, meta, hits } = stream;
   const { weeks } = meta;
+  const norm = normaliser(meta);
+  const kind = meta.disease?.goal?.kind ?? 'reach';
   const positions = [];
   const steps = [];
   const offsets = [0];
-  const strand = training ? AMBER : BLUE;
+  const strand = STRAND_COLOURS[key] ?? BLUE;
   const endpoints = [];
   const endIds = [];
   const colours = [];
 
   paths.forEach((path, index) => {
-    if (path[0] != null && (!old || index % 44 === 0)) {
-      const points = pathPoints(path, index, weeks, training, origin?.pads ?? path[0]);
+    if ((path[0] != null || hits?.length) && (!old || index % 44 === 0)) {
+      const points = pathPoints(path, hits?.[index], index, weeks, key, norm, startLevel(origin, norm, path), kind);
       const tint = new THREE.Color(old ? '#ccccde' : strand);
       for (let i = 1; i < points.length; i += 1) {
         if (old && i % 2 === 0) continue;
@@ -120,21 +145,25 @@ function bundle(root, stream, training, origin, old = false) {
   return { lines, offsets, endpoints, endIds };
 }
 
-function finishBundle(root, stream, training, origin) {
-  const paths = stream.paths;
-  const weeks = stream.meta.weeks;
-  const padMedian = stream.summary?.quantiles?.p50;
-  if (padMedian?.[0] == null) return;
-  for (const reached of [true, false]) {
-    const members = paths.filter((path) => path[0] != null && (firstGoalWeek(path) !== null) === reached);
+function finishBundle(root, stream, key, origin) {
+  const { paths, hits, meta } = stream;
+  const weeks = meta.weeks;
+  const norm = normaliser(meta);
+  const kind = meta.disease?.goal?.kind ?? 'reach';
+  const median = stream.summary?.quantiles?.p50;
+  if (median?.[0] == null && !hits?.length) return;
+  const start = startLevel(origin, norm, median);
+  for (const won of [true, false]) {
+    const members = paths.map((path, index) => [path, index])
+      .filter(([path, index]) => achieved(kind, firstGoalWeek(path, hits?.[index])) === won);
     if (!members.length) continue;
     const points = Array.from({ length: weeks + 1 }, () => new THREE.Vector3());
-    members.forEach((path, index) => {
-      const line = pathPoints(path, index, weeks, training, origin?.pads ?? padMedian[0]);
+    members.forEach(([path, index]) => {
+      const line = pathPoints(path, hits?.[index], index, weeks, key, norm, start, kind);
       points.forEach((p, i) => p.add(line[i]));
     });
     points.forEach((p) => p.multiplyScalar(1 / members.length));
-    stroke(root, new THREE.CatmullRomCurve3(points).getPoints(72), training ? AMBER : BLUE,
+    stroke(root, new THREE.CatmullRomCurve3(points).getPoints(72), STRAND_COLOURS[key] ?? BLUE,
       Math.min(0.72, 0.2 + 0.52 * members.length / paths.length));
   }
 }
@@ -182,19 +211,20 @@ export class OrbitScene {
     };
     this.rings = new THREE.Group();
     this.root.add(this.rings);
-    this.setRings(16);
+    this.setRings(16, 1);
     arc(this.root, RADIUS, GOAL_ANGLE - ARC * 0.49, GOAL_ANGLE + ARC * 0.49, GREEN, 0.86);
     arc(this.root, RADIUS, PENDING_ANGLE - ARC * 0.49, PENDING_ANGLE + ARC * 0.49, '#d5a6f8', 0.76);
     this.links = new Map();
   }
 
-  setRings(weeks) {
-    if (this.weeks === weeks) return;
+  setRings(weeks, step = 1) {
+    if (this.weeks === weeks && this.ringStep === step) return;
     this.weeks = weeks;
+    this.ringStep = step;
     for (const old of [...this.rings.children]) removeObject(old);
-    for (let week = 1; week <= weeks; week += 1) {
+    for (let week = step; week <= weeks; week += step) {
       arc(this.rings, RADIUS * week / weeks, 0, 2 * Math.PI, '#84a3cf',
-        week % 4 === 0 ? 0.35 : 0.13, -0.3);
+        week % (step * 4) === 0 ? 0.35 : 0.13, -0.3);
     }
   }
 
@@ -273,12 +303,16 @@ export class OrbitScene {
 
   forecast(model, now) {
     const origin = model.origin();
-    const weeks = model.streams.get('current')?.meta?.weeks ?? this.weeks;
-    this.setRings(weeks);
-    this.center.object.position.copy(originPoint(origin?.pads));
+    const meta = model.meta();
+    this.meta = meta ?? this.meta;
+    const weeks = meta?.weeks ?? this.weeks;
+    this.setRings(weeks, meta?.disease?.horizon?.ring_weeks ?? 1);
+    const norm = normaliser(meta);
+    const originValue = origin?.value ?? origin?.pads;
+    this.center.object.position.copy(originPoint(norm(originValue)));
     this.pulse.object.position.copy(this.center.object.position);
     const frames = {};
-    for (const key of ['current', 'training', 'previous']) {
+    for (const key of [...FORK_KEYS, 'previous']) {
       const old = key === 'previous';
       const frame = old ? model.previous : model.frame(key, now);
       const view = this.views.get(key);
@@ -291,14 +325,14 @@ export class OrbitScene {
         continue;
       }
       let next = view;
-      if (!view || frame.paths !== view.paths || frame.version !== view.version || origin?.pads !== view.pads) {
+      if (!view || frame.paths !== view.paths || frame.version !== view.version || originValue !== view.origin) {
         if (view) removeObject(view.root);
         const root = new THREE.Group();
         this.branches.add(root);
-        const layers = bundle(root, frame, key === 'training', old ? frame.meta.start : origin, old);
-        const dots = old ? null : new MovingStars(root, frame.meta.n, key === 'training' ? AMBER : GREEN,
+        const layers = bundle(root, frame, old ? 'current' : key, old ? frame.meta.start : origin, old);
+        const dots = old ? null : new MovingStars(root, frame.meta.n, key === 'current' ? GREEN : STRAND_COLOURS[key],
           { opacity: 0.45, size: 0.57, maxSize: 3 }, this.unit);
-        next = { ...layers, root, version: frame.version, paths: frame.paths, pads: origin?.pads, dots };
+        next = { ...layers, root, version: frame.version, paths: frame.paths, origin: originValue, dots };
         this.views.set(key, next);
       }
       if (old) {
@@ -316,7 +350,7 @@ export class OrbitScene {
       }
       if (!next.finished && frame.progress === 1 && frame.summary) {
         next.finished = true;
-        finishBundle(next.root, frame, key === 'training', origin);
+        finishBundle(next.root, frame, key, origin);
       }
     }
     return frames;

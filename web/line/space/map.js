@@ -3,8 +3,8 @@ import { isUnassessed } from '../data/population.js';
 import { patientPosition } from '../flat/canvas.js';
 import { patientLabel } from './binary.js';
 import { levelTrail } from './motion.js';
-import { curveBetween, fade, FRONTIER_COLOUR, DOCTOR_COLOURS, MovingStars,
-  PATIENT_COLOURS, randomUnit, removeObject, ribbonLayer, starLayer, stroke, TRIAL_COLOUR } from './graphics.js';
+import { clusterColour, curveBetween, fade, FRONTIER_COLOUR, DOCTOR_COLOURS, MovingStars,
+  randomUnit, removeObject, ribbonLayer, starLayer, stroke, TRIAL_COLOUR } from './graphics.js';
 
 export const levelGroup = (level) => level == null || level === -1 ? 5 : level;
 
@@ -20,6 +20,9 @@ function indexOf(ids, number) {
 }
 
 export function groupFor(layout, state) {
+  // The server names a person's cluster under every grouping; the rest is a fallback for older cards.
+  const known = state.groups?.[layout.mode];
+  if (Number.isInteger(known) && layout.clusters[known]) return known;
   const last = layout.clusters.length - 1;
   switch (layout.mode) {
     case 'stage': return ['I', 'II', 'III', 'IV'].indexOf(state.stage) === -1
@@ -82,8 +85,8 @@ export class MapScene {
     this.root.add(this.overview, this.detail, this.paths, this.fx);
     scene.add(this.root);
     this.clouds = layout.clusters.map((cluster) => {
-      const muted = isUnassessed(layout.mode, cluster.key);
-      const colour = muted ? UNASSESSED_COLOUR : PATIENT_COLOURS[cluster.colour_index];
+      const muted = isUnassessed(layout.mode, cluster.key, layout);
+      const colour = muted ? UNASSESSED_COLOUR : clusterColour(layout, cluster);
       const style = { opacity: 0.36, size: 2.2, maxSize: tier === 'hardware' ? 3.9 : 2.6 };
       if (muted) Object.assign(style, mutedStars);
       const result = cloud(this.overview, patients[cluster.key], cluster, colour, style, unit);
@@ -104,6 +107,22 @@ export class MapScene {
         stroke(this.overview, curveBetween(from.centre, to.centre, 8).getPoints(28), '#8baebf', 0.19);
       }
     }
+    if (layout.mode === 'disease') {
+      // Adjacent states of one disease are joined: the paths people can move along.
+      layout.clusters.forEach((from, i) => {
+        const to = layout.clusters[i + 1];
+        if (!to || to.disease !== from.disease || to.unassessed || from.unassessed) return;
+        stroke(this.overview, curveBetween(from.centre, to.centre, 8).getPoints(28), '#8baebf', 0.16);
+      });
+    }
+    this.liveStars = new Map((layout.live_stars ?? []).map((row) => [row.patient, row]));
+    if (this.liveStars.size) {
+      const positions = new Float32Array([...this.liveStars.values()].flatMap((row) => row.pos));
+      starLayer(this.overview, positions, [...this.liveStars.keys()].map((id) => Number(id.slice(1))), '#f4fbff',
+        { opacity: 1.1, size: 3.4, maxSize: 7, feather: 2.6 }, unit);
+    }
+    this.peerRoot = new THREE.Group();
+    this.root.add(this.peerRoot);
     this.frontier = frontierGeometry(this.overview, layout.frontier_band, tier, unit);
     this.pages = [];
     this.detailBatches = [];
@@ -189,6 +208,8 @@ export class MapScene {
       return null;
     }
     if (id[0] !== 'P') return null;
+    const live = this.liveStars?.get(id);
+    if (live) return live.pos;
     const knownLevel = motion?.memberships.has(id) ? motion.memberships.get(id) : level;
     const targetGroup = this.layout.mode === 'level' && knownLevel !== undefined ? levelGroup(knownLevel) : undefined;
     for (const { rows, group } of this.pages) {
@@ -234,13 +255,13 @@ export class MapScene {
     for (const { positions, ids } of cells) {
       if (!ids.length) continue;
       const coordinates = new Float32Array(positions);
-      const muted = isUnassessed(this.layout.mode, group);
+      const muted = isUnassessed(this.layout.mode, group, this.layout);
       const style = {
         opacity: 0.58, size: 0.43, maxSize: this.tier === 'hardware' ? 5 : 3, depthFade: 0.7,
       };
       if (muted) Object.assign(style, mutedStars);
       const { object, opacity } = starLayer(this.detail, coordinates, ids,
-        muted ? UNASSESSED_COLOUR : PATIENT_COLOURS[cluster.colour_index], style, this.unit);
+        muted ? UNASSESSED_COLOUR : clusterColour(this.layout, cluster), style, this.unit);
       object.geometry.computeBoundingSphere();
       this.detailBatches.push({ object, opacity, coordinates, ids: Uint32Array.from(ids) });
     }
@@ -311,18 +332,21 @@ export class MapScene {
   updateFlows(motion, now) {
     const points = [];
     const vector = new THREE.Vector3();
+    const active = this.layout.mode === 'disease' ? motion.groupFlows : motion.flows;
     for (const [key, item] of this.flows) {
-      if (!motion.flows.has(key)) {
+      if (!active.has(key)) {
         removeObject(item.layer.object);
         this.flows.delete(key);
       }
     }
-    if (this.layout.mode !== 'level' || !this.overview.visible) return;
-    for (const [key, flow] of motion.flows) {
+    const flows = this.layout.mode === 'disease' ? motion.groupFlows : this.layout.mode === 'level' ? motion.flows : null;
+    if (!flows || !this.overview.visible) return;
+    for (const [key, flow] of flows) {
       const from = this.layout.clusters[flow.from];
       const to = this.layout.clusters[flow.to];
       if (!from || !to) continue;
-      const muted = isUnassessed(this.layout.mode, flow.from) || isUnassessed(this.layout.mode, flow.to);
+      const muted = isUnassessed(this.layout.mode, flow.from, this.layout)
+        || isUnassessed(this.layout.mode, flow.to, this.layout);
       let item = this.flows.get(key);
       const size = Math.min(7, Math.floor(Math.log2(flow.count)) + 1);
       if (item?.size !== size) {
@@ -375,8 +399,8 @@ export class MapScene {
       this.frontierItems.update(motion.frontierItems.map((_, i) => this.frontier.getPoint(0.97 - 0.073 * i).toArray()));
     }
     for (const cloud of this.clouds) {
-      const count = this.layout.mode === 'level' && motion.levels.length >= 5
-        ? (motion.levels[cloud.cluster.key] ?? 0) : undefined;
+      const counts = this.layout.mode === 'disease' ? motion.groups : this.layout.mode === 'level' ? motion.levels : [];
+      const count = counts.length >= this.layout.clusters.length - 1 ? (counts[cloud.cluster.key] ?? 0) : undefined;
       const goal = count === undefined ? 1
         : THREE.MathUtils.clamp(Math.cbrt(count / Math.max(1, cloud.cluster.count)), 0.35, 1.9);
       const change = goal - cloud.scale;
@@ -456,6 +480,26 @@ export class MapScene {
     }
     this.beacons.entry.object.material.uniforms.opacity.value = 0.58 + 0.49 * Math.sin(now / 225);
     return changing || this.flows.size > 0 || flashes.length > 0 || this.beacons.entry.object.visible || this.links.size > 0;
+  }
+
+  /** Light a patient's peers where they sit in the population, joined to him by faint lines. */
+  lightPeers(centre, peers, colour = '#e9f4ff') {
+    for (const node of [...this.peerRoot.children]) removeObject(node);
+    const found = peers.map((id) => this.locate(id)).filter(Boolean);
+    if (!found.length) return 0;
+    starLayer(this.peerRoot, new Float32Array(found.flat()), found.map((_, i) => 900 + i), colour,
+      { opacity: 1.5, size: 3.1, maxSize: 9, feather: 2.6 }, this.unit);
+    if (centre) {
+      for (const pos of found) stroke(this.peerRoot, curveBetween(centre, pos, 3).getPoints(18), colour, 0.22);
+      starLayer(this.peerRoot, new Float32Array(centre), [77], '#ffffff',
+        { opacity: 1.8, size: 5.5, maxSize: 14, feather: 2.6 }, this.unit);
+    }
+    this.peerRoot.visible = true;
+    return found.length;
+  }
+
+  clearPeers() {
+    for (const node of [...this.peerRoot.children]) removeObject(node);
   }
 
   dispose() {

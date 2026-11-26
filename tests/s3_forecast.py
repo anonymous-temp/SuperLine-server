@@ -15,7 +15,7 @@ from superline.wm import _service
 from tests.test_contracts import validator
 
 ROOT = Path(__file__).resolve().parents[1]
-PATIENT = ids.ZHOU
+PATIENT = "P000043"
 NOW = datetime(2026, 11, 18, 9, tzinfo=clock.TZ)
 PREDICT = {"patient": PATIENT, "weeks": 52, "seed": 561}
 CANDIDATES = tuple(ids.patient(i) for i in range(44, 100))
@@ -75,10 +75,10 @@ def sources(monkeypatch):
             "points": {"point_639": 1 + offset % 4}, "level_path": [4, 3, 2],
         }
 
-    def candidate_profiles(_pop, patient, _day):
+    def candidate_profiles(_pop, patient, _day, _spec):
         candidates = [p for p in population.detail_patient_ids() if p != patient]
         profiles = [state_of(p) for p in candidates]
-        fields = tuple(np.array([row[key] for row in profiles]) for key in _service.MATCH_ON)
+        fields = tuple(np.array([row[key] for row in profiles]) for key in wm.specs.get("prostate_post_rp").raw["peers"]["match_on"])
         return np.array(candidates), fields, np.array([row["points"]["point_639"] for row in profiles])
 
     pop = Mock(lock=RLock(), external_revision=0)
@@ -209,13 +209,13 @@ async def test_http_stream_sends_first_batch_while_later_batches_are_pending(app
     from superline.wm._model import Forecast
 
     generated = []
-    generate = Forecast.paths
+    generate = Forecast.draw
 
     def track_generation(forecast, size, rng):
         generated.append(size)
         return generate(forecast, size, rng)
 
-    monkeypatch.setattr(Forecast, "paths", track_generation)
+    monkeypatch.setattr(Forecast, "draw", track_generation)
     body = json.dumps({**PREDICT, "stream": True, "n": 441}).encode()
     scope = {
         "type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
@@ -334,15 +334,16 @@ def test_weekly_transition_vectorization_and_long_term_distribution():
     k = rng.uniform(0.03, 0.22, size=levels.size).astype(np.float32)
     adh = rng.uniform(0, 1, size=levels.size).astype(np.float32)
     started = perf_counter()
-    levels = wm.weekly_transition_vec(levels, k, adh, rng)
+    levels = wm.transition(wm.specs.get("prostate_post_rp")).step(levels, k, adh, rng)
     elapsed = perf_counter() - started
     assert elapsed < 0.05, elapsed
     for _ in range(51):
-        levels = wm.weekly_transition_vec(levels, k, adh, rng)
+        levels = wm.transition(wm.specs.get("prostate_post_rp")).step(levels, k, adh, rng)
     histogram = np.bincount(levels, minlength=5)
     assert len(histogram) == 5 and histogram.min() > 0
-    assert wm.weekly_transition(-1, 0.1, 0.5, rng) == -1
+    step = wm.transition(wm.specs.get("prostate_post_rp")).step
+    assert int(step(np.asarray(-1), np.asarray(0.1), np.asarray(0.5), rng)) == -1
     scalar_rng, vector_rng = np.random.default_rng(72), np.random.default_rng(72)
-    scalar = [wm.weekly_transition(level, 0.1, 0.5, scalar_rng) for level in range(5)]
-    vector = wm.weekly_transition_vec(np.arange(5), np.full(5, 0.1), np.full(5, 0.5), vector_rng)
+    scalar = [int(step(np.asarray(level), np.asarray(0.1), np.asarray(0.5), scalar_rng)) for level in range(5)]
+    vector = wm.transition(wm.specs.get("prostate_post_rp")).step(np.arange(5), np.full(5, 0.1), np.full(5, 0.5), vector_rng)
     assert scalar == vector.tolist()

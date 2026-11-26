@@ -1,6 +1,20 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 
 export const PATIENT_COLOURS = ['#79e6ce', '#bce0a4', '#6dcaf8', '#c2b4ef', '#ebaf88', '#9babc1'];
+// Disease grouping: one hue family per disease block, the state ramps from settled to unsettled.
+export const DISEASE_PALETTES = [
+  ['#79e6ce', '#8fd9b6', '#6dcaf8', '#9fb5f2', '#b9a2ee', '#7d8797'],
+  ['#ffd59e', '#f5b07a', '#ff7f7a', '#c98a8a'],
+  ['#c6e98a', '#e7d27c', '#f09a83', '#9a8f86'],
+];
+export function clusterColour(layout, cluster) {
+  if (layout.mode !== 'disease') return PATIENT_COLOURS[cluster.colour_index];
+  const block = layout.clusters.filter((row) => row.disease === cluster.disease);
+  const diseases = [...new Set(layout.clusters.map((row) => row.disease))];
+  const palette = DISEASE_PALETTES[diseases.indexOf(cluster.disease) % DISEASE_PALETTES.length];
+  if (cluster.unassessed) return palette.at(-1);
+  return palette[Math.min(block.indexOf(cluster), palette.length - 2)];
+}
 export const DOCTOR_COLOURS = ['#638bc7', '#6c9dd5', '#779fcc', '#6280b4',
   '#7495cf', '#698cc6', '#7795bf', '#7086b8'];
 export const TRIAL_COLOUR = '#ffe1a0';
