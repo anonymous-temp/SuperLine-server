@@ -19,13 +19,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from superline import clock, ledger  # noqa: E402
 from superline.integrations import frontier  # noqa: E402
+CHECK_PATIENT = __import__("os").environ.get("SUPERLINE_CHECK_PATIENT", "P400001")  # any patient id; none is built in
 
 
 async def main():
     clock.init("2026-11-18T09:00:00+08:00")
     ledger.init()
     a = frontier.PlatformAdapter()
-    P = "P000043"
+    P = CHECK_PATIENT
     try:
         items = await a.recent(None, 200)
     finally:
@@ -35,7 +36,7 @@ async def main():
     prof = frontier.profile_for(P)
     scored = sorted(((frontier.score_item(i, prof, []), i) for i in items), key=lambda t: t[0]["score"], reverse=True)
     print(f"platform requests: {reqs}; items pulled (deduped): {len(items)}; relevant (score>=5): {sum(1 for s, _ in scored if s['relevant'])}")
-    print("top 5 by deterministic relevance for 周叔:")
+    print("top 5 by deterministic relevance for the check patient:")
     for s, i in scored[:5]:
         print(f"  [{s['score']:.0f}] {i['title'][:70]} | {i['source']} | {s['topic']} | why: {'；'.join(s['reasons']) or '-'}")
     verdicts = []

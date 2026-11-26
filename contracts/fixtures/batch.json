@@ -12,13 +12,13 @@
     "source": "app",
     "actor": {
      "type": "patient",
-     "id": "P000043"
+     "id": "P400001"
     },
     "data": {
      "point": "x_pads",
      "value": 2
     },
-    "text": "周叔打卡：今天用了 2 片垫",
+    "text": "P400001 打卡：今天用了 2 片垫",
     "counts": [],
     "level": {
      "from": 3,

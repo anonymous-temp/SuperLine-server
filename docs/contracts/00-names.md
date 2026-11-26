@@ -12,7 +12,7 @@
 | Patient page: what the assistant remembers | 我的记忆 | `memory` (route `/m/memory`) |
 | Patient page: pushed news and trials | 给你看看 | `foryou` (route `/m/foryou`) |
 | Hospital website | 临江医院 | `hospital` (route `/hospital/`) |
-| Example patient | 周叔（周建国，68 岁，前列腺癌根治术后） | patient id `P000043` |
+| Demo patients | data only: `data/seed/patients/*.json`, seeded onto any id by the operator | — |
 
 ## Banned words
 
@@ -39,8 +39,8 @@ files under `web/vendor/`) and must stay green.
 | Confirm token | `cfm_` + 32 urlsafe chars | | one-time, never shown to the model |
 | Card | `card_` + 12 hex | `card_a1b2c3d4e5f6` | rendered by the app / pages |
 
-Anonymous display id (star map, panels): the patient id itself (`P000043`); the alias 周叔 is shown
-only on 周叔's own phone and when the operator selects him in the star map.
+Anonymous display id (star map, panels): the patient id itself. How a person is addressed (his
+profile `address_as`, from a seed file or from what he told 小茵) is shown only on his own phone.
 
 ## Dates and times
 

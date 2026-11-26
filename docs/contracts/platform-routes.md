@@ -18,10 +18,9 @@ per IP (log in once, keep the 7-day session, re-login on 401).
 
 ## C1 memory (`/api/agent-memory/v1`, `Authorization: Bearer <memory.key>`)
 
-- **Always send `X-Subject: <patient id>`** (e.g. `P000043`). A call without it reads/writes the service
+- **Always send `X-Subject: <patient id>`** (e.g. `P400001`). A call without it reads/writes the service
   account's own memory — the adapter must refuse to send any request without a subject.
 - First contact for a subject: `PUT /settings {"learningPaused": false}` (idempotent; creates the subject).
-  `P000043` already exists.
 - `mem_remember` → `POST /remember {"statement", "source": {"client": "superline", "sessionId", "messageId", "saidAt"}}`.
   Asynchronous (~12 s). Same `(client, sessionId, messageId)` is idempotent. Keep our own table
   `memory_sources(patient, message_id, session_id, text, said_at)` so 我的记忆 can show the day and the

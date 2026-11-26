@@ -97,10 +97,14 @@ latest(patient, point) -> Fact | None
 
 ## Seeding
 
-- 周叔 (`P000043`) is seeded from `data/seed/cohort.json` (his 119 facts) plus daily check-ins from
-  2026-10-18 to yesterday consistent with his last scale (about two pads a day, training two days a
-  week, one set) — the legacy service's `seed_checkins()` rule.
-- The other 99 cohort patients are seeded from `cohort.json` as `source_kind = 'seed'`.
+- The fabricated calibration cohort (`data/seed/cohort.json`, 100 patients, `P000001`–`P000100`) is
+  seeded once as `source_kind = 'seed'`; it is population data, not anyone's demo.
+- Demo patients are data: `data/seed/patients/<name>.json` holds a profile (address form, quick actions,
+  injection interval, questionnaires, hospital login) and facts dated `days_ago` from the day of seeding.
+  `POST /admin/patients/{pid}/reseed {"seed": "<name>"}` (operator) resets any patient id and seeds him
+  from that file; `{"seed": null}` only resets. No patient is special in code.
+- `scripts/purge_patient.py PID [--db PATH] [--dry-run] [--platform-memory]` deletes every row a patient
+  owns, found from the schema (tables with a `patient` column and their `job_id` / `doc_id` children).
 - The detail sample (20,000 patients by default, `SUPERLINE_DETAIL_N`) is written by S2 as
   `source_kind = 'sim'` rows, consistent per person.
 

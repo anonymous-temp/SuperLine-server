@@ -53,7 +53,7 @@ NATIVE = {"name": "delegate_task", "description": "把用户明确交代的手�
           "inputSchema": {"type": "object", "required": ["title", "goal"],
                           "properties": {"title": {"type": "string"}, "goal": {"type": "string"}}}}
 TOOL_LIMIT = 12
-EXPERIMENT_PATIENT = "P000043"
+EXPERIMENT_PATIENT = __import__("os").environ.get("SUPERLINE_EVAL_PATIENT", "P400001")
 SUNDAY_CLOSED = re.compile(r"(?:周[日天]|星期[日天]|礼拜[日天])[^。！？\n，,]{0,24}"
                            r"(?:不开放|不安排|不提供|不出诊|不接诊|不上班|不能约|不办理|不做|暂停|休息|关闭|没有|无)")
 BOOKING_DAY = re.compile(r"(?:周|星期|礼拜)[一二三四五六]|(?:\d{1,2}\s*月\s*)?\d{1,2}\s*[日号]")
@@ -699,13 +699,14 @@ def save(path, value, *tokens):
 
 def reset_patient(client, operator_token):
     headers = {"Cookie": f"sl_op={operator_token}"} if operator_token else {}
-    response = client.post("/admin/reset", data={"patient": EXPERIMENT_PATIENT}, headers=headers).raise_for_status()
+    client.post(f"/admin/patients/{EXPERIMENT_PATIENT}/reseed", json={"seed": None}, headers=headers).raise_for_status()
+    response = client.get(f"/admin/reset/status?patient={EXPERIMENT_PATIENT}", headers=headers).raise_for_status()
     deadline = perf_counter() + 45
     while response.headers.get("Refresh"):
         if perf_counter() >= deadline:
             raise ValueError("patient reset timed out")
         sleep(0.5)
-        response = client.get("/admin/reset/status", headers=headers).raise_for_status()
+        response = client.get(f"/admin/reset/status?patient={EXPERIMENT_PATIENT}", headers=headers).raise_for_status()
     if "平台记忆已清除" not in response.text:
         raise ValueError("patient reset did not complete")
 
@@ -937,8 +938,8 @@ def main():
     parser.add_argument("--tool-subset", action="store_true", help="offer only tools allowed by each case turn")
     parser.add_argument("--prompt-file", type=Path, help="override persona and skills for a controlled comparison")
     parser.add_argument("--token-file", type=Path, help="device token file (default: SUPERLINE_DEVICE_TOKEN env)")
-    parser.add_argument("--reset-patient", action="store_true", help="reset P000043 before each experiment run")
-    parser.add_argument("--operator-token-file", type=Path, help="file containing the token for /admin/reset")
+    parser.add_argument("--reset-patient", action="store_true", help="reset the experiment patient (SUPERLINE_EVAL_PATIENT) before each run")
+    parser.add_argument("--operator-token-file", type=Path, help="file containing the operator token for the reseed route")
     args = parser.parse_args()
     try:
         if args.recheck:

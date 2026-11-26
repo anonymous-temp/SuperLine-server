@@ -11,7 +11,7 @@ from superline.integrations import base, frontier, memory
 from superline.tools import trials
 from superline.integrations.base import Unavailable
 from superline import pages
-from superline.ledger.seed import SURGERY_NAME
+SURGERY_NAME = "机器人辅助根治性前列腺切除术"
 
 PATIENT = "P000043"
 NEWS = [{"item_id": "fr:a1", "title": "术后恢复研究", "one_line": "研究观察了术后患者。",

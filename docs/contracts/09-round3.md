@@ -63,12 +63,17 @@ Everything in v1 stays (old apps keep working). New top-level fields:
 `GET /app/v1/snapshot` (device token) and MCP tool `patient_snapshot` return, in < 300 ms:
 
 ```json
-{"as_of": "…", "pads": {"value": 2, "date": "2026-11-19"}, "next_injection": {"drug": "曲普瑞林", "date": "2026-11-27"},
- "psa": {"value": 0.03, "unit": "ng/mL", "date": "2026-11-13"}, "testosterone": {"value": 0.3, "unit": "nmol/L", "date": "…"},
+{"as_of": "…", "readings": [{"point": "x_cea", "label": "癌胚抗原", "value": 4.6, "unit": "ng/mL", "date": "…", "source": "seed"}],
+ "next_injection": {"drug": "…", "date": "…", "source": "injection_schedule|booking", "every_days": 84},
  "scales_due": [{"name": "ICIQ-SF", "due": "2026-11-22"}], "bookings": [{"service": "抽血", "date": "…", "time": "…"}],
  "trial_checks": [{"trial_id": "NCT…", "title": "…", "status": "running|done|failed", "label": "不符合"}],
- "memory": {"address_as": "周叔", "habits": ["…"]}, "text": "<compact Chinese summary, ≤ 600 chars, for the prompt>"}
+ "memory": {"address_as": "…", "about": […], "habits": […], "doing": […]}, "text": "<Chinese summary for the prompt>"}
 ```
+
+R18: `readings` replaces the fixed `pads`/`psa`/`testosterone`/`glucose` keys. It lists every numeric point the
+patient has a value for (latest value each, newest first); nothing in code names a disease's indicators.
+`next_injection` comes from the patient's profile `injection` interval, `scales_due` from his profile `scales`
+(else the questionnaires he has filled), `memory.address_as` from his profile. No field is cut to a length.
 
 Missing values are `null`, never invented. The app puts `text` into the system context of every personal turn
 (refresh when older than 60 s or after any write tool). MCP tool `health_overview` answers broad questions

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .. import bus, clock, db, ids
+from .. import bus, clock, db
 from ..config import CONFIG
 from .base import Unavailable, response_object
 

@@ -42,14 +42,14 @@ class MatchingAdapter(Protocol):
     async def result(self, job_id: str) -> dict                       # {status: queued|running|done|failed, verdict?: eligible|ineligible|uncertain, criteria?: [{text, kind: inclusion|exclusion, verdict: met|not_met|uncertain, effect: pass|blocks|unknown, evidence, needs?}], counts?: {met, not_met, uncertain, pass, blocks, unknown, not_applicable, total}, finished_at?}
 ```
 
-Subject for the memory capsule = the patient id (`P000043`), sent as the platform's per-subject
+Subject for the memory capsule = the patient id (e.g. `P400001`), sent as the platform's per-subject
 identity. The app never talks to the platform.
 
 ## C1 · Memory capsule
 
 | When | What the server does |
 |---|---|
-| Conversation opening | `mem_open` → local memory mirror first (`as_of`, `syncing`), background `open_context(P000043)` refresh |
+| Conversation opening | `mem_open` → local memory mirror first (`as_of`, `syncing`), background `open_context(<patient>)` refresh |
 | "记住……" | `mem_remember` → `remember` → event `xiaoyin.memory_add` |
 | After every turn | the app posts the turn to `POST /app/v1/turns` (A2); the server keeps only the patient's own words, his confirmations and corrections, and forwards them with `submit_turn` |
 | "你记得我什么" | `mem_list` (mirror first, same as 我的记忆: `GET /m/api/memory` answers from the mirror and reports `syncing`/`synced_at`; a reset deletes the platform subject with `DELETE /subject`) |
@@ -100,7 +100,7 @@ for that item during the poll that first publishes it, and stays zero if there w
 
 ## C3 · Trial matching
 
-- Two tiers: (1) prescreen over the full population and for 周叔 with structured criteria
+- Two tiers: (1) prescreen over the full population and for each patient with structured criteria
   (`population.prescreen`, < 5 s per trial); (2) per-criterion match on the platform for one
   consenting patient (minutes), started by `trial_match_start` with a confirm token.
 - Trial list: 10–20 real prostate-cancer trials (from the platform's trial search or a public

@@ -52,14 +52,21 @@ Rules that every handler follows:
 - **Observation dates.** For `checkin`, `scale_submit` and `ledger_add`, fill `observed_at` with the
   date the patient says. Omit it when no date was given to record today's server date. For check-ins
   and single facts, a leading ISO date or an unambiguous term such as 昨天, 昨晚 or 前天 in
-  `source_text` is used as a fallback when `observed_at` is absent. A correction without a new
+  An absent `observed_at` means today; the model fills the date from what the patient said (the date
+  table is in its context) and the server never parses the patient's words for a day. A correction without a new
   date retains the original date. An uploaded report uses its sampling date. All these dated
   fact-write receipts, including `already_recorded`, return `data.observed_at` and name that day
   in `say`.
 - **Numbers are always fresh.** Any result containing a number the patient may be told includes
   `as_of`; the descriptions tell the model to call the tool again rather than reuse numbers from
-  earlier turns. Results larger than 3,500 characters are truncated with `data.truncated: true`
-  (Mika spills > 4,000 chars to a file).
+  earlier turns. Results are never cut to a character budget (R18): the app's MCP client keeps long
+  results whole and the model's window is 1,000,000 tokens. Results are compact by design (summaries,
+  not raw sample arrays), and a list that could grow without bound is paged explicitly (`next_cursor`).
+- **Language judgement is the model's (R18).** No tool decides what a person meant from words: the
+  category of a memory, how he wants to be addressed (`mem_remember.address_as`), which remembered line
+  he means (exact `line_id`, else `status: choose` with all candidates), warning signs in a symptom
+  (`symptom_triage.red_flags`, `temperature_c`, `course`) and the day of an observation are fields the
+  model fills. Code checks only ids, ISO dates, numbers, units and enums.
 - **Forecast numbers are estimates**: any field from the placeholder model sits under a key ending
   in `_est` or inside an object with `"estimate": true`, and `say` uses the word 估计.
 - `card` (optional) is a card id the model may show by writing a fenced block
@@ -146,7 +153,7 @@ def register(name: str, handler) -> None
 # handler: async def handler(ctx: ToolContext, args: dict) -> dict
 #   returns {"data": {...}, "say"?: str, "card"?: "card_…", "as_of"?: iso, "warnings"?: [...]}
 #   raises ToolError(...) for errors (code from the list above); the transport builds the envelope,
-#   adds server_time/today, enforces request-id idempotency for writes and truncation.
+#   adds server_time/today, enforces request-id idempotency for writes.
 ```
 
 Each group exports a `HANDLERS` mapping. During route assembly the transport imports

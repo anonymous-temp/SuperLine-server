@@ -49,7 +49,7 @@
 | `xiaoyin.memory_add` | xiaoyin → patient | `{line_id, category, text_preview}` (preview ≤ 24 chars) |
 | `xiaoyin.memory_forget` | xiaoyin → patient | `{line_id}` |
 | `xiaoyin.task_done` | xiaoyin → patient | `{task: "booking"\|"reminder"\|"app_lookup"\|…, receipt_card}` |
-| `xiaoyin.news_push` | frontier → patient | `{item_id, title}` (only for P000043) |
+| `xiaoyin.news_push` | frontier → patient | `{item_id, title}` (any patient with a registered device) |
 | `frontier.publish` | frontier | `{item_id, title, relevant: n, pushed: n}` — potential matches in the population and actual inbox pushes in the poll that first publishes the item |
 | `trial.prescreen` | trial | `{trial_id, eligible: n}` (aggregate, one event per prescreen run) |
 | `trial.match_result` | trial → patient | `{trial_id, verdict: "eligible"\|"ineligible"\|"uncertain"}` |

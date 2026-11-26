@@ -54,7 +54,8 @@ tools/tool_choice passed through). The server forwards to DeepSeek
 device token is checked and replaced. Allowed models: `deepseek-flash` (default), `deepseek-chat`
 alias → `deepseek-flash`. Usage (prompt, completion, cached tokens) is logged per call and
 summed per day in `model_calls`; `GET /api/v1/usage` (operator) shows it. The request body limit is
-2 MB. Confirmation-token strings matching `cfm_[A-Za-z0-9_-]{32}` are redacted from the outgoing
+16 MiB, sized for DeepSeek's 1,000,000-token window (a full window JSON-escaped is about 8 MiB); the read
+timeout per chunk is 600 s for a near-full prefill. The proxy sets no `max_tokens` or context cap of its own. Confirmation-token strings matching `cfm_[A-Za-z0-9_-]{32}` are redacted from the outgoing
 payload, including tool arguments carried in history. For upstream 4xx/5xx the proxy preserves
 the HTTP status, returns a fixed Chinese JSON error, and logs only call metadata. A numeric
 `Retry-After` may be forwarded.
@@ -69,7 +70,8 @@ the HTTP status, returns a fixed Chinese JSON error, and logs only call metadata
 | `/m/foryou` | S4 | 给你看看: pushed news and trials, source links, "以后少推这类" |
 | `/m/api/*` | S4 (`superline/pages/`) | page data for the patient, page-token auth (`superline.auth.page_patient`) |
 | `/line/` | V1 + V2 | Operator-authenticated Line 星图 (3D) entry with 2D panels. Use `/line/?mode=2d` for flat mode. |
-| `/admin/` | S1 | operator console: clock (advance, rate), mint test confirm token, reset 周叔 to the seed, usage |
+| `/admin/` | S1 | operator console: clock (advance, rate), mint test confirm token, reset any patient (optionally from a seed file), usage |
+| `POST /admin/patients/{pid}/reseed` | S1 | operator JSON route: `{"seed": "<name>" \| null}` resets any patient and seeds him from `data/seed/patients/<name>.json` |
 | `/api/v1/*` | S1/S2/S3/C* | operator data APIs listed in 02, 05, 06 |
 
 Mobile pages: 360–430 px wide, system Chinese font stack, Mika body type (15.5 px) for a 68-year-old,

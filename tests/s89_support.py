@@ -67,10 +67,10 @@ def png():
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
 
 
-def upload(client, file_name="report.txt", content=None, mime="text/plain"):
+def upload(client, file_name="report.txt", content=None, mime="text/plain", headers=DEVICE):
     if content is None:
         content = REPORT.encode()
-    result = client.post("/app/v1/uploads", headers=DEVICE, files={"file": (file_name, content, mime)})
+    result = client.post("/app/v1/uploads", headers=headers, files={"file": (file_name, content, mime)})
     assert result.status_code == 201, result.text
     return result.json()
 

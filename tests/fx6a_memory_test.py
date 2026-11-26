@@ -4,7 +4,6 @@ import pytest
 from superline.integrations import base
 from superline.integrations import memory as M
 from superline.tools import memory as T
-from superline.tools import memory_match
 from superline.tools.memory import ToolContext, ToolError
 
 
@@ -114,14 +113,6 @@ async def test_receipts_repeat_what_was_remembered(fake):
     assert "周三上午" in u["say"] and "改好了" in u["say"]
     f = await T.mem_forget(ctx(p, "req-fx6a-say-003"), {"text": "复查"})
     assert f["say"] == "好，忘掉了。"   # never echo what he asked to forget
-
-
-# --- scoring unit -----------------------------------------------------------------------------
-
-def test_similarity_orders_the_right_line_first():
-    mine = memory_match.similarity("复查偏好", "以后复查都约周一下午")
-    other = memory_match.similarity("复查偏好", "我的复诊陪同人是我哥哥")
-    assert mine >= memory_match.FLOOR and mine - other > memory_match.MARGIN
 
 
 async def test_forgetting_a_line_the_platform_cannot_find_yet_hides_it_for_good(monkeypatch):

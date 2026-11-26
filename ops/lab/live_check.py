@@ -1,5 +1,6 @@
 """Lab live check against the running Super-Line server (reads tokens from the secrets dir; prints no secrets)."""
 import json, sys, time, urllib.request
+CHECK_PATIENT = __import__("os").environ.get("SUPERLINE_CHECK_PATIENT", "P400001")  # any patient id; none is built in
 S = "/root/superline/secrets"; B = "http://127.0.0.1:8791"
 dev = next(iter(json.load(open(f"{S}/devices.json")))); op = open(f"{S}/operator.token").read().strip()
 def req(method, path, body=None, auth=None, raw=False):
@@ -23,5 +24,5 @@ for name, args in [("today", {}), ("status_read", {}), ("mem_open", {}), ("mem_l
     summ = (json.dumps(sc.get("data") if ok else sc.get("error") if isinstance(sc, dict) else sc, ensure_ascii=False) or "")[:220]
     print(f"{name:16s} {st} ok={ok} {time.time()-t0:.1f}s {summ}")
 st, snap = req("GET", f"/api/v1/snapshot?k={op}"); print("snapshot", st, snap.get("totals") if isinstance(snap, dict) else snap, snap.get("levels") if isinstance(snap, dict) else "")
-st, card = req("GET", f"/api/v1/patients/P000043?k={op}"); print("patient card", st, list(card.keys())[:14] if isinstance(card, dict) else card)
+st, card = req("GET", f"/api/v1/patients/{CHECK_PATIENT}?k={op}"); print("patient card", st, list(card.keys())[:14] if isinstance(card, dict) else card)
 print("total", round(time.time() - t, 1), "s")

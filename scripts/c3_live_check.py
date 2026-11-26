@@ -19,6 +19,7 @@ import os
 import sys
 import time
 from pathlib import Path
+CHECK_PATIENT = __import__("os").environ.get("SUPERLINE_CHECK_PATIENT", "P400001")  # any patient id; none is built in
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -67,10 +68,10 @@ async def main() -> int:
 
     client = m.PlatformClient(m._creds_from_secret)
     ad = m.PlatformAdapter(client=client, store=store, poll_s=args.poll, on_report=keep)
-    existing = store.for_patient("P000043", args.trial)
+    existing = store.for_patient(CHECK_PATIENT, args.trial)
     if args.retry_failed and existing and existing[0]["status"] == "failed":
         store.update(existing[0]["job_id"], status="running")
-        existing = store.for_patient("P000043", args.trial)
+        existing = store.for_patient(CHECK_PATIENT, args.trial)
         log(f"re-opened failed job {existing[0]['job_id']} at phase {existing[0]['phase']}")
     open_ = [j for j in existing if j["status"] in ("queued", "running")]
     if open_:
@@ -81,9 +82,9 @@ async def main() -> int:
         jid = existing[0]["job_id"]
         log(f"job {jid} already {existing[0]['status']}; not starting a second match")
     else:
-        summary = cat.patient_summary("P000043")
+        summary = cat.patient_summary(CHECK_PATIENT)
         assert "周" not in summary and len(summary) <= 2000
-        r = await ad.start(summary, trial, patient="P000043")
+        r = await ad.start(summary, trial, patient=CHECK_PATIENT)
         jid = r["job_id"]
         log(f"started job {jid} for {args.trial}; summary {len(summary)} chars")
 

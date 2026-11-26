@@ -17,6 +17,7 @@ import httpx  # noqa: E402
 
 from superline.config import CONFIG  # noqa: E402
 from superline.integrations import memory as M  # noqa: E402
+CHECK_PATIENT = __import__("os").environ.get("SUPERLINE_CHECK_PATIENT", "P400001")  # any patient id; none is built in
 
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -49,7 +50,7 @@ async def main() -> int:
         # read-only: the real patient exists
         base = a._ensure_client().base_url
         r = await a._ensure_client().get("/records", params={"pageSize": 5},
-                                         headers={"Authorization": f"Bearer {a._key}", "X-Subject": "P000043"})
+                                         headers={"Authorization": f"Bearer {a._key}", "X-Subject": CHECK_PATIENT})
         check("P000043 GET /records is 200", r.status_code == 200, f"status {r.status_code}")
 
         r1 = await a.remember(subject, "他习惯早上六点起床", "habit", "我习惯早上六点起床，起来先喝一杯温水。",

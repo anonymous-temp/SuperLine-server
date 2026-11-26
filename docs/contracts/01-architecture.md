@@ -20,7 +20,7 @@ SQLite file (WAL mode). No other services.
 
 | Surface | Credential | Notes |
 |---|---|---|
-| MCP `/mcp` and app API `/app/v1/*` | `Authorization: Bearer <device token>` | `secrets/devices.json` maps token → patient id. 周叔's phone has one device token. |
+| MCP `/mcp` and app API `/app/v1/*` | `Authorization: Bearer <device token>` | `secrets/devices.json` maps token → patient id. Real users get ids outside the simulated cohort (e.g. `P400001`); nothing assumes which id is a demo. |
 | Model proxy `/v1/*` | same device token | see `08-app-and-web.md` |
 | Patient pages `/m/*` | `?t=<page token>` once, then cookie `sl_page` | page token = HMAC(device token, patient, expiry 12 h); minted by `GET /app/v1/page-link` |
 | Line 星图 `/line/`, admin `/admin/*`, operator APIs `/api/v1/*`, `/wm/v1/*` and star-map assets `/static/vendor/*` | `?k=<operator token>` once, then cookie `sl_op` | operator token in `secrets/operator.token` |
