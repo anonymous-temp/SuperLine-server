@@ -49,6 +49,7 @@ export class Panels {
   #fresh = new Map();
   #rows = new Map();
   #now = 0;
+  #history = false;
 
   constructor(roots, { onToggle }) {
     this.#roots = roots;
@@ -57,8 +58,10 @@ export class Panels {
 
   get hidden() { return this.#hidden; }
 
-  render(doc, now) {
+  /** `history`: a replay is drawing the past, so rows say the day and nothing glows by its arrival. */
+  render(doc, now, { history = false } = {}) {
     this.#now = now;
+    this.#history = history;
     this.#title(doc);
     this.#legend(doc);
     const all = ringLog(doc, Math.max(now, ...doc.events.map((event) => timeOf(event.at) ?? 0)));
@@ -143,13 +146,13 @@ export class Panels {
     this.#rows = new Map();
     const today = isoDay(now);
     for (const entry of entries) {
-      if (!first && !this.#seen.has(entry.key)) {
+      if (!first && !this.#history && !this.#seen.has(entry.key)) {
         this.#seen.add(entry.key);
         this.#fresh.set(entry.key, now);
       }
       const row = element('li', 'log-row');
       const date = parts(entry.at);
-      const when = isoDay(entry.at) === today ? clock.format(entry.at) : `${date.month}-${date.day}`;
+      const when = !this.#history && isoDay(entry.at) === today ? clock.format(entry.at) : `${date.month}-${date.day}`;
       const words = element('span', 'log-text');
       if (entry.word && entry.change !== 'recalled') words.append(element('b', 'log-word', entry.word), ' ');
       words.append(entry.text);

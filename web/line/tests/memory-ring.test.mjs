@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RING, angularDistance, layoutRing, linkPath, placeLabels, polar, replayClock, ringHit, sparkPath } from '../memory/ring-model.js';
-import { freshSignals, latestReport, merge, reportGroup, ringFigures, ringLog, ringSpec, without } from '../memory/memory-ring.js';
+import { asHistory, freshSignals, latestReport, merge, reportGroup, ringFigures, ringLog, ringSpec, without } from '../memory/memory-ring.js';
 
 const NOW = Date.parse('2026-05-10T12:00:00+08:00');
 const at = (day) => `2026-05-${String(day).padStart(2, '0')}T09:00:00+08:00`;
@@ -98,4 +98,9 @@ test('the log speaks the document verbs and a figure from a silent source is unk
   assert.equal(unread['记得的事'], null);
   assert.equal(unread['关联'], null);
   assert.equal(unread['化验指标'], 2);
+});
+
+test('a replay reads the document as history: each event at the day its cell stands for', () => {
+  const history = asHistory(doc());
+  assert.deepEqual(history.events.map((event) => [event.ref, event.at]), [['fact:1', at(3)]]);
 });

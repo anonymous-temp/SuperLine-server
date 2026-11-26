@@ -14,7 +14,7 @@
  *                        {type:'recall', id}
  *                        {type:'spin', degPerSecond}
  */
-import { birthOrder, freshSignals, latestReport, merge, reportGroup, ringSpec, timeOf, without } from './memory-ring.js';
+import { asHistory, birthOrder, freshSignals, latestReport, merge, reportGroup, ringSpec, timeOf, without } from './memory-ring.js';
 import { Panels, parts } from './panels.js';
 import { RingScene } from './ring-scene.js';
 
@@ -201,17 +201,21 @@ function replay({ seconds = 12 } = {}) {
       const later = full.nodes.filter((node) => (timeOf(node.at) ?? 0) > cutoff).map((node) => node.id);
       if (full.nodes.length - later.length !== shownCount) {
         shownCount = full.nodes.length - later.length;
-        panels.render(without(full, later), now());
+        panels.render(asHistory(without(full, later)), cutoff, { history: true });
       }
     },
     onEnd: () => {
+      app.classList.remove('replaying');
       showDate(null);
       byId('replay').textContent = '回放成长';
       panels.settle();
       panels.render(view(), now());
     },
   });
-  if (started) byId('replay').textContent = '停止回放';
+  if (started) {
+    app.classList.add('replaying');
+    byId('replay').textContent = '停止回放';
+  }
   return started;
 }
 

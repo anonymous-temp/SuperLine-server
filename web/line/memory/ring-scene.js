@@ -42,7 +42,7 @@ function tokenColour(name) {
 const HALO_VERTEX = `attribute float size; attribute float alpha; attribute vec3 tint; varying float vAlpha; varying vec3 vTint; uniform float ratio;
   void main(){ vAlpha = alpha; vTint = tint; gl_PointSize = size * ratio; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const HALO_FRAGMENT = `varying float vAlpha; varying vec3 vTint;
-  void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = (exp(-d * d * 9.0) + exp(-d * d * 2.2) * 0.45) * vAlpha; if (a < 0.003) discard; gl_FragColor = vec4(vTint * a, a); }`;
+  void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = (exp(-d * d * 9.0) + exp(-d * d * 2.2) * 0.45) * vAlpha * (1.0 - smoothstep(0.7, 1.0, d)); if (a < 0.003) discard; gl_FragColor = vec4(vTint * a, a); }`;
 const LINK_VERTEX = `attribute vec3 tint; attribute float along; attribute float seed; attribute float lit; attribute float flow; uniform float time;
   varying vec3 vTint; varying float vAlpha;
   void main(){ float band = flow > 0.5 ? pow(max(0.0, sin(6.2831853 * (along * 1.2 - time * 0.32 + seed))), 14.0) : 0.0;
@@ -229,7 +229,7 @@ export class RingScene {
     }
     this.#dial.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ticks), new THREE.LineBasicMaterial({ color: dim, transparent: true, opacity: 0.9 })));
     const wedge = new THREE.CircleGeometry(RING.cell - 0.02, 48, Math.PI / 2 - 0.55, 0.55);
-    this.#sweep = new THREE.Mesh(wedge, new THREE.MeshBasicMaterial({ color: this.#tone('hub'), transparent: true, opacity: 0.045, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.#sweep = new THREE.Mesh(wedge, new THREE.MeshBasicMaterial({ color: this.#tone('hub'), transparent: true, opacity: 0.028, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.#ring.add(this.#sweep);
     const loop = Array.from({ length: 48 }, (_, i) => new THREE.Vector3(Math.cos((i / 48) * TAU), Math.sin((i / 48) * TAU), 0));
     for (let i = 0; i < MAX_RIPPLES; i += 1) {
@@ -311,7 +311,9 @@ export class RingScene {
       const placed = layout.segments.find((segment) => segment.id === cell.spec.segment);
       if (!placed) continue;
       const spread = 0.06 + 0.11 * Math.sqrt(Math.min(1, (placed.a1 - placed.a0) / Math.PI));
-      for (let k = 0; k < perCell; k += 1) {
+      // A segment with few cells keeps a cloud one can still see.
+      const light = Math.max(perCell, Math.min(60, Math.ceil(90 / Math.max(1, placed.cells.length))));
+      for (let k = 0; k < light; k += 1) {
         const salt = `${cell.spec.id}#${k}`;
         const radius = spread * Math.sqrt(-2 * Math.log(Math.max(1e-6, unitHash(salt, 1)))) * 0.5;
         const theta = unitHash(salt, 2) * TAU;

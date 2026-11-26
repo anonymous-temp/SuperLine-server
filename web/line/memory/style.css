@@ -13,7 +13,9 @@
   --star-method: #a6f05a;
   --star-document: #2fe0b8;
   --star-entity: #8796ff;
-  --star-trial: #ff77c8;
+  --star-trial: #d38bff;
+  --star-visit: #ff8fb8;
+  --star-daily: #e9dcb6;
   --star-replaced: #8a90a0;
   --star-line-replaces: #ffb35c;
   --star-line-conflicts: #ff4d6a;
@@ -95,7 +97,8 @@ html.capture #side { top: 32px; }
 .figure-unit { margin-left: 6px; font-size: 13px; color: var(--text-3); }
 .figure-note { margin-top: 4px; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-#replay-date { position: absolute; left: 50%; bottom: 170px; transform: translateX(-50%); font-family: var(--font-mono); font-size: 26px; letter-spacing: 0.18em; color: var(--star-you); font-variant-numeric: tabular-nums; pointer-events: none; }
+#app.replaying #heat { opacity: 0.28; }
+#replay-date { position: absolute; left: 40px; bottom: 170px; font-family: var(--font-mono); font-size: 30px; letter-spacing: 0.18em; color: var(--star-you); font-variant-numeric: tabular-nums; pointer-events: none; }
 #tip { position: absolute; left: 0; top: 0; max-width: 300px; padding: 9px 12px; border: 1px solid var(--faint); border-radius: 8px; background: var(--star-panel); backdrop-filter: blur(10px); font-size: 14px; pointer-events: none; z-index: 3; }
 #tip small { display: block; margin-top: 3px; font-size: 12px; color: var(--text-3); }
 #status { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); padding: 8px 16px; border: 1px solid var(--faint); border-radius: 20px; background: var(--star-panel); font-size: 13px; color: var(--text-2); z-index: 3; }
@@ -120,7 +123,7 @@ html.capture #side { top: 32px; }
   .figure .panel-sub, .figure-note { display: none; }
   .figure-value { font-size: 34px; }
   .controls { right: 32px; top: 28px; }
-  #replay-date { bottom: 306px; }
+  #replay-date { left: auto; right: 32px; top: 90px; bottom: auto; font-size: 24px; }
 }
 
 /* A phone: the ring first, then the rest, scrolling. */

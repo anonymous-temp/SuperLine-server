@@ -9,7 +9,7 @@
  */
 
 const LINE_TONE = { replaces: 'line-replaces', 'rests-on': 'line-rests', links: 'line-relates' };
-const LINE_STRENGTH = { replaces: 0.85, 'rests-on': 0.34, links: 0.55 };
+const LINE_STRENGTH = { replaces: 0.85, 'rests-on': 0.55, links: 0.55 };
 /** A memory a conversation was handed in the last three days sends sparks of its own. */
 const RECENT_RECALL_MS = 3 * 86_400_000;
 
@@ -173,6 +173,18 @@ export function merge(doc, add) {
     nodes: upsert(doc.nodes, add.nodes),
     edges: upsert(doc.edges, (add.edges ?? []).map((edge) => ({ id: `${edge.type}:${edge.from}>${edge.to}`, ...edge }))),
     events: upsert(doc.events, add.events),
+  };
+}
+
+/** The document as history: each event at the moment its cell stands for, for a replay. */
+export function asHistory(doc) {
+  const nodes = new Map(doc.nodes.map((node) => [node.id, node]));
+  return {
+    ...doc,
+    events: doc.events.flatMap((event) => {
+      const at = nodes.get(event.ref)?.at;
+      return at && event.change !== 'recalled' ? [{ ...event, at }] : [];
+    }),
   };
 }
 
