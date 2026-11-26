@@ -556,7 +556,9 @@
      }
     },
     "required": [
-     "symptom"
+     "symptom",
+     "red_flags",
+     "course"
     ],
     "additionalProperties": true
    },

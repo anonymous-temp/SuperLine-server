@@ -98,9 +98,9 @@ class Population:
         rows = self.conn.execute("SELECT DISTINCT patient FROM facts WHERE status='active' AND source_kind != 'sim'")
         for (patient,) in rows.fetchall():
             if isinstance(patient, str) and ids.PATIENT_RE.match(patient):
-                self.place(patient)
+                self.place(patient, refresh_counts=False)
 
-    def place(self, patient, now=None):
+    def place(self, patient, now=None, *, refresh_counts=True):
         """Derive a patient's disease and state from his ledger and put him in the population.
 
         A cohort member's row is overwritten and becomes live; a real patient outside the cohort is kept as an
@@ -143,9 +143,10 @@ class Population:
                     changes["age"] = int(age)
                 for field, value in changes.items():
                     self._assign(index, event, field, value)
-            self.counters = Counters(self.arrays)
-            if hasattr(self, "group_counts"):
-                self.rebuild_groups()
+            if refresh_counts:
+                self.counters = Counters(self.arrays)
+                if hasattr(self, "group_counts"):
+                    self.rebuild_groups()
             self.external_revision += 1
         return spec
 

@@ -185,7 +185,9 @@ def _triage(patient, args):
     symptom = args["symptom"].strip()
     if not symptom:
         raise ledger.RuleError("invalid_argument", "请描述现在的症状")
-    flags = args.get("red_flags") or []
+    if not isinstance(args.get("red_flags"), list) or args.get("course") not in COURSE:
+        raise ledger.RuleError("invalid_argument", "请先核对危险信号和症状经过，再进行分诊。")
+    flags = args["red_flags"]
     unknown = [flag for flag in flags if flag not in RED_FLAGS]
     if unknown:
         raise ledger.RuleError("invalid_argument", "red_flags 的取值有误", allowed=sorted(RED_FLAGS))
