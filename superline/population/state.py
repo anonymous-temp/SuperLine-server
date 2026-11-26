@@ -48,6 +48,7 @@ class Population:
         self.external_revision = 0
         self._observed = {}
         self._text = {}
+        self.placed = {}
         from .layout import baseline_counts
 
         self.layout_counts = baseline_counts(arrays, array_day("2026-11-18"))
@@ -59,6 +60,9 @@ class Population:
         arrays["glucose_since"][high] = baseline_days[arrays["template"][high]] + arrays["date_shift"][high]
         self._restore()
         self.counters = Counters(arrays)
+        self.place_ledgered()
+        self.counters = Counters(arrays)
+        self.rebuild_groups()
         self.stream = Stream(self)
         self.unsubscribe = bus.subscribe(self.stream.receive)
         self.engine = Engine(self, seed)
@@ -78,6 +82,108 @@ class Population:
         if not 0 <= index < self.n:
             raise ValueError("Patient outside the population.")
         return index
+
+    def index_or_none(self, patient):
+        try:
+            return self.index(patient)
+        except ValueError:
+            return None
+
+    def is_live(self, patient):
+        index = self.index_or_none(patient) if isinstance(patient, str) and ids.PATIENT_RE.match(patient) else None
+        return bool(self.arrays["live"][index]) if index is not None else patient in self.placed
+
+    def place_ledgered(self):
+        """Place every patient with his own (non-simulated) ledger facts, from those facts."""
+        rows = self.conn.execute("SELECT DISTINCT patient FROM facts WHERE status='active' AND source_kind != 'sim'")
+        for (patient,) in rows.fetchall():
+            if isinstance(patient, str) and ids.PATIENT_RE.match(patient):
+                self.place(patient)
+
+    def place(self, patient, now=None):
+        """Derive a patient's disease and state from his ledger and put him in the population.
+
+        A cohort member's row is overwritten and becomes live; a real patient outside the cohort is kept as an
+        overlay star beside it. Returns the disease spec, or None when the ledger names no disease."""
+        from superline.wm import _service
+
+        now = now or clock.now()
+        index = self.index_or_none(patient)
+        data = self.state_of(patient) if index is not None else self.placed.get(patient, {})
+        spec, inputs, rows, _, _ = _service.context(patient, now, data=data)
+        if spec is None or inputs is None:
+            return None
+        a = self.arrays
+        weeks = inputs.week
+        age = next((float(f.value) for f in reversed(rows) if f.point == "x_age"
+                    and isinstance(f.value, (int, float))), None)
+        with self.lock:
+            if index is None:
+                doctor = self._doctor_for(spec, patient)
+                self.placed[patient] = {
+                    "patient": patient, "disease": spec.id, "dstate": inputs.level, "level": inputs.level
+                    if spec.state_field == "level" else None, "weeks_on": weeks, "age": age,
+                    "x_cea": getattr(inputs, "marker", None), "doctor_index": doctor,
+                }
+                self.external_revision += 1
+                return spec
+            event = {"id": bus.reserve_id(), "sim_time": clock.iso(now)}
+            with self.transaction():
+                changes = {"disease": spec.code, "live": True}
+                if spec.state_field != "level":
+                    changes[spec.state_field] = -1 if inputs.level is None else inputs.level
+                    changes["level"] = -1
+                    if weeks is not None:
+                        changes["tx_day"] = now.date().toordinal() - int(round(weeks * 7))
+                    if getattr(inputs, "marker", None) is not None:
+                        changes[spec.model["marker_points"]["primary"]] = float(np.float32(inputs.marker))
+                    if a["doctor_dept"][a["doctor"][index]] != DEPTS.index(spec.population["doctor_dept"]):
+                        changes["doctor"] = self._doctor_for(spec, patient)
+                if age is not None:
+                    changes["age"] = int(age)
+                for field, value in changes.items():
+                    self._assign(index, event, field, value)
+            self.counters = Counters(self.arrays)
+            if hasattr(self, "group_counts"):
+                self.rebuild_groups()
+            self.external_revision += 1
+        return spec
+
+    def _spec(self, i):
+        from superline.wm import specs
+        return specs.by_code(int(self.arrays["disease"][i]))
+
+    def _restate(self, i, patient, event):
+        """After a live fact, re-derive a non-level disease state from the patient's ledger."""
+        from superline.wm import _service
+
+        spec = self._spec(i)
+        _, inputs, *_ = _service.context(patient, clock.now(), data=self.state_of(patient))
+        if inputs is None:
+            return
+        before = self.group_of(i)
+        self._assign(i, event, spec.state_field, -1 if inputs.level is None else inputs.level)
+        if getattr(inputs, "marker", None) is not None:
+            self._assign(i, event, spec.model["marker_points"]["primary"], float(np.float32(inputs.marker)))
+        after = self.group_of(i)
+        if before != after:
+            self._event_changes.append(({}, {}, {}, None, (before, after)))
+
+    def group_of(self, i):
+        from .layout import groups
+        return int(groups(self.arrays, "disease", index=i))
+
+    def rebuild_groups(self):
+        from .layout import MODES, groups
+        self.group_counts = np.bincount(groups(self.arrays, "disease"), minlength=len(MODES["disease"])).tolist()
+
+    def _doctor_for(self, spec, patient):
+        a = self.arrays
+        dept = DEPTS.index(spec.population["doctor_dept"]) if "doctor_dept" in spec.population else None
+        candidates = np.flatnonzero(a["doctor_dept"] == dept) if dept is not None else np.arange(self.doctors)
+        if not len(candidates):
+            candidates = np.arange(self.doctors)
+        return int(candidates[ids.patient_num(patient) % len(candidates)])
 
     def _restore(self):
         self.conn.execute("CREATE INDEX IF NOT EXISTS population_transition_event ON transitions(event_id)")
@@ -149,9 +255,14 @@ class Population:
                     self._write(i, field, previous)
                 refresh_traits(self.arrays, slice(None))
                 self.counters = Counters(self.arrays)
+                self.rebuild_groups()
                 raise
             else:
-                for counts, current, fields, flow in self._event_changes:
+                for counts, current, fields, flow, group_flow in self._event_changes:
+                    if group_flow:
+                        self.group_counts[group_flow[0]] -= 1
+                        self.group_counts[group_flow[1]] += 1
+                        self.stream.group_flows[group_flow] += 1
                     for key, delta in counts.items():
                         self.stream.counts[key].update(delta)
                     for key, delta in current.items():
@@ -269,6 +380,7 @@ class Population:
             event["id"] = bus.reserve_id()
         event.setdefault("sim_time", clock.iso())
         counts, current, fields = {}, {}, {}
+        group_before = self.group_of(i)
         values = self._derive_values(i, values)
         for key, value in values.items():
             self._point(i, event, key, value, stamp, counts, current, fields)
@@ -310,7 +422,9 @@ class Population:
             {"point": key, "option": opt, "delta": delta}
             for key, options in counts.items() if key not in self.counters.moments for opt, delta in options.items()
         ]
-        self._event_changes.append((counts, current, fields, flow))
+        group_after = self.group_of(i)
+        self._event_changes.append((counts, current, fields, flow,
+                                    (group_before, group_after) if group_before != group_after else None))
         if not already_published:
             self._events.append(event)
         return event
@@ -336,10 +450,17 @@ class Population:
         """Return True once a live event has been journaled and published."""
         actor, target = event.get("actor") or {}, event.get("target") or {}
         patient = actor.get("id") if actor.get("type") == "patient" else target.get("id")
-        try:
-            i = self.index(patient or "")
-        except ValueError:
+        if not isinstance(patient, str) or not ids.PATIENT_RE.match(patient):
             return
+        i = self.index_or_none(patient)
+        if i is None:
+            # A real patient outside the cohort: his star sits beside it, placed from his ledger.
+            self.place(patient)
+            return False
+        if not self.arrays["live"][i] and (event.get("source") or "app") == "app":
+            # An app event means a real person now reports for this cohort member: his ledger drives him.
+            if self.place(patient) is None:
+                self.mark_live(patient)
         data = event.get("data") or {}
         values = {key: value for key, value in read_event_values(data).items()
                   if key in points.ALL and points.ALL[key].check(value) is None
@@ -377,6 +498,8 @@ class Population:
                     internal["visit_due"] = array_day(data["date"])
             result = self._apply(i, event, values, internal, stamp=mark, already_published=existing)
             self._journal.append((result["id"], i, patient, "@external", None, True, result["sim_time"]))
+            if self._spec(i).state_field != "level":
+                self._restate(i, patient, result)
             self.external_revision += 1
             if existing:
                 self._annotations.append((original, result))
@@ -397,11 +520,16 @@ class Population:
                 self._write(index, field, json.loads(old))
             refresh_traits(self.arrays, index)
             self.counters = Counters(self.arrays)
+            self.rebuild_groups()
             self.stream.invalidate()
             self.external_revision += 1
 
     def state_of(self, patient):
-        i = self.index(patient)
+        i = self.index_or_none(patient)
+        if i is None:
+            if patient in self.placed:
+                return self._overlay_state(patient)
+            raise ValueError("Patient outside the population.")
         a = self.arrays
         fields = {key: self.value(i, key) for key in (*CHOICES, *NUMERIC)}
         fields.update({key: val for (index, key), val in self._text.items() if index == i and val is not None})
@@ -416,7 +544,24 @@ class Population:
             "diagnosed_at": iso_day(a["dx_day"][i]), "surgery_at": iso_day(surgery), "drug_started_at": iso_day(a["drug_day"][i]),
             "live": bool(a["live"][i]), "doctor": ids.doctor(int(a["doctor"][i]) + 1),
             **{key: self._read(i, key) for key in ("k_recovery", "adherence", "engagement")},
+            **self._disease_fields(i),
         }
+
+    def _disease_fields(self, i):
+        a = self.arrays
+        spec = self._spec(i)
+        tx = int(a["tx_day"][i])
+        dstate = int(a["dstate"][i])
+        return {"disease": spec.id if spec else None, "dstate": dstate if dstate >= 0 else None,
+                "weeks_on": max(0.0, (clock.today().toordinal() - tx) / 7) if tx else None}
+
+    def _overlay_state(self, patient):
+        row = self.placed[patient]
+        return {"patient": patient, "points": {}, "level": row.get("level"), "stage": None, "regimen": None,
+                "ecog": None, "metastatic": None, "age": row.get("age"), "months_since_surgery": None,
+                "live": True, "doctor": ids.doctor(row["doctor_index"] + 1), "disease": row["disease"],
+                "dstate": row.get("dstate"), "weeks_on": row.get("weeks_on"), "overlay": True,
+                **({"x_cea": row["x_cea"]} if row.get("x_cea") is not None else {})}
 
     def doctor(self, i):
         a = self.arrays
@@ -461,6 +606,7 @@ class Population:
             "seq": self.stream.seq, "sim_time": now, "rate": clock.rate(), "server_time": now, "today": now[:10],
             "portrait": {key: portrait[key] for key in ("updatedAt", "totalPatients", "distributions", "numericStats")},
             **{key: portrait[key] for key in ("counts", "field_counts", "current")},
-            "levels": self.level_counts(), "totals": self.stream.totals(), "beacons": self.beacons(),
+            "levels": self.level_counts(), "groups": list(self.group_counts), "totals": self.stream.totals(),
+            "beacons": self.beacons(),
             "recent_events": bus.recent(100),
         }

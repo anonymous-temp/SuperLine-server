@@ -5,7 +5,7 @@ import numpy as np
 
 from superline import clock
 from .generate import CHOICES, DEPTS, LEAK_AMOUNTS, PAD_COUNTS, iso_day
-from superline.wm import weekly_transition_vec
+from superline import wm
 
 DAY_SECONDS = 86_400
 EVENT_RATE = .5 / DAY_SECONDS
@@ -22,6 +22,8 @@ class Engine:
     def __init__(self, state, seed):
         self.state = state
         self.rng = np.random.default_rng(seed)
+        # A separate stream keeps each disease's draws independent of the others' cohort sizes.
+        self.course_rng = np.random.default_rng([seed, 9])
         self.cdf = np.cumsum(state.arrays["engagement"], dtype=np.float64)
         self.cursor = clock.now()
         self.week_epoch = datetime(2026, 11, 18, tzinfo=clock.TZ).date().toordinal()
@@ -29,9 +31,46 @@ class Engine:
     def sample(self, size):
         return self.cdf.searchsorted(self.rng.random(size) * self.cdf[-1])
 
+    def _spec_event(self, index, roll, at, spec):
+        """Ordinary events of a disease whose spec lists them (kind, share, wording)."""
+        a = self.state.arrays
+        emit = self.state.event
+        day = at.date().toordinal()
+        threshold = 0.0
+        for row in spec.population["events"]:
+            threshold += row["share"]
+            if roll >= threshold:
+                continue
+            kind = row["kind"]
+            if kind == "patient.medication":
+                emit(index, kind, {"drug": row["drug"], "route": row["route"]}, at=at, text=row["text"],
+                     internal={"checkin_day": day, "missed_since": 0},
+                     beacon={"kind": "missed_checkins", "on": False} if a["missed_since"][index] else None)
+            elif kind == "patient.lab":
+                old = self.state.value(index, row["point"])
+                value = round(float(max(0.1, (old if old is not None else 3.0) * np.exp(self.rng.normal(0, .08)))), 1)
+                emit(index, kind, {"panel": row["panel"], "items": [
+                    {"point": row["point"], "value": value, "unit": row["unit"]}]}, at=at, text=row["text"])
+            elif kind == "patient.adverse":
+                terms = row["terms"]
+                emit(index, kind, {"term": terms[int(self.rng.integers(len(terms)))], "grade": 1}, at=at,
+                     text=row["text"])
+            return
+        doctor_dept = DEPTS[a["doctor_dept"][a["doctor"][index]]]
+        if (due := a["visit_due"][index]) > 0 and due <= day and roll < threshold + .25:
+            emit(index, "patient.visit", {"type": "attended", "dept": doctor_dept, "date": iso_day(day)}, at=at,
+                 text="完成了复诊", internal={"visit_due": day + 28, "overdue_since": 0},
+                 beacon={"kind": "overdue_visit", "on": False} if a["overdue_since"][index] else None)
+        else:
+            emit(index, "doctor.reply", {"topic": "随访"}, at=at, text="回复了随访消息")
+
     def _ordinary(self, index, roll, at):
         a = self.state.arrays
         if a["live"][index] or a["dx_day"][index] > at.date().toordinal():
+            return
+        spec = self.state._spec(index)
+        if spec is not None and spec.population.get("events"):
+            self._spec_event(index, roll, at, spec)
             return
         emit = self.state.event
         day = at.date().toordinal()
@@ -139,9 +178,47 @@ class Engine:
 
     def weekly(self, at):
         a = self.state.arrays
-        indices = np.flatnonzero(~a["live"] & (a["level"] >= 0)
+        for spec in wm.specs.specs():
+            if spec.kind == "log_decay":
+                yield from self._weekly_levels(at, spec)
+            else:
+                yield from self._weekly_course(at, spec)
+
+    def _weekly_course(self, at, spec):
+        """Each member moves by the spec's weekly hazards; the marker drifts by state without an event."""
+        a = self.state.arrays
+        day = at.date().toordinal()
+        field = spec.state_field
+        indices = np.flatnonzero(~a["live"] & (a["disease"] == spec.code) & (a[field] >= 0) & (a["tx_day"] > 0))
+        if not len(indices):
+            return
+        weeks_on = (day - a["tx_day"][indices]) / 7
+        old = a[field][indices]
+        new = wm.population_step(spec, old, weeks_on, self.course_rng)
+        marker = spec.model["marker_points"]["primary"]
+        rule = spec.model["marker"]
+        progression = spec.state_index("progression")
+        drift = np.where(new == progression, np.log(2) / rule["progression_doubling_weeks"]["median"], 0.0)
+        values = a[marker][indices].astype(np.float64)
+        moved = np.isfinite(values)
+        a[marker][indices[moved]] = np.maximum(0.1, values[moved] * np.exp(
+            drift[moved] + rule["noise_sigma"] * self.course_rng.standard_normal(np.count_nonzero(moved)))).astype(np.float32)
+        changed = new != old
+        moves = list(zip(indices[changed], new[changed]))
+        words = {i: state["zh"] for i, state in enumerate(spec.states)}
+        for start in range(0, len(moves), CHUNK_SIZE):
+            with self.state.transaction():
+                for i, state in moves[start:start + CHUNK_SIZE]:
+                    self.state.event(int(i), "patient.state", {"disease": spec.id, "state": spec.states[state]["id"]},
+                                     at=at, text=f"病情评估为{words[int(state)]}", values={},
+                                     internal={field: int(state)})
+            yield
+
+    def _weekly_levels(self, at, spec):
+        a = self.state.arrays
+        indices = np.flatnonzero(~a["live"] & (a["disease"] == spec.code) & (a["level"] >= 0)
                                  & (a["surgery_day"] > 0) & (a["surgery_day"] < at.date().toordinal()))
-        new = weekly_transition_vec(a["level"][indices], a["k_recovery"][indices], a["adherence"][indices], self.rng)
+        new = wm.transition(spec).step(a["level"][indices], a["k_recovery"][indices], a["adherence"][indices], self.rng)
         moved = new != a["level"][indices]
         moves = list(zip(indices[moved], new[moved]))
         for start in range(0, len(moves), CHUNK_SIZE):

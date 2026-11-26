@@ -3,7 +3,7 @@ from collections import Counter, defaultdict, deque
 from random import Random
 from time import monotonic, time_ns
 
-from superline import clock, ids
+from superline import clock
 from .counters import MOMENTS
 
 LIMIT = 200
@@ -34,6 +34,7 @@ class Stream:
         self.current = defaultdict(Counter)
         self.fields = Counter()
         self.flows = Counter()
+        self.group_flows = Counter()
 
     def receive(self, event):
         with self.state.lock:
@@ -51,8 +52,8 @@ class Stream:
             if event["kind"] == "xiaoyin.memory_forget":
                 self.daily["memory_forgotten_today"] += 1
         self.size += 1
-        if (event["kind"].startswith(PRIORITY_PREFIXES) or event["actor"]["id"] == ids.ZHOU
-                or (event.get("target") or {}).get("id") == ids.ZHOU):
+        if (event["kind"].startswith(PRIORITY_PREFIXES) or self.state.is_live(event["actor"]["id"])
+                or self.state.is_live((event.get("target") or {}).get("id"))):
             self.priority.append(event)
             return
         self.regular_count += 1
@@ -73,7 +74,7 @@ class Stream:
             self._seal()
 
     def _seal(self):
-        if not self.size and not self.counts and not self.current and not self.flows:
+        if not self.size and not self.counts and not self.current and not self.flows and not self.group_flows:
             return
         # Select the priority events first, then fill the final frame with reservoir samples.
         priority_frames = max(1, (len(self.priority) + LIMIT - 1) // LIMIT)
@@ -102,6 +103,8 @@ class Stream:
                 "field_counts": dict(self.fields) if first else {},
                 "levels": self.state.level_counts(),
                 "flows": [[old, new, n] for (old, new), n in self.flows.items()] if first else [],
+                "groups": list(self.state.group_counts),
+                "group_flows": [[old, new, n] for (old, new), n in self.group_flows.items()] if first else [],
                 "totals": self.totals(),
             })
         self._clear()

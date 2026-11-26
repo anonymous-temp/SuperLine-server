@@ -1,0 +1,352 @@
+{
+  "id": "nsclc_egfr_tki",
+  "order": 1,
+  "name": {
+    "zh": "肺癌 · EGFR 靶向治疗",
+    "en": "EGFR-mutant NSCLC on first-line osimertinib"
+  },
+  "short": {
+    "zh": "肺癌",
+    "en": "Lung"
+  },
+  "identify": {
+    "note": "Ledger or cohort points that this condition records, with weights; the best score at or above min_score names the disease.",
+    "min_score": 3,
+    "points": {
+      "x_cyfra211": 3,
+      "x_cea": 1,
+      "x_nse": 1
+    }
+  },
+  "states": [
+    {
+      "id": "response",
+      "zh": "缓解",
+      "en": "Response"
+    },
+    {
+      "id": "stable",
+      "zh": "稳定",
+      "en": "Stable"
+    },
+    {
+      "id": "progression",
+      "zh": "进展",
+      "en": "Progression"
+    }
+  ],
+  "outcome": {
+    "id": "cea",
+    "zh": "CEA",
+    "en": "CEA",
+    "unit": "ng/mL",
+    "points": [
+      "x_cea"
+    ],
+    "upper_normal": 5.0,
+    "display": {
+      "lo": 0.8,
+      "hi": 120,
+      "log": true,
+      "decimals": 1
+    }
+  },
+  "goal": {
+    "id": "progression_free",
+    "kind": "keep",
+    "states": [
+      "response",
+      "stable"
+    ],
+    "zh": "保持无进展",
+    "en": "Remain progression-free",
+    "achieved": {
+      "zh": "仍无进展"
+    },
+    "pending": {
+      "zh": "出现进展"
+    },
+    "headline": {
+      "zh": "{weeks} 周仍无进展 {value}%",
+      "unit": "percent"
+    }
+  },
+  "time_on": {
+    "zh": "用药周数",
+    "anchor": "first_marker",
+    "note": "Without a structured start date the first marker on record marks the start of treatment."
+  },
+  "horizon": {
+    "default": 52,
+    "max": 104,
+    "ring_weeks": 4
+  },
+  "model": {
+    "kind": "markov_marker",
+    "version": "0.2.0",
+    "note": "Progression timing is calibrated to published FLAURA medians; state-mixing, marker kinetics and action effects are placeholder values set by direction.",
+    "marker_points": {
+      "primary": "x_cea",
+      "secondary": [
+        "x_cyfra211",
+        "x_nse"
+      ]
+    },
+    "progression": {
+      "distribution": "weibull",
+      "shape": 1.46,
+      "scale_weeks": 105.6,
+      "calibration": "Weibull fitted to FLAURA osimertinib median PFS 18.9 months and an approximately 70% 12-month PFS read from the published Kaplan-Meier curve (scale 24.3 months = 105.6 weeks, shape 1.46).",
+      "source": "flaura_pfs",
+      "state_multiplier": {
+        "response": 0.8,
+        "stable": 1.6
+      },
+      "multiplier_note": "Direction only: stable disease carries a higher progression hazard than response; normalised so the cohort median stays near 18.9 months."
+    },
+    "mixing": {
+      "response_to_stable": 0.012,
+      "stable_to_response": 0.008
+    },
+    "marker": {
+      "noise_sigma": 0.07,
+      "response_reversion": 0.18,
+      "stable_drift": 0.0,
+      "progression_doubling_weeks": {
+        "median": 9.0,
+        "sigma": 0.35
+      },
+      "trend_weight": 0.5,
+      "source": "cea_rise"
+    },
+    "current_state": {
+      "response_drop": 0.5,
+      "rise_from_nadir": 0.3,
+      "progression_ratio_upper_normal": 2.0,
+      "max_progression_probability": 0.6,
+      "response_share": {
+        "clear": 0.85,
+        "rising": 0.55,
+        "otherwise": 0.3
+      },
+      "min_trend_days": 14
+    },
+    "marker_hazard": {
+      "reference_doubling_weeks": 12.0,
+      "hr_at_reference": 1.8,
+      "max_hr": 4.0,
+      "source": "cea_rise",
+      "note": "A rising CEA raises the progression hazard; the cohort study reports HR 5.77 only for CEA at least 16.2 times the upper limit, so this smaller graded effect is set by direction."
+    },
+    "adverse": {
+      "grade3_weekly": 0.0059,
+      "source": "flaura_ae",
+      "calibration": "34% grade >=3 adverse events over a median exposure of 16.2 months gives a weekly hazard of 0.0059."
+    },
+    "starting_ratio": {
+      "response": 0.8,
+      "source": "flaura_orr"
+    }
+  },
+  "actions": [
+    {
+      "id": "adherence",
+      "kind": "choice",
+      "zh": "服药",
+      "default": "on_time",
+      "options": [
+        {
+          "value": "on_time",
+          "zh": "按时服药",
+          "progression_hr": 1.0
+        },
+        {
+          "value": "missed",
+          "zh": "常漏服",
+          "progression_hr": 1.45
+        }
+      ],
+      "source": "direction"
+    },
+    {
+      "id": "follow_up_weeks",
+      "kind": "choice",
+      "zh": "复查间隔",
+      "default": 4,
+      "options": [
+        {
+          "value": 4,
+          "zh": "4 周复查"
+        },
+        {
+          "value": 8,
+          "zh": "8 周复查"
+        }
+      ],
+      "effect": "detection",
+      "source": "direction",
+      "note": "Changes when a progression is found, not the disease itself."
+    },
+    {
+      "id": "smoking",
+      "kind": "choice",
+      "zh": "吸烟",
+      "default": "unchanged",
+      "options": [
+        {
+          "value": "unchanged",
+          "zh": "照旧",
+          "progression_hr": 1.0
+        },
+        {
+          "value": "quit",
+          "zh": "戒烟",
+          "progression_hr": 0.88
+        }
+      ],
+      "source": "direction"
+    },
+    {
+      "id": "dose",
+      "kind": "choice",
+      "zh": "剂量",
+      "default": "standard",
+      "options": [
+        {
+          "value": "standard",
+          "zh": "80 mg 每日",
+          "progression_hr": 1.0,
+          "adverse_factor": 1.0
+        },
+        {
+          "value": "reduced",
+          "zh": "减量 40 mg",
+          "progression_hr": 1.08,
+          "adverse_factor": 0.5
+        }
+      ],
+      "source": "direction"
+    }
+  ],
+  "forks": [
+    {
+      "zh": "常漏服",
+      "scenario": {
+        "adherence": "missed"
+      }
+    },
+    {
+      "zh": "8 周复查",
+      "scenario": {
+        "follow_up_weeks": 8
+      }
+    }
+  ],
+  "peers": {
+    "match_on": [
+      "weeks_on",
+      "age",
+      "state",
+      "marker_log"
+    ],
+    "scales": [
+      12,
+      10,
+      null,
+      1.0
+    ],
+    "of_point": "x_cea"
+  },
+  "population": {
+    "share": 0.25,
+    "state_field": "dstate",
+    "age": {
+      "mean": 62,
+      "sd": 9,
+      "bounds": [
+        35,
+        86
+      ]
+    },
+    "weeks_on": {
+      "max": 120
+    },
+    "marker": {
+      "baseline_median": 9.0,
+      "baseline_sigma": 1.0,
+      "nadir_median": 2.6,
+      "nadir_sigma": 0.45,
+      "response_halving_weeks": 3.5
+    },
+    "secondary_marker": {
+      "point": "x_cyfra211",
+      "nadir_median": 2.4,
+      "nadir_sigma": 0.4
+    },
+    "doctor_dept": "肿瘤内科",
+    "events": [
+      {
+        "kind": "patient.medication",
+        "share": 0.4,
+        "drug": "奥希替尼片",
+        "route": "oral",
+        "text": "记录了服药"
+      },
+      {
+        "kind": "patient.lab",
+        "share": 0.12,
+        "point": "x_cea",
+        "panel": "肿瘤标志物",
+        "unit": "ng/mL",
+        "text": "完成了肿瘤标志物检查"
+      },
+      {
+        "kind": "patient.adverse",
+        "share": 0.06,
+        "terms": [
+          "皮疹",
+          "腹泻",
+          "甲沟炎",
+          "口腔溃疡"
+        ],
+        "text": "记录了随访症状"
+      }
+    ]
+  },
+  "regimen": [
+    {
+      "name": "奥希替尼 80 mg 每日 1 次"
+    }
+  ],
+  "sources": [
+    {
+      "id": "flaura_pfs",
+      "text": "Soria JC et al. Osimertinib in untreated EGFR-mutated advanced NSCLC (FLAURA). N Engl J Med 2018;378:113-125. Median PFS 18.9 vs 10.2 months, HR 0.46.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/29151359/"
+    },
+    {
+      "id": "flaura_os",
+      "text": "Ramalingam SS et al. Overall survival with osimertinib in untreated EGFR-mutated advanced NSCLC. N Engl J Med 2020;382:41-50. Median OS 38.6 vs 31.8 months.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/31751012/"
+    },
+    {
+      "id": "flaura_ae",
+      "text": "FLAURA primary analysis: grade >=3 adverse events 34% with osimertinib vs 45% with comparator EGFR-TKIs (42% vs 47% at the final OS analysis).",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/29151359/"
+    },
+    {
+      "id": "flaura_orr",
+      "text": "FLAURA: objective response rate about 80% with osimertinib.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/29151359/"
+    },
+    {
+      "id": "cea_rise",
+      "text": "Elevated serum CEA levels are associated with the explosive progression of lung adenocarcinoma harboring EGFR mutations. BMC Cancer 2017;17:484. CEA rose with progression under EGFR-TKIs; CEA >=16.2x the upper limit associated with early progression (HR 5.77).",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5512835/"
+    },
+    {
+      "id": "direction",
+      "text": "Placeholder value set by expected direction; not fitted to data."
+    }
+  ]
+}

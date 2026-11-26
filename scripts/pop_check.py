@@ -21,6 +21,14 @@ def present(arrays, point):
     return np.any(arrays[f"ever:{point}"], axis=0)
 
 
+def portrait_rows(arrays):
+    """The rows the portrait describes: other diseases carry the template sentinel 255."""
+    keep = arrays["template"] != 255
+    if keep.all():
+        return arrays
+    return {key: value[..., keep] if value.shape[-1:] == keep.shape else value for key, value in arrays.items()}
+
+
 def latest(arrays, point, value):
     return arrays[point] == points.ALL[point].options.index(value)
 
@@ -39,6 +47,7 @@ def recompute(arrays):
 
 
 def compare_portrait(arrays):
+    arrays = portrait_rows(arrays)
     n = len(arrays["template"])
     checks = []
     for row in SOURCE["distributions"]:
@@ -114,6 +123,7 @@ def rule_masks(a):
 
 
 def rule_totals(arrays):
+    arrays = portrait_rows(arrays)
     masks = rule_masks(arrays)
     checks = {key: int(mask.sum()) for key, mask in masks.items()}
     checks["all rules"] = int(np.logical_and.reduce(list(masks.values())).sum())
@@ -127,6 +137,7 @@ def main():
     with np.load(args.cache, allow_pickle=False) as cache:
         arrays = {key: cache[key] for key in cache.files if key.startswith(("ever:", "point_")) or
                   key in {"template", "date_shift", "dx_day", "surgery_day"}}
+    arrays = portrait_rows(arrays)
     mismatches = compare_portrait(arrays)
     n = len(arrays["template"])
     print(f"Portrait: {len(mismatches)} differences across 154 points")

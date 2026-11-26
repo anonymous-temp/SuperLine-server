@@ -35,9 +35,11 @@ def test_scaled_portrait_and_coherence():
     assert compare_portrait(scaled) == []
     reference = rule_totals(small)
     actual = rule_totals(scaled)
-    assert all(passed * 200 <= actual[name] for name, passed in reference.items())
+    copies = np.count_nonzero(scaled["template"] != 255) // 100
+    assert copies == 150  # the portrait disease's data-set share of the cohort
+    assert all(passed * copies <= actual[name] for name, passed in reference.items())
     assert scaled["doctor_load"].sum() == 20_000
-    assert np.count_nonzero(scaled["live"]) == 1
+    assert np.count_nonzero(scaled["live"]) == 0  # nobody is live until his own ledger places him
 
 
 def external(point, value, **data):
@@ -239,6 +241,7 @@ async def test_application_startup_advance_and_engine_switch(tmp_path, monkeypat
     async with service.router.lifespan_context(service):
         assert population.snapshot()["totals"]["patients"] == 200
         run = population.get_state()
+        population.mark_live("P000043")
         before = bus.recent()
         clock.set_rate(30)
         _, new = await clock.advance(days=8)
@@ -247,7 +250,8 @@ async def test_application_startup_advance_and_engine_switch(tmp_path, monkeypat
         assert len(bus.recent()) > len(before)
         assert run.conn.execute("SELECT count(*) FROM facts WHERE source_kind='sim'").fetchone()[0] > 0
         assert run.conn.execute("SELECT count(*) FROM transitions WHERE field='level'").fetchone()[0] > 0
-        assert not run.conn.execute("SELECT 1 FROM transitions WHERE patient='P000043'").fetchone()
+        # A live patient is driven by his own records only; the simulation never moves him.
+        assert not run.conn.execute("SELECT 1 FROM transitions WHERE patient='P000043' AND field != 'live'").fetchone()
 
     settings.engine = False
     async with service.router.lifespan_context(service):
@@ -291,16 +295,17 @@ def test_cache_reuse_and_generator_version(tmp_path, monkeypatch):
 
 def test_engine_52_weeks_matches_world_model(runtime):
     from datetime import timedelta
-    from superline.wm import weekly_transition_vec
+    from superline import wm
+    prostate = wm.specs.get("prostate_post_rp")
 
     arrays = runtime.arrays
     expected = arrays["level"].copy()
     rng = np.random.default_rng(20261118)
     for week in range(1, 53):
         at = clock.now() + timedelta(weeks=week)
-        eligible = (~arrays["live"] & (expected >= 0) & (arrays["surgery_day"] > 0)
+        eligible = (~arrays["live"] & (arrays["disease"] == prostate.code) & (expected >= 0) & (arrays["surgery_day"] > 0)
                     & (arrays["surgery_day"] < at.date().toordinal()))
-        expected[eligible] = weekly_transition_vec(
+        expected[eligible] = wm.transition(prostate).step(
             expected[eligible], arrays["k_recovery"][eligible], arrays["adherence"][eligible], rng)
         for _ in runtime.engine.weekly(at):
             pass

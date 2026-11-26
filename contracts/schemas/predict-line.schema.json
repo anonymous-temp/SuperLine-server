@@ -32,6 +32,16 @@
      "paths": {
       "type": "array",
       "maxItems": 200
+     },
+     "hits": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      }
      }
     }
    }
