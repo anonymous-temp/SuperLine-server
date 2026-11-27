@@ -41,6 +41,16 @@ class Config:
     wm_delay_ms: int = field(default_factory=lambda: int(_env("SUPERLINE_WM_DELAY_MS", "0")))
     engine: bool = field(default_factory=lambda: _env("SUPERLINE_ENGINE", "1") == "1")
 
+    enrollment_enabled: bool = field(default_factory=lambda: _env("SUPERLINE_ENROLLMENT_ENABLED", "1") == "1")
+    enrollment_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_ENROLLMENT_PER_IP_HOUR", "10")))
+    enrollment_per_day: int = field(default_factory=lambda: int(_env("SUPERLINE_ENROLLMENT_PER_DAY", "1000")))
+    recovery_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_RECOVERY_PER_IP_HOUR", "20")))
+    recovery_per_code_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_RECOVERY_PER_CODE_HOUR", "5")))
+
+    @property
+    def backups_dir(self) -> Path:
+        return Path(_env("SUPERLINE_BACKUPS_DIR", str(self.home.parent / "backups")))
+
     def __post_init__(self) -> None:
         bases = _env("SUPERLINE_PUBLIC_BASES", self.public_base)
         self.public_bases = tuple(base.strip().rstrip("/") for base in bases.split(",") if base.strip())

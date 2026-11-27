@@ -929,20 +929,28 @@ async def poll_once(force: bool = False) -> list[dict]:
     new = upsert_items(_in_window(items, clock.real.now(), FEED_DAYS))
     pushed_by_item: dict[str, int] = {}
     # Every patient with a registered device gets his own push cycle and relevance checks.
-    from ..auth import device_patients
+    from ..account_deletion import patient_work
+    from ..auth import device_patients, static_device_patients
 
+    from ..installations import page_key
+
+    legacy = static_device_patients()
     live = device_patients()
     for p in live:
         try:
-            for push in await push_cycle(p):
-                pushed_by_item[push["item_id"]] = pushed_by_item.get(push["item_id"], 0) + 1
+            if p in legacy or page_key(p):
+                with patient_work(p):
+                    for push in await push_cycle(p):
+                        pushed_by_item[push["item_id"]] = pushed_by_item.get(push["item_id"], 0) + 1
         except Exception:
             log.exception("push cycle failed")
     for it in new:
         publish_event(it, pushed_by_item.get(it["item_id"], 0))
     for p in live:
         try:
-            await backfill_facts(p)
+            if p in legacy or page_key(p):
+                with patient_work(p):
+                    await backfill_facts(p)
         except Exception:
             log.exception("facts backfill failed")
     return new

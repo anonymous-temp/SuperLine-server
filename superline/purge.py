@@ -59,7 +59,7 @@ def plan(conn: sqlite3.Connection, patient: str) -> dict:
             "uploads": sorted(doc for doc in keys["doc_id"] if DOC_ID.fullmatch(doc))}
 
 
-def purge(conn: sqlite3.Connection, patient: str, *, uploads_dir: Path | None = None) -> dict:
+def purge(conn: sqlite3.Connection, patient: str, *, uploads_dir: Path | None = None, rotate_page_key=True) -> dict:
     """Delete the patient's rows (children first) inside the caller's transaction and return the plan executed.
     Upload files are removed from `uploads_dir` when it is given."""
     found = plan(conn, patient)
@@ -84,7 +84,7 @@ def purge(conn: sqlite3.Connection, patient: str, *, uploads_dir: Path | None = 
             if kept != decisions:
                 conn.execute("UPDATE frontier_items SET relevance_json=? WHERE item_id=?", (json.dumps(kept), item_id))
     # Change only this subject's legacy link-signing key. Other signed patient links stay valid.
-    if "page_key_rotations" in tables:
+    if rotate_page_key and "page_key_rotations" in tables:
         conn.execute("INSERT OR REPLACE INTO page_key_rotations VALUES (?, hex(randomblob(32)))", (patient,))
     if uploads_dir is not None:
         for doc in found["uploads"]:

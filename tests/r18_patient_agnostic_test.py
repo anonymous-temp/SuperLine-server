@@ -164,26 +164,28 @@ def test_tool_results_are_not_cut_to_a_character_budget(client, s1_home):
     assert len(result["content"][0]["text"]) > 3500 and "truncated" not in body["data"]
 
 
-def test_private_apk_binds_distinct_installations_to_empty_slots(client, s1_home):
-    import hmac
-    import uuid
-    grant = "enroll_private"
-    (s1_home / "test-credentials" / "enrollment.json").write_text(json.dumps({
-        "grant": grant, "reserved": ["P800001", "P800002"]}))
+def test_existing_private_apk_installations_keep_their_accounts(client):
+    from superline import auth, installations
 
     def handset():
-        nonce = str(uuid.uuid4())
-        signature = hmac.digest(grant.encode(), nonce.encode(), "sha256").hex()
-        return {"Authorization": f"Bearer sl1.{nonce}.{signature}"}
+        import secrets
+        import uuid
 
-    a, b = handset(), handset()
-    for device, owner in ((a, "P800001"), (b, "P800002"), (a, "P800001")):
+        token = f"sl1.{uuid.uuid4()}.{secrets.token_hex(32)}"
+        return token, {"Authorization": f"Bearer {token}"}
+
+    with db.tx() as conn:
+        patients = []
+        for owner in ("P800001", "P800002"):
+            token, headers = handset()
+            conn.execute("INSERT INTO installations(digest,owner) VALUES (?,?)", (installations.digest(token), owner))
+            patients.append((headers, owner))
+    for device, owner in patients:
         assert client.get("/app/v1/bootstrap", headers=device).json()["patient"]["id"] == owner
         url = client.get("/app/v1/page-link?page=memory", headers=device).json()["url"]
-        from superline.auth import check_page_token
-        assert check_page_token(url.split("?t=")[1]) == owner
-    assert client.get("/app/v1/bootstrap", headers=handset()).status_code == 401
-    assert client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer " + grant}).status_code == 401
+        assert auth.check_page_token(url.split("?t=")[1]) == owner
+        assert client.get("/app/v1/account/recovery-code", headers=device).status_code == 200
+    assert client.get("/app/v1/bootstrap", headers=handset()[1]).status_code == 401
 
 
 def test_two_equal_lab_measurements_keep_both_analytes(client):

@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 import importlib
 import logging
+import shutil
+from datetime import UTC, datetime
 from contextlib import asynccontextmanager
 from urllib.parse import urlencode, urlsplit
 
@@ -16,7 +18,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import auth, bus, clock, db
+from . import account_deletion, auth, bus, clock, db
 from .appapi.auth import PRIVATE, operator_required
 from .config import CONFIG, ROOT
 
@@ -37,10 +39,27 @@ def register_shutdown(fn) -> None:
         _shutdown.append(fn)
 
 
+def storage_health():
+    home = CONFIG.home if CONFIG.home.is_dir() else ROOT
+    try:
+        db_bytes = CONFIG.db_path.stat().st_size
+    except FileNotFoundError:
+        db_bytes = 0
+    timestamps = []
+    for backup in CONFIG.backups_dir.glob("superline-????????T??????Z.db"):
+        try:
+            timestamps.append(backup.stat().st_mtime)
+        except FileNotFoundError:
+            pass  # A concurrent backup may have expired this snapshot.
+    latest = datetime.fromtimestamp(max(timestamps), UTC).isoformat() if timestamps else None
+    return {"disk_free_bytes": shutil.disk_usage(home).free, "db_size_bytes": db_bytes,
+            "last_backup_at": latest}
+
+
 async def healthz(request):
     now = clock.real.now()
     return JSONResponse({"ok": True, "server_time": clock.real.iso(now), "today": now.date().isoformat(),
-                         "rate": clock.rate(), "integrations": {
+                         "rate": clock.rate(), **storage_health(), "integrations": {
                              kind: getattr(CONFIG, kind) for kind in ("memory", "frontier", "matching")}})
 
 
@@ -136,4 +155,4 @@ class PublicOriginMiddleware:
 
 
 def create_app() -> Starlette:
-    return Starlette(routes=collect_routes(), lifespan=lifespan, middleware=[Middleware(PublicOriginMiddleware)])
+    return Starlette(routes=collect_routes(), lifespan=lifespan, middleware=[Middleware(PublicOriginMiddleware), Middleware(account_deletion.DrainMiddleware)])
