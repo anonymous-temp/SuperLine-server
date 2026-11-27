@@ -105,7 +105,8 @@ def test_foryou_keeps_public_reports_without_personal_fit_claims(client):
         {"item_id": f"fr:{key}", "title": title,
          "summary": (summary or "研究报告了前列腺癌患者的随访结果。") + "报道涉及术后盆底训练。",
          "url": f"https://example.test/{key}", "source": source, "source_type": source_type,
-         "published_at": clock.real.iso(clock.real.now() - timedelta(hours=1)), "topics": ["前列腺癌"]}
+         "published_at": clock.real.iso(clock.real.now() - timedelta(hours=1)),
+         "topics": ["前列腺癌"], "tags": ["prostatic-neoplasms"]}
         for key, title, source, source_type, summary in reports
     ])
     link = client.get("/app/v1/page-link", headers=DEVICE, params={"page": "foryou"}).json()["url"]

@@ -126,6 +126,7 @@ def test_public_frontier_page_keeps_linked_sources(client):
     def item(key, title, *, source="news", summary="研究报告了前列腺癌根治术后患者的盆底训练随访结果。", **metadata):
         return frontier.normalize_item({"id": key, "titleZh": title, "summary": summary,
                                         "publishedAt": clock.real.iso(), "sourceType": source,
+                                        "tags": [{"slug": "prostatic-neoplasms"}],
                                         "url": f"https://example.test/{key}", **metadata})
 
     items = [
