@@ -448,7 +448,7 @@ class PlatformAdapter:
         if not statement:
             raise MemoryRejected("invalid_argument", "nothing to remember", 400)
         said_at = said_at or now_iso()
-        category = category if category in CATEGORIES else default_category()
+        category = category if category in CATEGORIES else None
         message_id = remember_message_id(request_id) if request_id else _new_message_id(subject, statement, said_at)
         session_id = _session_id(subject, said_at)
         await self._ensure_subject(subject)
@@ -462,7 +462,7 @@ class PlatformAdapter:
             raise RememberUnconfirmed(str(exc)) from None
         if state not in {"queued", "submitting", "pending", "completed", "uncertain"}:
             raise RememberUnconfirmed("memory platform returned an unknown remember state")
-        return {"line_id": LINE_PREFIX + PENDING_PREFIX + message_id, "category": category, "text": text or statement,
+        return {"line_id": LINE_PREFIX + PENDING_PREFIX + message_id, "category": category or default_category(), "text": text or statement,
                 "state": state, "message_id": message_id, "pending": state != "completed"}
 
     async def recall(self, subject: str, query: str, limit: int = 8) -> list[dict]:

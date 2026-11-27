@@ -60,7 +60,7 @@ def _same_line(left, right):
 def _with_provenance(line, old):
     # /forgotten may omit the date, original wording and category chosen by the patient.
     if old and not (line.get("source") or {}).get("date"):
-        fields = ("source", "created_at", "category", "message_id")
+        fields = ("source", "created_at", "message_id") + (("category",) if line.get("forgotten") else ())
         return {**line, **{key: old[key] for key in fields if old.get(key) is not None}}
     return line
 

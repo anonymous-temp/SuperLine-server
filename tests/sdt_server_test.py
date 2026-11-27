@@ -38,7 +38,7 @@ def test_slow_memory_sync_keeps_local_reads_and_eventually_counts_readback(s1_ho
     monkeypatch.setattr(platform.adapter, "_transport", httpx.MockTransport(handle))
     with TestClient(create_app()) as app:
         app.get("/app/v1/bootstrap", headers=DEVICE)
-        remembered = call(app, "mem_remember", {"request_id": "sdt-remember-01", "text": "喜欢听京剧"})
+        remembered = call(app, "mem_remember", {"request_id": "sdt-remember-01", "text": "喜欢听京剧", "category": "habit"})
         assert remembered["ok"]
         delay_reads = True
         assert post_turn(app, text="我喜欢早上散步").status_code == 202
