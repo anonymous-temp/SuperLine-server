@@ -15,7 +15,6 @@ import time
 import unicodedata
 import uuid
 from datetime import date, datetime, timedelta
-from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -219,21 +218,26 @@ def _dedupe(items: list[dict]) -> list[dict]:
     return out
 
 
+def _story_keys(item):
+    keys = {(name, str(item[name]).casefold()) for name in ("event_id", "doi")
+            if type(item.get(name)) in (str, int) and item[name] != ""}
+    if title := title_key(item.get("title") or ""):
+        keys.add(("title", title))
+    return keys
+
+
 def _patient_news(items, spec_id):
-    """Remove duplicates and group repeated reports of one story (near-identical titles) for any patient."""
+    """Group shared source identities and exact normalized titles within the patient's feed."""
     groups = []
     for item in _dedupe([item for item in items if _in_scope(item, spec_id)]):
-        key = title_key(item.get("title") or "")
-        for first, keys, related in groups:
-            if any(key == other or (min(len(key), len(other)) >= 15
-                                    and min(len(key), len(other)) / max(len(key), len(other)) >= .85
-                                    and SequenceMatcher(None, key, other, autojunk=False).ratio() >= .88)
-                   for other in keys):
+        keys = _story_keys(item)
+        for _, existing, related in groups:
+            if keys & existing:
                 related.update({item["item_id"], *item.get("related_ids", ())})
-                keys.add(key)
+                existing.update(keys)
                 break
         else:
-            groups.append((item, {key}, set(item.get("related_ids", ()))))
+            groups.append((item, keys, set(item.get("related_ids", ()))))
     return [{**item, "related_ids": sorted(related - {item["item_id"]})} for item, _, related in groups]
 
 
@@ -340,7 +344,7 @@ def _item_scopes(item):
 
 def _in_scope(item, spec_id):
     scopes = _item_scopes(item)
-    return not spec_id or not scopes or spec_id in scopes or "general" in scopes
+    return not scopes or spec_id in scopes or "general" in scopes
 
 
 def profile_for(patient: str) -> dict:
@@ -955,8 +959,7 @@ def fallback_articles(patient):
     """Offer dated source items within a known patient's scope when no personal verdict is available."""
     spec_id = _patient_spec(patient)
     items = stored_items(FEED_DAYS)
-    if spec_id:
-        items = [item for item in items if _item_scopes(item) and _in_scope(item, spec_id)]
+    items = [item for item in items if _in_scope(item, spec_id) and (not spec_id or _item_scopes(item))]
     return general_articles(items)
 
 
@@ -993,7 +996,9 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
     prof = profile_for(patient)
     interests = _cached_interests(patient) or []
     if not prof.get("facts") and not prof.get("spec_id") and not interests:
-        return await search_public(query, limit)
+        if query:
+            return await search_public(query, limit)
+        return news_tool_items(fallback_articles(patient)[:limit]), False
     key = _relevance_key(prof, interests)
     literal = query.casefold() if query else ""
     days = FEED_DAYS if query else 8

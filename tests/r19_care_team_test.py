@@ -94,3 +94,16 @@ def test_personal_frontier_keeps_other_diseases_out_even_with_a_cached_push(clie
     assert all("前列腺" not in item["title"] for item in lung)
     assert any("前列腺" in item["title"] for item in prostate)
     assert all("肺结节" not in item["title"] for item in prostate)
+
+
+def test_frontier_groups_exact_story_ids_without_conflating_similar_headlines():
+    from superline.integrations import frontier
+
+    first = {"item_id": "fr:r19-1", "title": "一项多中心随机试验报告十二个月生存结果",
+             "url": "https://example.test/r19-1", "event_id": "91"}
+    separate = {"item_id": "fr:r19-2", "title": "一项多中心随机试验报告二十四个月生存结果",
+                "url": "https://example.test/r19-2", "event_id": "92"}
+    syndicated = {"item_id": "fr:r19-3", "title": "研究机构发布一年随访结果",
+                  "url": "https://example.test/r19-3", "event_id": "91"}
+    assert [(item["item_id"], item["related_ids"]) for item in frontier._patient_news(
+        [first, separate, syndicated], None)] == [("fr:r19-1", ["fr:r19-3"]), ("fr:r19-2", [])]

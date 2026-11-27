@@ -445,7 +445,7 @@
    "name": "status_read",
    "title": "读状态",
    "group": "care",
-   "description": "读他现在的状况：尿控档位、最近几项数值、下次打针、下次复诊、需要留意的事。",
+   "description": "读本人当前的记录、可用的状态估计、下次预约与需要留意的事项。",
    "inputSchema": {
     "type": "object",
     "properties": {},
