@@ -1,3 +1,4 @@
+import asyncio
 import os
 import shutil
 import tempfile
@@ -47,9 +48,12 @@ def tmp_db(tmp_path):
 @pytest.fixture
 def tmp_path(tmp_path):
     """Release each test's population and SQLite journals before the next case."""
-    from superline import db
+    from superline import db, population
 
     yield tmp_path
+    # A fixture without the app lifespan can lazily create the population through a ledger write.
+    if isinstance(population._state, population.Population) and population._task is None:
+        asyncio.run(population._shutdown())
     db.close_all()
     # Keep the directory name reserved so SQLite never sees a recycled path.
     if tmp_path.is_dir():

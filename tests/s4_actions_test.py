@@ -26,7 +26,8 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(CONFIG, "secrets_dir", tmp_path / "tokens")
     monkeypatch.setattr(CONFIG, "home", tmp_path)
     clock.init("2026-11-18T08:00:00+08:00")
-    ledger.add_fact(PATIENT, "point_182", SURGERY_NAME, "2026-08-23", "doc")
+    with db.tx() as conn:
+        ledger.store_batch(conn, [], PATIENT, {"point_182": SURGERY_NAME}, "2026-08-23", "doc")
     monkeypatch.setattr(frontier, "foryou_view", lambda patient: NEWS)
     monkeypatch.setattr(trials, "trials_view", lambda patient: {"trials": TRIALS, "notice": "能不能参加，最后由研究医生定"})
     return Starlette(routes=pages.routes())
@@ -69,10 +70,16 @@ def test_memory_remember_route_removed_and_list_forget_restore_edit(app, monkeyp
         assert [row["line_id"] for row in listed["forgotten"]] == [line["line_id"]]
 
 
-def test_memory_edit_is_forget_then_remember(app, monkeypatch):
+def test_memory_edit_accepts_replacement_before_forgetting_old_line(app, monkeypatch):
     calls = []
 
     class Adapter:
+        async def list(self, patient):
+            assert patient == PATIENT
+            return {"groups": {"doing": [
+                {"line_id": "mem:old", "text": "周一上午复诊", "category": "doing"}
+            ]}, "forgotten": []}
+
         async def forget(self, patient, line_id, text):
             calls.append(("forget", patient, line_id))
             return {"line_id": line_id, "restorable": True}
@@ -86,8 +93,8 @@ def test_memory_edit_is_forget_then_remember(app, monkeypatch):
         response = client.post("/m/api/memory/edit", params={"t": token()}, json={
             "line_id": "mem:old", "text": "周四上午复诊", "category": "doing", "source_text": "我想周四上午复诊"})
     assert response.status_code == 200
-    assert calls == [("forget", PATIENT, "mem:old"),
-                     ("remember", PATIENT, "周四上午复诊", "doing", "我想周四上午复诊")]
+    assert calls == [("remember", PATIENT, "周四上午复诊", "doing", "我想周四上午复诊"),
+                     ("forget", PATIENT, "mem:old")]
 
 
 @pytest.mark.parametrize("path,payload", [
