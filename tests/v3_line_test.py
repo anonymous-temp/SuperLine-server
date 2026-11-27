@@ -127,13 +127,13 @@ def test_orbit_reads_memory_and_candidate_trials_and_preserves_section_failures(
 
 
 def test_main_entry_resolves_the_spatial_module_dependencies(client):
-    page = client.get("/line/", headers=OPERATOR)
+    page = client.get("/line/", params={"k": "operator-test-token"})
     assert page.status_code == 200
     import_map = re.search(r'<script type="importmap">(.+?)</script>', page.text)
     three = json.loads(import_map.group(1))["imports"]["three"]
     for asset in (three, "/static/vendor/three/OrbitControls.js", "/static/line/space/source.js",
                   "/static/line/space/mount.js"):
-        reply = client.get(asset, headers=OPERATOR)
+        reply = client.get(asset)
         assert reply.status_code == 200 and "javascript" in reply.headers["content-type"]
 
 

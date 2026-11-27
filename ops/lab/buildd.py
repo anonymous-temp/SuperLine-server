@@ -94,11 +94,13 @@ class H(BaseHTTPRequestHandler):
             try:
                 with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
                     tf.extractall(tmp, filter="data")
-                if not os.path.exists(os.path.join(ws, KEEP[0])):
+                full_source = os.path.isfile(os.path.join(tmp, KEEP[0]))
+                if not full_source and not os.path.exists(os.path.join(ws, KEEP[0])):
                     subprocess.run(["rsync", "-a", "--exclude", "build/", "--exclude", ".gradle/", "--exclude", ".git/", SEED + "/", ws + "/"], check=True)
                 rs = ["rsync", "-a", "--delete", "--exclude", "build/", "--exclude", ".gradle/", "--exclude", "local.properties"]
                 for k in KEEP:
-                    rs += ["--exclude", "/" + k]
+                    if not full_source and not os.path.exists(os.path.join(tmp, k)):
+                        rs += ["--exclude", "/" + k]
                 subprocess.run(rs + [tmp + "/", ws + "/"], check=True)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)

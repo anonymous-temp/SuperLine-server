@@ -1,5 +1,5 @@
 """Native reminders: today() pages all pending reminders and reminder inbox messages carry the server id."""
-from superline import db
+from superline import db, profile
 from superline.appapi import store
 from superline.tools import schedule
 
@@ -18,6 +18,7 @@ def test_today_pages_pending_reminders(tmp_db, monkeypatch):
 def test_today_includes_all_pending_bookings_for_its_patient(tmp_db, monkeypatch):
     monkeypatch.setattr(db, "connect", lambda *a, **k: tmp_db)
     patient, other = "P400001", "P400002"
+    profile.put(patient, "simulated_hospital", True, "fixture", conn=tmp_db)
     columns = "id,patient,service,date,time,status,created_at"
     stamp = "2026-11-20T08:00:00+08:00"
     ids = [f"booking-{day:02d}" for day in range(1, 13)]
