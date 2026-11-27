@@ -51,10 +51,12 @@ def cohort(patient: str) -> dict:
 
 def disease_for(rows: list[Fact], data: dict):
     """Ledger facts name the disease first; the cohort profile only when the ledger names none."""
-    spec = _spec.identify({fact.point for fact in rows})
-    if spec is None:
-        spec = _spec.identify((data.get("points") or {}).keys(), data.get("disease"))
-    return spec
+    spec = _spec.identify({fact.point for fact in rows if fact.source_kind != "sim"})
+    if spec is not None:
+        return spec
+    if data.get("disease"):
+        return _spec.get(data["disease"])
+    return _spec.identify({fact.point for fact in rows} | (data.get("points") or {}).keys())
 
 
 def model_time(patient):
@@ -67,11 +69,10 @@ def patient_spec(patient, visible, data):
     selected = profile.value(patient, "forecast_spec")
     if selected:
         return _spec.get(selected)
-    elif ids.patient_num(patient) > config.CONFIG.pop_n:
+    if ids.patient_num(patient) > config.CONFIG.pop_n:
         # Clinical model selection for a real account requires an explicit care profile.
         return None
-    else:
-        return disease_for(visible, data)
+    return disease_for(visible, data)
 
 
 def hypothetical(rows: list[Fact], assume, now) -> list[Fact]:

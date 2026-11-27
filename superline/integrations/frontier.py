@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .. import bus, clock, db, profile
+from .. import bus, clock, db, wm
 from ..config import CONFIG
 from .base import Unavailable, response_object
 
@@ -324,17 +324,6 @@ async def llm_chat(messages: list[dict], max_tokens: int = 400) -> str:
 
 # --------------------------------------------------------------------------- patient profile and score
 
-def _patient_spec(patient):
-    from .. import ledger
-    from ..wm import specs
-
-    if spec_id := profile.value(patient, "forecast_spec"):
-        return spec_id
-    keys = {row["point"] for row in ledger.facts(patient, until=clock.real.iso()) if row["source_kind"] != "sim"}
-    spec = specs.identify(keys)
-    return spec.id if spec else None
-
-
 def _item_scopes(item):
     fid = item["item_id"].removeprefix("fr:")
     if item.get("url") == f"https://example.org/frontier/{fid}" and fid in FIXTURE_SCOPES:
@@ -352,7 +341,7 @@ def profile_for(patient: str) -> dict:
     from ..wm import specs
     from .trials_v2.screening import facts_for
 
-    spec_id = _patient_spec(patient)
+    spec_id = wm.recorded_disease_id(patient)
     return {"patient": patient, "facts": facts_for(patient), "spec_id": spec_id,
             "condition": specs.get(spec_id).raw["name"]["zh"] if spec_id else None}
 
@@ -957,7 +946,7 @@ def general_articles(items=None):
 
 def fallback_articles(patient):
     """Offer dated source items within a known patient's scope when no personal verdict is available."""
-    spec_id = _patient_spec(patient)
+    spec_id = wm.recorded_disease_id(patient)
     items = stored_items(FEED_DAYS)
     items = [item for item in items if _in_scope(item, spec_id) and (not spec_id or _item_scopes(item))]
     return general_articles(items)
@@ -1081,7 +1070,7 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
 
 def todays_pushes(patient: str) -> list[dict]:
     out = []
-    spec_id = _patient_spec(patient)
+    spec_id = wm.recorded_disease_id(patient)
     for r in pushes_on(patient, clock.real.today()):
         it = get_item(r["item_id"])
         if not it or not r["sentences_json"] or not _in_scope(it, spec_id):

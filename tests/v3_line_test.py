@@ -135,3 +135,31 @@ def test_main_entry_resolves_the_spatial_module_dependencies(client):
                   "/static/line/space/mount.js"):
         reply = client.get(asset, headers=OPERATOR)
         assert reply.status_code == 200 and "javascript" in reply.headers["content-type"]
+
+
+def test_lung_tour_orbit_excludes_prostate_cohort_trials_and_drugs(client):
+    from superline import db, ids, wm
+
+    state = population.get_state()
+    spec = wm.specs.get("nsclc_egfr_tki")
+    index = int(np.flatnonzero((state.arrays["disease"] == spec.code) & ~state.arrays["live"])[0])
+    patient = ids.patient(index + 1)
+
+    # A cached detail row from another cohort must not override this synthetic patient's disease spec.
+    db.connect().execute(
+        """INSERT INTO facts(patient,point,value_json,observed_at,recorded_at,source_kind,source_ref)
+           VALUES (?, 'point_2', ?, ?, ?, 'sim', 'population.detail')""",
+        (patient, json.dumps(["醋酸戈舍瑞林缓释植入剂"], ensure_ascii=False), "2026-11-17", clock.iso()),
+    )
+    trail = client.get("/api/v1/tour", params={"patient": patient}, headers=OPERATOR).json()
+    assert trail["patient"] == patient and trail["disease"]["id"] == spec.id
+    assert "orbit" in {step.get("action") for step in trail["steps"]}
+    orbit = client.get(f"/api/v1/patients/{patient}/orbit", headers=OPERATOR).json()
+    assert orbit["patient"] == patient
+    assert orbit["trials"] == []
+    assert [row["name"] for row in orbit["drugs"]] == [row["name"] for row in spec.raw["regimen"]]
+    assert orbit["doctors"][0]["dept"] == "肿瘤内科"
+    assert orbit["bookings"] == [] and orbit["memory"] == []
+    card = client.get(f"/api/v1/patients/{patient}", headers=OPERATOR).json()
+    assert "戈舍瑞林" not in json.dumps(card["latest_facts"], ensure_ascii=False)
+    assert card["regimen"]["drugs"] == [row["name"] for row in spec.raw["regimen"]]

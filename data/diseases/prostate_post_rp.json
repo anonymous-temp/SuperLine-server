@@ -73,6 +73,7 @@
     "state_field": "level",
     "cluster_unassessed": {"zh": "未评估"}
   },
+  "trial_conditions": ["prostate_cancer"],
   "regimen": [],
   "sources": [
     {"id": "direction", "text": "Five-state weekly continence transitions and the individual recovery curve are placeholder parameters set by expected direction (more training, faster recovery); not learned from data."}

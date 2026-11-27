@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
-from superline import clock
+from superline import clock, ledger, profile
 from superline.appapi.auth import operator_required
 
 from . import _spec as specs
@@ -38,6 +38,15 @@ def disease_of(patient, now=None):
     """The spec that describes this patient from his ledger (or cohort profile), else None."""
     spec, _ = inputs_for(patient, now or model_time(patient))
     return spec
+
+
+def recorded_disease_id(patient):
+    """Identify a patient's selected or recorded disease independently of the synthetic population."""
+    if spec_id := profile.value(patient, "forecast_spec"):
+        return spec_id
+    keys = {row["point"] for row in ledger.facts(patient, until=clock.real.iso()) if row["source_kind"] != "sim"}
+    spec = specs.identify(keys)
+    return spec.id if spec else None
 
 
 def init():

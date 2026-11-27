@@ -336,13 +336,15 @@ def prescreen_one(trial: dict, attrs: dict) -> dict:
             "needs": needs, "criteria_source": trial["criteria_source"]}
 
 
-def prescreen_patient(patient: str, today: date | None = None) -> dict:
+def prescreen_patient(patient: str, today: date | None = None, *, conditions=None) -> dict:
     """Every trial against one patient. `trials` is sorted: eligible, then uncertain, then ineligible; inside a
     group trials with a site in China first, then by relevance."""
     attrs = patient_attributes(patient, today)
     order = {"eligible": 0, "uncertain": 1, "ineligible": 2}
     out = []
     for t in all_trials():
+        if conditions is not None and t["criteria"].get("condition") not in conditions:
+            continue
         r = prescreen_one(t, attrs)
         r["trial"] = brief(t)
         r["relevance"] = t["relevance"]

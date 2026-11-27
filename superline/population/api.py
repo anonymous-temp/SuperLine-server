@@ -10,10 +10,9 @@ import numpy as np
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from superline import clock, ids, points, wm
-from .generate import TITLES
+from superline import clock, ids, ledger, points, profile, wm
 from superline.appapi.auth import operator_required as authorized
-from superline.hospital import bookings
+from superline.hospital import bookings, capacity, care_team
 from superline.integrations import frontier, trials_catalogue
 from superline.integrations.base import Unavailable
 from superline.integrations.memory import MemoryRejected
@@ -184,8 +183,13 @@ async def doctors(request):
     return binary_response(layout.binary(state(), "doctors", None))
 
 
-def latest_facts(current, patient, index):
-    from .. import ledger
+def latest_facts(current, patient, index, spec):
+    # A marker-based cohort generates its own points rather than the portrait cohort's history.
+    own_points = None
+    if spec and spec.kind == "markov_marker":
+        markers = spec.model["marker_points"]
+        own_points = {"x_age", markers["primary"], *markers["secondary"]}
+        own_points.update(row["point"] for row in spec.population.get("events", ()) if "point" in row)
 
     rows = current.conn.execute(
         """SELECT * FROM (
@@ -196,6 +200,8 @@ def latest_facts(current, patient, index):
     found = {}
     for row in rows:
         key = row["point"]
+        if own_points is not None and row["source_kind"] == "sim" and key not in own_points:
+            continue
         found[key] = {key: row[key] for key in ("id", "patient", "point", "observed_at", "recorded_at",
                                                 "source_kind", "source_text", "status", "supersedes")}
         found[key].update(name=points.ALL[key].name if key in points.ALL else key,
@@ -210,7 +216,8 @@ def latest_facts(current, patient, index):
                ) WHERE rank=1 ORDER BY sim_time DESC""", (patient,),
         )
         for key, when in rows:
-            if key not in points.ALL or key in found and found[key]["observed_at"] >= when:
+            if (key not in points.ALL or (own_points is not None and key not in own_points)
+                    or (key in found and found[key]["observed_at"] >= when)):
                 continue
             found[key] = {"patient": patient, "point": key, "observed_at": when, "recorded_at": when,
                           "source_kind": "sim", "status": "active", "name": points.ALL[key].name,
@@ -218,33 +225,42 @@ def latest_facts(current, patient, index):
     return sorted(found.values(), key=lambda row: row["observed_at"], reverse=True)
 
 
-async def patient_sections(current, patient, index, *, orbit):
-    def drugs(_patient):
-        from superline import ledger
-        names = {}
-        for fact in ledger.facts(patient, "point_2"):
-            values = fact["value"]
-            for name in values if isinstance(values, list) else [values]:
-                names.setdefault(name, fact["observed_at"])
-        result = [{"category": "drugs", "name": name, "observed_at": when} for name, when in names.items()]
-        if not result and index is not None:
-            result = [{"category": "drugs", "name": name} for name in current.value(index, "point_2")]
-        if not result and (spec := wm.disease_of(patient)) is not None:
-            # The disease spec names its regimen (e.g. first-line osimertinib for its cohort).
-            result = [{"category": "drugs", "name": row["name"], "from": "disease"} for row in spec.raw.get("regimen", ())]
-        injection = ledger.latest(patient, "x_injection")
-        if injection:
-            result.append({"category": "drugs", "name": injection["value"], "observed_at": injection["observed_at"]})
-        return result
+def patient_drugs(patient, person, spec):
+    synthetic = not person["live"]
+    portrait = bool(spec and spec.population.get("portrait"))
+    if synthetic and not portrait:
+        # The portrait's drug vocabulary does not belong to other synthetic cohorts.
+        return [{"category": "drugs", "name": row["name"], "from": "disease"}
+                for row in spec.raw.get("regimen", ())] if spec else []
 
+    names = {}
+    for fact in ledger.facts(patient, until=wm.model_time(patient).isoformat(), group="drugs"):
+        if fact["point"] not in {"point_2", "x_injection"} or (not synthetic and fact["source_kind"] == "sim"):
+            continue
+        values = fact["value"]
+        for name in values if isinstance(values, list) else [values]:
+            names.setdefault(name, fact["observed_at"])
+    if names:
+        return [{"category": "drugs", "name": name, "observed_at": when} for name, when in names.items()]
+    if synthetic:
+        values = person["points"].get("point_2") or []
+        return [{"category": "drugs", "name": name} for name in (values if isinstance(values, list) else [values])]
+    return []
+
+
+async def patient_sections(patient, person, spec, *, orbit):
     sections = {}
     missing = []
+    def own_trials(subject):
+        load = trials.orbit_trials if orbit else trials.patient_card_trials
+        return load(subject, disease=spec.id if spec else None)
+
     sources = {
         "memory": memory.orbit_view if orbit else memory.memory_view,
         "pushes": frontier.foryou_view,
-        "trials": trials.orbit_trials if orbit else trials.patient_card_trials,
+        "trials": own_trials,
         "bookings": bookings.list_bookings,
-        "drugs": drugs,
+        "drugs": lambda subject: patient_drugs(subject, person, spec),
     }
     for field, load in sources.items():
         try:
@@ -277,12 +293,14 @@ async def patient_memory(request):
 
 
 def _doctor(current, patient, index):
-    if index is not None:
+    _, doctor, _ = care_team.select(patient)
+    if doctor:
+        spec = capacity.DOCTORS[doctor]
+        return {"id": doctor, "name": spec["name"], "dept": capacity.DEPARTMENTS[spec["department"]]["name"],
+                "title": spec["title"]}
+    if index is not None and not profile.value(patient, "forecast_spec"):
         return current.doctor(index)
-    a = current.arrays
-    d = current.placed[patient]["doctor_index"]
-    return {"id": ids.doctor(d + 1), "dept": layout.DEPTS[a["doctor_dept"][d]],
-            "title": TITLES[a["doctor_title"][d]], "n_patients": int(a["doctor_load"][d])}
+    return None
 
 
 def _known(current, patient):
@@ -314,18 +332,19 @@ async def patient_card(request):
     for previous, new, when in rows:
         old, level = json.loads(previous), json.loads(new)
         history.append({"sim_time": when, "from": old if old >= 0 else None, "to": level if level >= 0 else None})
-    facts = latest_facts(current, patient, index) if index is not None else latest_facts_ledger(patient)
+    facts = latest_facts(current, patient, index, spec) if index is not None else latest_facts_ledger(patient)
     start = inputs.start if inputs is not None else {}
     metrics = {"state": start.get("level") if inputs is not None and inputs.known else None,
                "weeks": round(inputs.week, 1) if inputs is not None and inputs.week is not None else None,
                "outcome": start.get("value")}
-    drugs = next((fact["value"] for fact in facts if fact["point"] == "point_2"), person["points"].get("point_2", []))
+    sections = await patient_sections(patient, person, spec, orbit=False)
+    drugs = [row["name"] for row in sections["drugs"]]
     data = {"patient": patient, "state": person, "disease": spec.public if spec else None, "level_history": history,
             "forecast_metrics": metrics,
             "latest_facts": facts, "doctor": _doctor(current, patient, index),
             "regimen": {"group": person["regimen"], "drugs": drugs},
             "beacons": current.beacons(index) if index is not None else [],
-            **await patient_sections(current, patient, index, orbit=False)}
+            **sections}
     return response(data)
 
 
@@ -358,9 +377,12 @@ async def patient_orbit(request):
                   **({"explain": row["explain"]} if "explain" in row else {})} for row in result["peers"][:12]]
     except wm.RequestError:
         peers = []
+    doctor = _doctor(current, patient, index)
+    person = current.state_of(patient)
+    spec = wm.disease_of(patient)
     return response({"patient": patient, "peers": peers,
-                     "doctors": [{**_doctor(current, patient, index), "category": "doctors"}],
-                     **await patient_sections(current, patient, index, orbit=True)})
+                     "doctors": [{**doctor, "category": "doctors"}] if doctor else [],
+                     **await patient_sections(patient, person, spec, orbit=True)})
 
 
 @authorized
