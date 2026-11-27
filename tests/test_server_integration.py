@@ -46,7 +46,7 @@ def test_roster_and_population_count(client):
     arrays = population.get_state().arrays
     expected = np.count_nonzero((arrays["stage"] == STAGES.index("III")) & (arrays["on_adt"] == 1))
     assert population.count_relevant(criteria) == expected > 0
-    result = frontier.population_relevance({"title": "高危前列腺癌 ADT", "topics": []})
+    result = frontier.population_relevance({"title": "高危前列腺癌 ADT", "population_criteria": criteria})
     assert result == {"relevant": expected, "basis": "population"}
 
 

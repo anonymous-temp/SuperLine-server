@@ -39,7 +39,7 @@ async def test_screening_uses_known_facts_retries_invalid_grounding_and_replaces
         attempts += 1
         prompt, payload = (message["content"] for message in json.loads(request.content)["messages"])
         for rule in ("diagnosis", "stage", "surgery", "medication", "dates", "not_met", "uncertain",
-                     "planned radical prostatectomy", "bladder cancer", "exclusion"):
+                     "planned and still pending", "condition under study", "exclusion"):
             assert rule in prompt
         assert json.loads(payload)["facts"] == [{"id": 1, **facts[0]}, {"id": 2, **facts[1]}]
         rows = [

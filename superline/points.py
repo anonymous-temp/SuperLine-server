@@ -8,6 +8,8 @@ from pathlib import Path
 
 SEED = Path(__file__).resolve().parent.parent / "data" / "seed"
 
+LEGACY_TRIAL_CODES = json.loads((SEED / "legacy-trial-codes.json").read_text(encoding="utf-8"))
+
 
 @dataclass(frozen=True)
 class Point:
@@ -32,7 +34,18 @@ class Point:
             if (self.lo is not None and value < self.lo) or (self.hi is not None and value > self.hi):
                 return "invalid_value"
             return None
+        if self.kind == "care_team":
+            return None if valid_care_team(value) else "invalid_value"
         return None if isinstance(value, str) and len(value) <= 200 else "invalid_value"
+
+
+def valid_care_team(value):
+    return isinstance(value, list) and bool(value) and all(
+        isinstance(entry, dict) and not (entry.keys() - {"department", "doctor"})
+        and isinstance(entry.get("department"), str) and bool(entry["department"].strip())
+        and ("doctor" not in entry or isinstance(entry["doctor"], str) and bool(entry["doctor"].strip()))
+        for entry in value
+    )
 
 
 EXTENSION = [
@@ -53,6 +66,7 @@ EXTENSION = [
     Point("x_hgb", "血红蛋白", "number", unit="g/L", group="labs", lo=0, hi=300),
     Point("x_plt", "血小板计数", "number", unit="×10⁹/L", group="labs", lo=0, hi=3000),
     Point("x_injection", "注射记录", "text", group="drugs"),
+    Point("x_care_team", "随访团队", "care_team", group="visits"),
     Point("x_booking", "预约", "text", group="visits"),
     Point("x_symptom", "症状", "text", group="continence"),
     Point("x_note", "备注", "text", group="all"),

@@ -164,7 +164,7 @@ def test_rollout_keeps_every_option_summary(client, s1_home):
     day = clock.real.today() + timedelta(days=1)
     while day.weekday() == 6:
         day += timedelta(days=1)
-    result = call(client, "sched_rollout", {"date": day.isoformat(), "services": ["lab", "inject", "clinic"]})
+    result = call(client, "sched_rollout", {"date": day.isoformat(), "services": ["lab", "inject", "clinic"], "dept": "泌尿外科"})
     data = result["data"]
     assert "truncated" not in data and data["routes"]
     for route in data["routes"]:

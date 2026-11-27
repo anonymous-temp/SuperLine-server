@@ -66,7 +66,7 @@ def test_foryou_default_limits_relevance_and_more(client):
     ])
     frontier.upsert_items([{
         "item_id": f"fr:uxs{n}", "title": f"前列腺癌术后{topic}", "published_at": "2026-11-16T10:00:00+08:00",
-        "source": "期刊", "url": f"https://example.org/uxs{n}", "topics": [],
+        "source": "期刊", "url": f"https://example.org/uxs{n}", "topics": [], "tags": ["prostatic-neoplasms"],
         "summary": "术后用垫数少了（HR 0.42，95% CI 0.2–0.7）。这项研究也跟踪了恢复时间。",
     } for n, topic in enumerate(titles + [titles[0], "转移性去势抵抗性随访"])])
     page_session(client, "foryou")

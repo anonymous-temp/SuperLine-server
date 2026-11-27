@@ -1,0 +1,11 @@
+{
+  "prostatic-neoplasms": {
+    "scope": "prostate_post_rp",
+    "population_criteria": {
+      "condition": "prostate_cancer"
+    }
+  },
+  "lung-neoplasms": {
+    "scope": "nsclc_egfr_tki"
+  }
+}

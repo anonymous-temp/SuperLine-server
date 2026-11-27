@@ -406,7 +406,8 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
         ).lastrowid
         records.append(fact_from_row(conn.execute("SELECT * FROM facts WHERE id=?", (row_id,)).fetchone()))
         deltas.append(get_delta())
-    if source_kind not in {"seed", "sim"}:
+    # The care-team ledger record is private scheduling data.
+    if source_kind not in {"seed", "sim"} and entries.keys() != {"x_care_team"}:
         _queue_events(conn, effects, patient, entries, original, deltas, scale, panel, level_before, when, event_data, event_extra)
     return {"recorded": [fact["id"] for fact in records], "facts": records, "observed_at": when}
 

@@ -168,7 +168,7 @@ def task_list(timeline):
                 if data["point"] not in ledger.LAB_POINTS:
                     continue
                 unit = point.unit if point else ""
-                name = "PSA" if data["point"] == "x_tpsa" else data["name"]
+                name = data["name"]
                 value = data["value"]
                 value = f"{value:g}" if isinstance(value, (float, int)) else str(value)
                 detail = f"{name} {value}"
@@ -361,7 +361,7 @@ async def foryou_data(request):
     try:
         news = frontier.foryou_view(patient)
         if not news:
-            news = frontier.general_articles()
+            news = frontier.fallback_articles(patient)
     except Exception:
         log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("新进展暂时打不开。")

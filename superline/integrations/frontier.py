@@ -21,21 +21,16 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .. import bus, clock, db
+from .. import bus, clock, db, profile
 from ..config import CONFIG
 from .base import Unavailable, response_object
 
 log = logging.getLogger("superline.frontier")
 
-TERMS = json.loads(Path(__file__).with_name("frontier_terms.json").read_text(encoding="utf-8"))
-W = TERMS["weights"]
-_POPULATION_PROFILE = {
-    "drugs": [drug["key"] for drug in TERMS["drugs"]],
-    "classes": list(TERMS["classes"]),
-    "continence": True,
-    "phase": "辅助治疗",
-    "stage": "III",
-}
+DATA = Path(__file__).resolve().parents[2] / "data/frontier"
+FEED_TAGS = json.loads((DATA / "feed-tags.json").read_text(encoding="utf-8"))
+FIXTURES = json.loads((DATA / "fixtures.json").read_text(encoding="utf-8"))
+FIXTURE_SCOPES = {row["id"]: scope for scope, rows in FIXTURES.items() for row in rows}
 DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
 DAILY_CAP = 1
 QUIET_START = (22, 0)
@@ -47,6 +42,7 @@ SEARCH_TIMEOUT = float(os.environ.get("SUPERLINE_NEWS_SEARCH_TIMEOUT_S", "6.0"))
 MODEL_TIMEOUT = 8.0
 SEARCH_CONCURRENCY = 5
 INTEREST_TIMEOUT = 2.0
+PUSH_CANDIDATES = 5
 
 # --------------------------------------------------------------------------- normalisation
 
@@ -174,15 +170,13 @@ class PlatformAdapter:
         return [normalize_item(item) for item in items]
 
     async def recent(self, since: datetime | None, limit: int = 200) -> list[dict]:
-        passes = [{"tag": "prostatic-neoplasms"}, {"tag": "urinary-incontinence"}, {"specialty": "urology"},
-                  {"q": "盆底", "sort": "relevance"}, {"q": "雄激素剥夺", "sort": "relevance"},
-                  {"q": "前列腺癌术后", "sort": "relevance"}]
+        passes = [{}, *({"tag": tag} for tag in FEED_TAGS)]
         raws: list[dict] = []
         ok = 0
         err: Unavailable | None = None
         for p in passes:
             try:
-                raws += await self._items(p, 50)
+                raws += await self._items(p, limit)
                 ok += 1
             except Unavailable as e:
                 err = e
@@ -225,10 +219,10 @@ def _dedupe(items: list[dict]) -> list[dict]:
     return out
 
 
-def _patient_news(patient, items):
+def _patient_news(items, spec_id):
     """Remove duplicates and group repeated reports of one story (near-identical titles) for any patient."""
     groups = []
-    for item in _dedupe(list(items)):
+    for item in _dedupe([item for item in items if _in_scope(item, spec_id)]):
         key = title_key(item.get("title") or "")
         for first, keys, related in groups:
             if any(key == other or (min(len(key), len(other)) >= 15
@@ -243,47 +237,18 @@ def _patient_news(patient, items):
     return [{**item, "related_ids": sorted(related - {item["item_id"]})} for item, _, related in groups]
 
 
-_FIXTURES = [
-    ("a01", 5, "瑞维鲁胺用于高危前列腺癌根治术后辅助治疗的随访结果",
-     "一项多中心研究随访了前列腺癌根治术后接受瑞维鲁胺辅助治疗的高危患者，报告了无进展生存和常见不良反应。", ["前列腺癌", "泌尿外科"], "泌尿学杂志"),
-    ("a02", 9, "三个月缓释曲普瑞林与一个月制剂的睾酮抑制比较",
-     "前列腺癌内分泌治疗中，每 84 天一次的双羟萘酸曲普瑞林与每月制剂在睾酮去势率上相近，注射次数更少。", ["前列腺癌", "GnRH"], "内分泌学报"),
-    ("a03", 14, "盆底肌训练对前列腺癌根治术后尿失禁恢复的随机试验",
-     "随机试验显示，术后早期开始盆底肌训练的患者，三个月时每日用垫量下降更明显。", ["尿失禁", "前列腺癌", "康复"], "康复医学杂志"),
-    ("a04", 20, "雄激素剥夺治疗与心血管风险的系统评价",
-     "系统评价汇总了前列腺癌雄激素剥夺治疗期间心血管事件的发生情况，合并高血压的患者需要更多随访。", ["前列腺癌", "心血管"], "循证泌尿学"),
-    ("a05", 30, "新型雄激素受体抑制剂在非转移性前列腺癌中的疗效综述",
-     "综述总结了雄激素受体抑制剂用于局部晚期、非转移性前列腺癌的证据和安全性。", ["前列腺癌", "AR 抑制剂"], "肿瘤学评论"),
-    ("a06", 40, "前列腺癌根治术后早期控尿恢复的预测因素",
-     "队列研究发现，术前膜部尿道长度和术后第一个月的盆底肌力与一年控尿恢复相关。", ["尿失禁", "前列腺癌"], "泌尿外科年鉴"),
-    ("a07", 50, "前列腺特异性膜抗原 PET 在术后复发评估中的价值",
-     "PSMA PET 在前列腺癌术后 PSA 升高患者中检出复发灶的比例高于传统影像。", ["前列腺癌", "影像"], "核医学杂志"),
-    ("a08", 60, "转移性去势抵抗性前列腺癌的放射性配体治疗新数据",
-     "一项研究报告了 177Lu 放射性配体在转移性去势抵抗性前列腺癌中的结果。", ["前列腺癌", "晚期"], "核医学杂志"),
-    ("b01", 6, "CDK4/6 抑制剂用于乳腺癌辅助治疗的五年结果", "多中心试验报告了激素受体阳性乳腺癌患者的无病生存。", ["乳腺癌"], "肿瘤学评论"),
-    ("b02", 12, "GLP-1 受体激动剂对 2 型糖尿病患者体重的影响", "荟萃分析显示 GLP-1 受体激动剂可降低体重和糖化血红蛋白。", ["糖尿病"], "内分泌学报"),
-    ("b03", 18, "新冠加强针在老年人群中的保护效果", "观察性研究比较了不同接种间隔的保护效果。", ["感染"], "公共卫生"),
-    ("b04", 24, "人工膝关节置换术后康复路径的比较", "快速康复路径缩短了住院天数。", ["骨科"], "骨科杂志"),
-    ("b05", 36, "人工智能辅助肺结节良恶性判断的多中心验证", "模型在外部数据集上的曲线下面积为 0.91。", ["肺癌", "影像"], "影像学杂志"),
-    ("b06", 48, "女性压力性尿失禁的吊带手术长期随访", "十年随访显示尿道中段吊带的主观治愈率保持稳定。", ["尿失禁", "女性"], "妇产学杂志"),
-    ("b07", 70, "胃癌围手术期化疗方案的 III 期试验", "试验比较了两种围手术期化疗方案的总生存。", ["胃癌"], "肿瘤学评论"),
-]
-
-
 class FakeAdapter:
     """Deterministic in-memory adapter with ~15 fixture items relative to wall time."""
 
     def _items(self) -> list[dict]:
         now = clock.real.now()
-        out = []
-        for fid, hours, title, summary, topics, source in _FIXTURES:
-            out.append({
-                "item_id": "fr:" + fid, "title": title, "summary": summary,
-                "url": f"https://example.org/frontier/{fid}", "source": source,
-                "published_at": clock.real.iso(now - timedelta(hours=hours)), "topics": topics,
-                "tags": [], "language": "zh", "evidence_type": None, "title_raw": None,
-            })
-        return out
+        return [{
+            "item_id": "fr:" + row["id"], "title": row["title"], "summary": row["summary"],
+            "url": f"https://example.org/frontier/{row['id']}", "source": row["source"],
+            "published_at": clock.real.iso(now - timedelta(hours=row["hours_ago"])), "topics": row["topics"],
+            "tags": [], "language": "zh", "evidence_type": None, "title_raw": None,
+            "population_criteria": row.get("population_criteria"),
+        } for rows in FIXTURES.values() for row in rows]
 
     async def recent(self, since: datetime | None, limit: int = 200) -> list[dict]:
         items = self._items()
@@ -292,8 +257,8 @@ class FakeAdapter:
         return items[:limit]
 
     async def search(self, query: str, limit: int = 10) -> list[dict]:
-        q = [t for t in re.split(r"\s+", query.lower().strip()) if t]
-        hits = [i for i in self._items() if not q or any(t in (i["title"] + i["summary"]).lower() for t in q)]
+        literal = query.casefold().strip()
+        hits = [item for item in self._items() if literal in _hay(item)]
         return hits[:limit]
 
     async def detail(self, item_id: str) -> dict:
@@ -355,16 +320,41 @@ async def llm_chat(messages: list[dict], max_tokens: int = 400) -> str:
 
 # --------------------------------------------------------------------------- patient profile and score
 
+def _patient_spec(patient):
+    from .. import ledger
+    from ..wm import specs
+
+    if spec_id := profile.value(patient, "forecast_spec"):
+        return spec_id
+    keys = {row["point"] for row in ledger.facts(patient, until=clock.real.iso()) if row["source_kind"] != "sim"}
+    spec = specs.identify(keys)
+    return spec.id if spec else None
+
+
+def _item_scopes(item):
+    fid = item["item_id"].removeprefix("fr:")
+    if item.get("url") == f"https://example.org/frontier/{fid}" and fid in FIXTURE_SCOPES:
+        return {FIXTURE_SCOPES[fid]}
+    return {FEED_TAGS[tag]["scope"] for tag in item.get("tags") or [] if tag in FEED_TAGS}
+
+
+def _in_scope(item, spec_id):
+    scopes = _item_scopes(item)
+    return not spec_id or not scopes or spec_id in scopes or "general" in scopes
+
+
 def profile_for(patient: str) -> dict:
-    """What the relevance model reads about the patient: his own de-identified clinical facts with dates, nothing
-    assumed about his disease (the same facts trial screening uses)."""
+    """Pass the patient's recorded observations and configured disease context to the relevance model."""
+    from ..wm import specs
     from .trials_v2.screening import facts_for
 
-    return {"patient": patient, "facts": facts_for(patient)}
+    spec_id = _patient_spec(patient)
+    return {"patient": patient, "facts": facts_for(patient), "spec_id": spec_id,
+            "condition": specs.get(spec_id).raw["name"]["zh"] if spec_id else None}
 
 
 def profile_hash(prof: dict, interests: list[str]) -> str:
-    core = {"facts": prof.get("facts") or [], "interests": sorted(interests)}
+    core = {"facts": prof.get("facts") or [], "spec_id": prof.get("spec_id"), "interests": sorted(interests)}
     return hashlib.sha1(json.dumps(core, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
 
 
@@ -400,13 +390,6 @@ def _hay(item: dict) -> str:
                      " ".join(item.get("tags") or []), item.get("title_raw") or "", item.get("abstract") or ""]).lower()
 
 
-def _hits(hay: str, terms) -> list[str]:
-    return [term for term in terms if (
-        re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", hay)
-        if term.isascii() and term.isalnum() and len(term) <= 3 else term.lower() in hay
-    )]
-
-
 def title_key(title):
     return re.sub(r"[\W_]+", "", title.casefold())
 
@@ -417,26 +400,6 @@ def patient_news_sentences(text):
 
     return [sentence for sentence in re.split(r"(?<=[。！？!?])|(?<=\.)\s+", " ".join(plain_text(text).split()))
             if sentence.strip()]
-
-
-def _population_score(item: dict, prof: dict) -> float:
-    """Keyword ranking of feed items for the simulated population tier only (`ranked_population_items`); never used
-    for a person. Owned with the population model."""
-    hay = _hay(item)
-    s = 0.0
-    disease = _hits(hay, TERMS["disease"])
-    if disease:
-        s += W["disease"]
-    s += min(sum(W["drug"] for d in TERMS["drugs"] if d["key"] in prof.get("drugs", []) and _hits(hay, d["terms"])),
-             W["drug_cap"])
-    s += min(sum(W["class"] for cls, terms in TERMS["classes"].items() if _hits(hay, terms)), W["class_cap"])
-    if prof.get("continence") and _hits(hay, TERMS["continence"]):
-        s += W["continence"]
-    if not disease and _hits(hay, TERMS["other_cancers"]):
-        s += W["other_cancer_penalty"]
-    if _hits(hay, TERMS["advanced"]):
-        s += W["advanced_penalty"]
-    return max(s, 0.0)
 
 
 def upsert_items(items: list[dict]) -> list[dict]:
@@ -515,6 +478,8 @@ def _describe(prof: dict, interests: list[str]) -> str:
         unit = f" {fact['unit']}" if fact.get("unit") else ""
         lines.append(f"{fact['date']} {fact['field']}：{value}{unit}")
     record = "\n".join(lines) or "（健康记录里还没有病情资料）"
+    if condition := prof.get("condition"):
+        record = f"随访背景：{condition}\n{record}"
     cares = "；".join(interests) or "（没说过）"
     return f"读者的健康记录：\n{record}\n读者说过关心的事：{cares}"
 
@@ -780,16 +745,16 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
         return []
     prof = profile_for(patient)
     interests = await interests_of(patient)
-    if not prof.get("facts") and not interests:
+    if not prof.get("facts") and not prof.get("spec_id") and not interests:
         return []
     blocked = blocked_topics(patient)
     pushed_ids = {r[0] for r in db.connect().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
     # Newest first; the model judges each candidate for this patient (cached per item and profile), at most
     # `llm_candidates` model checks a cycle (a budget on calls, not on relevance).
-    cands = [it for it in _patient_news(patient, stored_items(now=n))
+    cands = [it for it in _patient_news(stored_items(now=n), prof["spec_id"])
              if not pushed_ids.intersection([it["item_id"], *it.get("related_ids", [])])]
     cands.sort(key=lambda it: (it.get("published_at") or "", it["item_id"]), reverse=True)
-    for it in cands[: int(W["llm_candidates"])]:
+    for it in cands[:PUSH_CANDIDATES]:
         try:
             verdict = await llm_check(it, prof, interests)
             if not verdict["yes"] or (verdict.get("topic") and verdict["topic"] in blocked):
@@ -836,52 +801,19 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
     return [{"patient": patient, "item_id": it["item_id"], "card": card}]
 
 
-def _population_criteria(item: dict) -> dict | None:
-    """Find the disease, treatment and postoperative cohorts described by an article."""
-    hay = _hay(item)
-    scope = TERMS["population_scope"]
-    disease = any(term != "前列腺" for term in _hits(hay, TERMS["disease"]))
-    if not disease and (_hits(hay, TERMS["other_cancers"]) or _hits(hay, scope["other_populations"])):
-        return None
-
-    drugs = [d for d in TERMS["drugs"] if _hits(hay, d["terms"])]
-    explicit_adt = _hits(hay, scope["adt"])
-    postoperative = _hits(hay, scope["postoperative"])
-    postoperative_continence = postoperative and _hits(hay, TERMS["continence"])
-    if not (disease or drugs or explicit_adt or postoperative_continence):
-        return None
-
-    criteria = {"condition": "prostate_cancer"}
-    if drugs:
-        criteria["regimen_any"] = sorted({name for drug in drugs for name in drug["portrait_values"] + drug["terms"]})
-    else:
-        classes = [name for name, terms in TERMS["classes"].items() if _hits(hay, terms)]
-        if "adt" in classes:
-            criteria["on_adt"] = True
-        elif classes:
-            criteria["regimen_any"] = [v for d in TERMS["drugs"] if d["class"] in classes for v in d["portrait_values"]]
-    stages = [stage for stage, terms in TERMS["stage"].items() if _hits(hay, terms)]
-    if stages:
-        criteria["stage_in"] = stages
-    elif _hits(hay, scope["metastatic"]):
-        criteria["metastatic"] = True
-    if postoperative:
-        criteria["prior_prostatectomy"] = True
-    return criteria
-
-
 def population_relevance(item: dict) -> dict:
     from .. import population
 
-    criteria = _population_criteria(item)
+    criteria = item.get("population_criteria") or next(
+        (FEED_TAGS[tag]["population_criteria"] for tag in item.get("tags") or []
+         if FEED_TAGS.get(tag, {}).get("population_criteria")), None)
     return {"relevant": population.count_relevant(criteria) if criteria else 0, "basis": "population"}
 
 
 def ranked_population_items(items: list[dict], limit: int) -> list[tuple[dict, int]]:
-    """Rank relevant items, preserving the caller's recency order on equal scores."""
-    ranked = sorted(items, key=lambda item: _population_score(item, _POPULATION_PROFILE), reverse=True)
+    """Keep the caller's recency order and count only explicitly tagged cohorts."""
     matches = []
-    for item in ranked:
+    for item in items:
         relevant = population_relevance(item)["relevant"]
         if relevant:
             matches.append((item, relevant))
@@ -1019,6 +951,15 @@ def general_articles(items=None):
             for it in rows]
 
 
+def fallback_articles(patient):
+    """Offer dated source items within a known patient's scope when no personal verdict is available."""
+    spec_id = _patient_spec(patient)
+    items = stored_items(FEED_DAYS)
+    if spec_id:
+        items = [item for item in items if _item_scopes(item) and _in_scope(item, spec_id)]
+    return general_articles(items)
+
+
 def news_tool_items(articles):
     return [{**it, "source": {"name": it["source"], "date": it["date"], "url": it["url"]}} for it in articles]
 
@@ -1051,7 +992,7 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
     deadline = asyncio.get_running_loop().time() + SEARCH_TIMEOUT
     prof = profile_for(patient)
     interests = _cached_interests(patient) or []
-    if not prof.get("facts") and not interests:
+    if not prof.get("facts") and not prof.get("spec_id") and not interests:
         return await search_public(query, limit)
     key = _relevance_key(prof, interests)
     literal = query.casefold() if query else ""
@@ -1065,7 +1006,7 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
         # The feed service's own search chose the items for the query; stored items rank first when they contain
         # the query as typed, then newest first. Relevance to the patient is the model's check below.
         candidates = []
-        for item in _patient_news(patient, items):
+        for item in _patient_news(items, prof["spec_id"]):
             if item["item_id"] in seen:
                 continue
             rank = (bool(literal and literal in _hay(item)), item.get("published_at") or "")
@@ -1128,16 +1069,17 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
         unavailable = True
     if unavailable and not (matches or timed_out):
         raise Unavailable("frontier search or rewrite unavailable")
-    grouped = _patient_news(patient, (item for _, item, _, _ in matches.values()))
+    grouped = _patient_news((item for _, item, _, _ in matches.values()), prof["spec_id"])
     grouped.sort(key=lambda item: matches[item["item_id"]][0], reverse=True)
     return [_card_item(item, *matches[item["item_id"]][2:]) for item in grouped[:limit]], timed_out
 
 
 def todays_pushes(patient: str) -> list[dict]:
     out = []
+    spec_id = _patient_spec(patient)
     for r in pushes_on(patient, clock.real.today()):
         it = get_item(r["item_id"])
-        if not it or not r["sentences_json"]:
+        if not it or not r["sentences_json"] or not _in_scope(it, spec_id):
             continue
         d = _card_item(it, {"sentences": json.loads(r["sentences_json"])})
         d.update({"card": r["card_id"], "pushed_at": r["pushed_at"], "feedback": r["feedback"]})
@@ -1160,6 +1102,8 @@ def foryou_view(patient: str) -> list[dict]:
     eligible = []
     blocked = blocked_topics(patient)
     for item in stored_items(FEED_DAYS):
+        if not _in_scope(item, profile["spec_id"]):
+            continue
         item_id = item["item_id"]
         # Only what the model has already judged relevant for this patient's current profile, or what was pushed.
         verdict = _json_col(item_id, "relevance_json").get(relevance_key)
@@ -1178,7 +1122,7 @@ def foryou_view(patient: str) -> list[dict]:
             continue
         eligible.append({**item, "one_line": sentences[0], "sentences": sentences, "relevance": 1.0 if verdict else 0.5})
     out, titles = [], set()
-    for item in _patient_news(patient, eligible):
+    for item in _patient_news(eligible, profile["spec_id"]):
         key = title_key(item["title"])
         if key in titles:
             continue

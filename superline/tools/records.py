@@ -117,6 +117,14 @@ def import_report(patient, args):
     source_kind = "sim_hospital" if hospital == ledger.SOURCE_LABELS["sim_hospital"] else "lab"
 
     def operation(conn, effects):
+        care = args.get("care_team")
+        if care is not None:
+            ledger.validate("x_care_team", care)
+            ref = "report-care:" + ledger.request_hash({"hospital": hospital, "day": day, "care_team": care})[:24]
+            if not conn.execute("SELECT 1 FROM facts WHERE patient=? AND point='x_care_team' AND source_ref=?",
+                                (patient, ref)).fetchone():
+                ledger.store_batch(conn, effects, patient, {"x_care_team": care}, day, "doc", source_ref=ref,
+                                   source_text=f"{hospital} App · {title}")
         rows, entries = _report_rows(patient, args["items"], day)
         status, written = "written", 0
         marks = ",".join("?" for _ in entries)

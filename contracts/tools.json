@@ -15,10 +15,10 @@
     "properties": {
      "point": {
       "type": "string",
-      "description": "点位键，如 x_pads、x_tpsa、point_409"
+      "description": "点位键（可通过点位目录查询）。记录明确的随访团队用 x_care_team。"
      },
      "value": {
-      "description": "取值；选择题用选项原文"
+      "description": "取值；选择题用选项原文；x_care_team 用 [{department, doctor?}]，以本人或病历明确提供的名称为准。"
      },
      "observed_at": {
       "type": "string",
@@ -225,6 +225,28 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{8,80}$",
       "description": "本次写入的唯一编号，同一件事重试时用同一个编号"
+     },
+     "care_team": {
+      "type": "array",
+      "minItems": 1,
+      "description": "只有报告明确写了负责后续随访的团队才填写。用报告中的科室与医生原名。",
+      "items": {
+       "type": "object",
+       "properties": {
+        "department": {
+         "type": "string",
+         "minLength": 1
+        },
+        "doctor": {
+         "type": "string",
+         "minLength": 1
+        }
+       },
+       "required": [
+        "department"
+       ],
+       "additionalProperties": false
+      }
      }
     },
     "required": [
@@ -289,7 +311,7 @@
    "name": "health_overview",
    "title": "健康近况",
    "group": "care",
-   "description": "回答“最近身体怎么样”时一次现查：状态快照、90 天内各项数值的变化和问卷变化、报告过的症状、到期事项。按观察日期和出处转述；哪些症状和用药有关由你判断。",
+   "description": "读本人当下的状况，包括近期记录、待办安排和需要留意的事。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -307,7 +329,7 @@
    "name": "checkin",
    "title": "打卡",
    "group": "care",
-   "description": "记录他说的那一天用了几片垫、夜里起几次、练了几组盆底肌、有没有不舒服。同一天重复打卡会返回已记过。结果会说明记录日期和到期的问卷。直接调用，不用先查账本。",
+   "description": "记录他说的那一天已提供的打卡值或不适。同一天重复打卡会返回已记过。结果会说明记录日期和到期的问卷。直接调用，不用先查账本。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -361,7 +383,7 @@
    "name": "scale_due",
    "title": "到期问卷",
    "group": "care",
-   "description": "查哪些问卷到期了（ICIQ 尿失禁、EPIC-26、SSRS 社会支持、盆底肌训练），以及题目和选项。",
+   "description": "查本人当前到期的问卷，以及题目和选项。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -573,7 +595,7 @@
    "name": "sched_constraints",
    "title": "排期约束",
    "group": "schedule",
-   "description": "取排期要遵守的规矩：打针周期、抽血要空腹、门诊时间、当天是否开放，以及已记录的到院偏好（没有就为空，不要自己假设）。",
+   "description": "取排期要遵守的规矩：打针周期、抽血要空腹、门诊时间、当天是否开放，以及已记录的到院偏好（没有就为空，不要自己假设）。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -588,9 +610,18 @@
        "enum": [
         "inject",
         "lab",
-        "clinic"
+        "clinic",
+        "imaging"
        ]
       }
+     },
+     "dept": {
+      "type": "string",
+      "description": "门诊科室名称或目录编号。只在本人已选科室时填写；缺省使用本人随访团队。"
+     },
+     "doctor": {
+      "type": "string",
+      "description": "门诊医生姓名或目录编号。只在本人已选医生时填写；缺省使用本人随访团队。"
      }
     },
     "required": [],
@@ -605,7 +636,7 @@
    "name": "sched_rollout",
    "title": "排期推演",
    "group": "schedule",
-   "description": "给某天要办的几件事推演几条走法（每条模拟 1000 次），比较在院时间和来回趟数，推荐一条。",
+   "description": "给某天要办的几件事推演几条走法（每条模拟 1000 次），比较在院时间和来回趟数，推荐一条。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -620,9 +651,18 @@
        "enum": [
         "inject",
         "lab",
-        "clinic"
+        "clinic",
+        "imaging"
        ]
       }
+     },
+     "dept": {
+      "type": "string",
+      "description": "门诊科室名称或目录编号。只在本人已选科室时填写；缺省使用本人随访团队。"
+     },
+     "doctor": {
+      "type": "string",
+      "description": "门诊医生姓名或目录编号。只在本人已选医生时填写；缺省使用本人随访团队。"
      }
     },
     "required": [
@@ -640,7 +680,7 @@
    "name": "booking_propose",
    "title": "提出预约",
    "group": "schedule",
-   "description": "在临江医院保留时段并生成待确认的预约方案，回执含 proposal_id 和确认卡。只有他在 Super-Line 里点确认后才提交。",
+   "description": "在临江医院保留时段并生成待确认的预约方案，回执含 proposal_id 和确认卡。只有他在 Super-Line 里点确认后才提交。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -655,7 +695,8 @@
          "enum": [
           "inject",
           "lab",
-          "clinic"
+          "clinic",
+          "imaging"
          ]
         },
         "date": {
@@ -667,7 +708,12 @@
          "pattern": "^\\d{2}:\\d{2}$"
         },
         "dept": {
-         "type": "string"
+         "type": "string",
+         "description": "门诊科室名称或目录编号。只在本人已选科室时填写；缺省使用本人随访团队。"
+        },
+        "doctor": {
+         "type": "string",
+         "description": "门诊医生姓名或目录编号。只在本人已选医生时填写；缺省使用本人随访团队。"
         }
        },
        "required": [
@@ -991,7 +1037,10 @@
     "properties": {
      "scope": {
       "type": "string",
-      "enum": ["public", "personal"],
+      "enum": [
+       "public",
+       "personal"
+      ],
       "default": "personal"
      },
      "query": {

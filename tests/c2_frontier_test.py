@@ -298,20 +298,19 @@ def test_platform_login_once_headers_dedupe_and_relogin():
         p = request.url.params
         if p.get("tag") == "prostatic-neoplasms":
             return httpx.Response(200, json={"data": {"items": [_card(1), _card(2)]}})
-        if p.get("tag") == "urinary-incontinence":
+        if p.get("tag") == "lung-neoplasms":
             return httpx.Response(200, json={"data": {"items": [_card(2), _card(3, url="https://example.org/p/1")]}})
-        return httpx.Response(200, json={"data": {"items": [_card(4)]}})
+        return httpx.Response(200, json={"data": {"items": [_card(1), _card(4)]}})
 
     a = _platform(handler)
     items = run(a.recent(None, 100))
     logins = [l for l in log if l[1] == "/api/auth/login"]
     assert len(logins) == 1
     gets = [l[2] for l in log if l[1] == "/api/frontier/items"]
-    assert len(gets) == 6 and all(g["view"] == "all" and g["window"] == "30d" and g["by"] == "published" for g in gets)
-    assert {g.get("tag") for g in gets} >= {"prostatic-neoplasms", "urinary-incontinence"}
-    assert any(g.get("specialty") == "urology" for g in gets)
-    assert {g.get("q") for g in gets if g.get("q")} == {"盆底", "雄激素剥夺", "前列腺癌术后"}
-    assert [i["item_id"] for i in items] == ["fr:id" + "%012d" % n for n in (1, 2, 4)]  # duplicate id and duplicate url dropped
+    assert len(gets) == 3 and all(g["view"] == "all" and g["window"] == "30d" and g["by"] == "published" for g in gets)
+    assert {g.get("tag") for g in gets} == {None, "prostatic-neoplasms", "lung-neoplasms"}
+    assert all("specialty" not in g and "q" not in g for g in gets)
+    assert [i["item_id"] for i in items] == ["fr:id" + "%012d" % n for n in (1, 4, 2)]  # duplicate id and duplicate url dropped
     assert items[0]["source"] == "示例期刊" and "前列腺癌" in items[0]["topics"] and items[0]["published_at"].endswith("+08:00")
     run(a.recent(None, 100))
     assert len([l for l in log if l[1] == "/api/auth/login"]) == 1  # session reused

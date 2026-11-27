@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 
 from .. import clock, db, ledger, profile
 from ..appapi.date_context import weekday
-from ..hospital import bookings, capacity
+from ..hospital import bookings, capacity, care_team
 from .memory import local_habits
 
 
@@ -13,21 +13,36 @@ def _preferences(patient):
     return [text for text in lines if isinstance(text, str) and text]
 
 
+def _clinic_selection(patient, args, services):
+    if any(capacity.is_clinic(service) for service in services):
+        return care_team.select(patient, dept=args.get("dept"), doctor=args.get("doctor"))
+    return None, None, []
+
+
 async def constraints(patient, args):
     now = clock.real.now()
     when = date.fromisoformat(ledger.observed(args["date"], allow_future=True)[:10]) if "date" in args else now.date()
     services = dict.fromkeys(args.get("services") or capacity.SERVICES)
+    department, doctor, choices = _clinic_selection(patient, args, services)
     hours, times, reasons = {}, {}, {}
     for service in services:
-        spec = capacity.SERVICES[service]
-        reason = reasons[service] = capacity.closed_reason(when, service)
-        hours[service] = {"opens": None if reason else spec["times"][0],
-                          "last_slot": None if reason else spec["times"][-1],
-                          # The regular slot grid lets a client name a half-day's first slot; free ones are in available_times.
-                          "times": [] if reason else list(spec["times"]),
-                          "prep": spec["prep"], "place": spec["place"],
-                          "open": reason is None, "closed_reason": reason}
-        slots = bookings.slots(service, when, now=now) if reason is None else []
+        spec = capacity.service_spec(service, department)
+        if spec:
+            is_clinic = capacity.is_clinic(service)
+            reason = capacity.closed_reason(when, service, doctor if is_clinic else None, department=department)
+            grid = [] if reason else list(spec["times"])
+            slots = bookings.slots(service, when, department=department, doctor=doctor, now=now) if not reason else []
+            details = {"label": spec["label"], "prep": spec["prep"], "place": spec["place"]}
+            if is_clinic:
+                details["department"] = capacity.DEPARTMENTS[department]["name"]
+                if doctor:
+                    details.update(doctor=doctor, doctor_name=capacity.DOCTORS[doctor]["name"])
+        else:
+            reason, grid, slots = care_team.CHOICE_MESSAGE, [], []
+            details = {"clinic_choices": choices}
+        reasons[service] = reason
+        hours[service] = {**details, "opens": grid[0] if grid else None, "last_slot": grid[-1] if grid else None,
+                          "times": grid, "open": reason is None, "closed_reason": reason}
         times[service] = list(dict.fromkeys(item["time"] for item in slots))
     open_day = any(reason is None for reason in reasons.values())
     next_injection = bookings.next_injection(patient, now=now)
@@ -37,18 +52,27 @@ async def constraints(patient, args):
             "closed_reason": None if open_day else next(iter(reasons.values())),
             "available_times": times, "next_injection": next_injection["date"] if next_injection else None,
             "injection_cycle_days": injection_plan.get("every_days"),
-            "fasting_hours": 8 if "lab" in services else None, "preferences": _preferences(patient)}
-    return {"data": data, "say": f"{data['date']} {name}。"}
+            "fasting_hours": next((capacity.SERVICES[service]["fasting_hours"] for service in services
+                                   if "fasting_hours" in capacity.SERVICES[service]), None),
+            "preferences": _preferences(patient)}
+    return {"data": data, "say": f"{data['date']} {name}。" + (care_team.CHOICE_MESSAGE if choices else "")}
 
 
 def rollout(patient, args):
     when = date.fromisoformat(ledger.observed(args["date"], allow_future=True))
-    if not args["services"]:
+    services = args["services"]
+    if not services:
         raise ledger.RuleError("invalid_argument", "请至少选择一项预约服务")
-    data = capacity.plans(when, args["services"], bookings.slots)
-    closed = next((reason for service in args["services"] if (reason := capacity.closed_reason(when, service))), None)
-    say = ("排队多久、几点能走，都是估计。" if data["routes"] else
-           closed or "这天排不开，换一天吧。")
+    department, doctor, choices = _clinic_selection(patient, args, services)
+    if choices:
+        return {"data": {"date": when.isoformat(), "routes": [], "clinic_choices": choices},
+                "say": care_team.CHOICE_MESSAGE}
+    now = clock.real.now()
+    data = capacity.plans(when, services, lambda service, day: bookings.slots(
+        service, day, department=department, doctor=doctor, now=now))
+    closed = next((reason for service in services if (reason := capacity.closed_reason(
+        when, service, doctor if capacity.is_clinic(service) else None, department=department))), None)
+    say = "排队多久、几点能走，都是估计。" if data["routes"] else closed or "这天排不开，换一天吧。"
     return {"data": data, "say": say}
 
 

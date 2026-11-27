@@ -10,9 +10,9 @@ from __future__ import annotations
 import hmac
 import json
 
-from . import clock, db, ids
+from . import clock, db, ids, points
 
-KEYS = {"forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login"}
+KEYS = {"forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login", "care_team"}
 SCALE_IDS = ("ICIQ", "EPIC26", "SSRS", "PFMT")
 ACTION_KINDS = {"camera", "fill", "send"}
 SCHEMA = """CREATE TABLE IF NOT EXISTS patient_profile (
@@ -60,6 +60,10 @@ def _check(key, value):
         if drug is not None and (not isinstance(drug, str) or len(drug) > 40):
             raise ProfileError("injection drug must be a short string")
         return {"every_days": days, "drug": drug}
+    if key == "care_team":
+        if value != [] and not points.valid_care_team(value):
+            raise ProfileError("care_team needs entries with department and optional doctor")
+        return value
     if key == "hospital_login":
         if (not isinstance(value, dict) or not isinstance(value.get("card"), str) or not isinstance(value.get("name"), str)
                 or not value["card"].strip() or not value["name"].strip() or len(value["card"]) > 20 or len(value["name"]) > 30):

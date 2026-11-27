@@ -3,7 +3,14 @@ import re
 
 import pytest
 
+from superline import profile
+
 from tests.s1_support import call, client, s1_home  # noqa: F401  (fixtures)
+
+@pytest.fixture(autouse=True)
+def registered_clinic(client):
+    client.portal.call(profile.put, "P000043", "care_team", [{"department": "泌尿外科"}], "test")
+
 
 
 @pytest.mark.parametrize("day,weekday,time,half", [
