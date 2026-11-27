@@ -14,7 +14,9 @@ def busy_patients():
 
 def refresh(patient):
     held = db.connect().execute(
-        "SELECT 1 FROM proposals WHERE patient=? AND status='held' AND expires_at>? LIMIT 1",
+        """SELECT 1 FROM proposals JOIN patient_profile USING(patient)
+           WHERE patient=? AND status='held' AND expires_at>?
+             AND key='simulated_hospital' AND value_json='true' LIMIT 1""",
         (patient, clock.real.iso())).fetchone()
     trial = db.connect().execute(
         "SELECT 1 FROM trial_runs WHERE patient=? AND status IN ('queued','running') LIMIT 1", (patient,)).fetchone()
