@@ -5,7 +5,8 @@ import sqlite3
 
 import numpy as np
 import pytest
-from starlette.routing import Mount
+from starlette.routing import Mount, WebSocketRoute
+from starlette.websockets import WebSocketDisconnect
 
 from superline import bus, clock, db, ledger, population
 from superline.config import CONFIG
@@ -56,13 +57,18 @@ def test_access_on_every_mounted_route(client):
     for route in client.app.routes:
         if isinstance(route, Mount):
             continue  # Asset mounts are exercised by the page integration tests.
+        if isinstance(route, WebSocketRoute):
+            with pytest.raises(WebSocketDisconnect):
+                with client.websocket_connect(route.path):
+                    pytest.fail("anonymous socket accepted")
+            continue
         else:
             path = re.sub(r"\{[^}]+\}", "1", route.path).replace("/book/1", "/book/lab")
             methods = route.methods - {"HEAD"}
         for method in methods:
             response = client.request(method, path, follow_redirects=False)
             expected = 200 if path in public else 401
-            if path in {"/app/v1/version", "/download-qr.svg"}:
+            if path in {"/app/v1/version", "/download-qr.svg", "/inputbase/voice-input/health"}:
                 expected = 503
             assert response.status_code == expected, (method, path, response.status_code)
 
