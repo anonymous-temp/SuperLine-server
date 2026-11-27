@@ -454,13 +454,17 @@ def upsert_items(items: list[dict]) -> list[dict]:
     """Store raw items; returns those that were new."""
     conn = db.connect()
     new = []
-    for it in items:
-        row = conn.execute("SELECT item_id FROM frontier_items WHERE item_id=?", (it["item_id"],)).fetchone()
-        if row:
-            continue
-        conn.execute("INSERT INTO frontier_items(item_id, raw_json, fetched_at) VALUES (?,?,?)",
-                     (it["item_id"], json.dumps(it, ensure_ascii=False), clock.real.iso()))
-        new.append(it)
+    with db.tx(conn):
+        for item in items:
+            row = conn.execute("SELECT raw_json FROM frontier_items WHERE item_id=?", (item["item_id"],)).fetchone()
+            raw = json.dumps(item, ensure_ascii=False)
+            if row is None:
+                conn.execute("INSERT INTO frontier_items(item_id, raw_json, fetched_at) VALUES (?,?,?)",
+                             (item["item_id"], raw, clock.real.iso()))
+                new.append(item)
+            elif json.loads(row["raw_json"]) != item:
+                conn.execute("UPDATE frontier_items SET raw_json=?, fetched_at=?, rewrite_json=NULL, relevance_json=NULL "
+                             "WHERE item_id=?", (raw, clock.real.iso(), item["item_id"]))
     return new
 
 
@@ -1018,10 +1022,12 @@ async def _search_rewrite(item, prof, interests, key):
 def general_articles(items=None):
     """Dated public feed items. These carry no assertion about a patient's suitability."""
     rows = stored_items(FEED_DAYS) if items is None else items
+    rows = _dedupe([item for item in sorted(rows, key=lambda item: item["published_at"], reverse=True)
+                    if item.get("url")])
     return [{"item_id": it["item_id"], "title": it["title"], "source": it.get("source") or "",
              "date": it["published_at"][:10], "url": it["url"], "kind": "前沿动态", "personalized": False,
              "sentences": [it["summary"]] if it.get("summary") else []}
-            for it in sorted(rows, key=lambda it: it["published_at"], reverse=True) if it.get("url")]
+            for it in rows]
 
 
 def news_tool_items(articles):
@@ -1041,7 +1047,9 @@ async def search_public(query, limit):
         async with asyncio.timeout(SEARCH_TIMEOUT):
             fetched = _in_window(await adapter().search(query, max(10, limit)), clock.real.now(), FEED_DAYS)
             upsert_items(fetched)
-    except (TimeoutError, Unavailable):
+    except TimeoutError:
+        return news_tool_items(cards), True
+    except Unavailable:
         if not cards:
             raise Unavailable("frontier search unavailable") from None
         return news_tool_items(cards), True

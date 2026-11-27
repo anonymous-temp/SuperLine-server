@@ -43,6 +43,15 @@ def test_a_patient_with_no_data_outside_the_cohort_uses_every_read_path(client, 
         result = call(client, name, args, headers=DEV_NEW)
         assert result["ok"] or result["error"]["code"] in ("not_found",), (name, result)
     assert client.get("/app/v1/inbox?wait=0", headers=DEV_NEW).status_code == 200
+    today = call(client, "today", headers=DEV_NEW)
+    assert today["data"]["bookings"] == []
+    state = client.post("/wm/v1/state", headers=OPERATOR, json={"patient": NEW})
+    assert state.status_code == 200
+    body = state.json()
+    assert body["patient"] == NEW and body["disease"] is None
+    assert body["insufficient"] is True and body["drivers"] == []
+    baseline = client.post("/wm/v1/baseline", headers=OPERATOR, json={"patient": NEW, "point": "x_cea"})
+    assert baseline.status_code == 200 and baseline.json()["n"] == 0
 
 
 def test_operator_reseeds_any_patient_from_a_seed_file(client, s1_home):

@@ -76,50 +76,32 @@ async def test_happy_path_maps_three_kinds_and_follows_the_contract(tmp_db):
     assert j["result"]["report_artifact"] == p.ARTIFACT
 
 
-async def test_project_is_reused_across_jobs_with_switch_off(tmp_db, monkeypatch):
-    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", "0")
-    p = FakePlatform()
-    ad, _ = make(p, tmp_db)
-    await run_one(ad)
-    p.dispatches.clear()
-    await run_one(ad, "NCT06511141")
-    assert [c for c in p.calls if c == ("POST", "/api/projects")] == [("POST", "/api/projects")]
-    assert p.logins == 1
-    assert p.projects[0]["name"] == m.PROJECT_NAME and p.runtime_stops == 0
-
-
-@pytest.mark.parametrize("isolated", [True, False])
-async def test_cross_study_model_denial(tmp_db, monkeypatch, isolated):
-    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", "1" if isolated else "0")
+@pytest.mark.parametrize("obsolete_switch", ["1", "0"])
+async def test_each_job_has_its_own_project_even_with_legacy_switch(tmp_db, monkeypatch, obsolete_switch):
+    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", obsolete_switch)
     p = FakePlatform(reject_multiple_studies=True)
     ad, store = make(p, tmp_db)
     first_jid, first = await run_one(ad)
     p.report = sample_report("NCT06511141")
     second_jid, second = await run_one(ad, "NCT06511141")
-    assert first["status"] == "done"
-    if isolated:
-        assert second["status"] == "done" and p.model_denials == []
-        assert store.get(first_jid)["project_id"] != store.get(second_jid)["project_id"]
-        assert p.project_events == [(action, f"proj_{i}") for i in (1, 2) for action in ("create", "stop", "delete")]
-        assert p.projects == []
-    else:
-        assert second["status"] == "failed" and second["error"]["code"] == "runtime_session_error"
-        assert p.model_denials == [(403, "vcr_cloud_processing_not_authorized")] * 2
-    assert p.max_active == 1
+    assert first["status"] == second["status"] == "done"
+    assert p.model_denials == []
+    assert store.get(first_jid)["project_id"] != store.get(second_jid)["project_id"]
+    assert p.project_events == [(action, f"proj_{i}") for i in (1, 2) for action in ("create", "stop", "delete")]
+    assert p.logins == p.max_active == 1
+    assert p.projects == []
 
 
-async def test_legacy_runtime_is_stopped_before_allocating_an_isolated_project(tmp_db, monkeypatch):
-    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", "0")
+@pytest.mark.parametrize("legacy_name", [m.PROJECT_NAME, f"{m.PROJECT_NAME}-{ZHOU}"])
+async def test_legacy_runtime_is_stopped_before_allocating_an_isolated_project(tmp_db, legacy_name):
     p = FakePlatform()
-    old, _ = make(p, tmp_db)
-    _, first = await run_one(old)
-    assert first["status"] == "done" and p.runtimes == {"proj_1"}
-    monkeypatch.delenv("SUPERLINE_MATCH_PROJECT_PER_JOB")
-    new, _ = make(p, tmp_db)
-    _, second = await run_one(new)
-    assert second["status"] == "done" and p.max_active == 1
-    assert p.project_events.index(("stop", "proj_1")) < p.project_events.index(("create", "proj_2"))
-    assert [project["name"] for project in p.projects] == [m.PROJECT_NAME]
+    p.projects.append({"id": "legacy", "name": legacy_name})
+    p.runtimes.add("legacy")
+    ad, _ = make(p, tmp_db)
+    _, result = await run_one(ad)
+    assert result["status"] == "done" and p.max_active == 1
+    assert p.project_events.index(("stop", "legacy")) < p.project_events.index(("create", "proj_1"))
+    assert [project["name"] for project in p.projects] == [legacy_name]
 
 
 async def test_resume_retries_delete_without_reopening_finished_job(tmp_db, caplog):
@@ -486,8 +468,7 @@ async def test_report_path_is_found_in_run_events_when_transcript_lacks_it(tmp_d
     assert res["status"] == "done" and res["report_artifact"] == FakePlatform.ARTIFACT
 
 
-async def test_failed_job_can_be_reopened_and_continues_the_same_run(tmp_db, monkeypatch):
-    monkeypatch.setenv("SUPERLINE_MATCH_PROJECT_PER_JOB", "0")
+async def test_failed_job_can_be_reopened_in_a_fresh_project(tmp_db):
     p = FakePlatform(transcript_has_report=False)
     ad, store = make(p, tmp_db)
     jid, res = await run_one(ad)
@@ -497,7 +478,7 @@ async def test_failed_job_can_be_reopened_and_continues_the_same_run(tmp_db, mon
     await ad.resume()
     await ad.service.wait_idle(5)
     res = await ad.result(jid)
-    assert res["status"] == "done" and len(p.dispatches) == 1
+    assert res["status"] == "done" and len(p.dispatches) == 2
 
 
 async def test_broken_platform_runtime_is_restarted_once(tmp_db):

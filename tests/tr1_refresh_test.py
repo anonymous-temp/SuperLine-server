@@ -183,7 +183,9 @@ async def test_model_validation_feedback_retries_title_and_screen(tmp_db):
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(result)}}]})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
-        report = await refresh.run(store, model=screening.Model(http, "test-key"), facts=[])
+        report = await refresh.run(store, model=screening.Model(http, "test-key"),
+                                   facts={"P400001": [{"id": "age", "field": "年龄", "value": 68}]},
+                                   patients=["P400001"])
     assert report["translated"] == report["assessed"] == 1
     assert report["model_calls"] == {"title": 2, "screen": 2} and not report["errors"]
     assert "title_zh:" in prompts["title"][1] and "Chinese" in prompts["title"][1]

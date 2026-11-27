@@ -21,7 +21,8 @@ from .. import bus, clock, config, db, profile
 from ..integrations import base
 from ..integrations.base import Unavailable
 from ..integrations.memory import (CATEGORIES, CATEGORY_LABELS, MemoryRejected, PlatformAdapter, clear_sources,
-                                   RememberUnconfirmed, default_category, opening_from_groups, memory_sentences,
+                                   LINE_PREFIX, PENDING_PREFIX, RememberUnconfirmed, default_category,
+                                   opening_from_groups, memory_sentences,
                                    patient_messages, readback_timeout, remember_message_id)
 
 from ..appapi import inbox
@@ -482,26 +483,35 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
     if not query:
         raise ToolError("invalid_argument", "你想找哪一件事？")
     limit = max(1, min(int(args.get("limit") or 8), 20))
+    epoch = mirror.state(ctx.patient)["reset_epoch"]
     _, active, syncing, as_of, degraded, cloud_checked = await _tool_snapshot(ctx.patient, cold_wait=0.1)
-    # Which lines answer the question is the platform's retrieval (its own engine), not a word overlap here. Lines
-    # still being saved are not on the platform yet: they come along whole for the model to read.
-    pending = [_out_line(line) for line in active if line.get("pending")]
-    visible = {line["line_id"].split("~", 1)[0] for line in active}
-    snapshot = mirror.state(ctx.patient)["snapshot"]
-    hidden = {line["line_id"].split("~", 1)[0]
-              for line in memory_items.project(ctx.patient, snapshot, hidden=True) + snapshot.get("forgotten", [])} - visible
+    # The platform selects records. The local projection applies edits and deletions to the selected records.
     found = None
     if not active or (not syncing and not degraded):
         try:
             found = await _platform(_adapter().recall(ctx.patient, query, limit))
         except (Unavailable, MemoryRejected):
             pass
+    row = mirror.state(ctx.patient)
+    if mirror.blocked(row) or row["reset_epoch"] != epoch:
+        raise _unavailable()
+    snapshot = row["snapshot"]
+    active = memory_items.project(ctx.patient, snapshot)
+    pending = [_out_line(line) for line in active if line.get("pending")]
     if found is None:
         items, cloud_checked = [_out_line(line) for line in active if not line.get("pending")], False
     else:
-        items = [{"line_id": item["line_id"], "text": item["text"], "category": item["category"]}
-                 for item in found if item.get("line_id") not in hidden]
-    items = [*items, *(line for line in pending if line["line_id"] not in {i["line_id"] for i in items})]
+        projected = {line["line_id"]: [] for line in mirror.active(snapshot) + snapshot.get("forgotten", [])}
+        for line in active:
+            projected[line["line_id"].partition("~")[0]].append(_out_line(line))
+        items = []
+        for hit in found:
+            if hit["line_id"] in projected:
+                items.extend(projected[hit["line_id"]])
+            else:
+                items.append({key: hit[key] for key in ("line_id", "text", "category")})
+    selected = {item["line_id"] for item in items}
+    items.extend(line for line in pending if line["line_id"] not in selected)
     cloud_checked = cloud_checked and not pending
     data = {"items": items, "count": len(items), "syncing": syncing}
     return _memory_receipt(data, as_of, cloud_checked=cloud_checked, degraded=degraded, found=bool(items))
@@ -521,7 +531,11 @@ async def _mutation_lines(patient):
 def _resolve_lines(lines, line_id: str | None, text: str | None) -> list[dict]:
     """Exact targets only. The model chooses a paraphrased target from the caller's own candidates."""
     if line_id:
-        return [line for line in lines if line["line_id"] == line_id]
+        exact = [line for line in lines if line["line_id"] == line_id]
+        if exact or not line_id.startswith(LINE_PREFIX + PENDING_PREFIX) or "~" in line_id:
+            return exact
+        message_id = line_id.removeprefix(LINE_PREFIX + PENDING_PREFIX)
+        return [line for line in lines if line.get("message_id") == message_id and "~" not in line["line_id"]]
     wanted = _squash(text or "")
     return [line for line in lines if wanted and _squash(line["text"]) == wanted]
 
@@ -550,11 +564,16 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
             raise ToolError("not_found", "我还没记什么。")
     elif line_id:
         lines = memory_items.project(ctx.patient, mirror.state(ctx.patient)["snapshot"])
-        target = next(iter(_resolve_lines(lines, line_id, None)), None)
+        matches = _resolve_lines(lines, line_id, None)
+        if len(matches) == 1:
+            target = matches[0]
+            line_id = target["line_id"]
     r = await forget_line(ctx.patient, line_id, text if target is None else None)
-    shown = target["text"] if target else None
+    target = target or next((line for line in mirror.state(ctx.patient)["snapshot"].get("forgotten", ())
+                             if line["line_id"] == r.get("line_id")), {})
+    shown = target.get("text")
     return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True)),
-                     "text": shown, "original": ((target or {}).get("source") or {}).get("text")},
+                     "text": shown, "original": (target.get("source") or {}).get("text")},
             "say": "好，忘掉了。",
             "as_of": clock.real.iso()}
 
@@ -817,10 +836,11 @@ async def remember_line(patient: str, text: str, category: str | None, source_te
         raise _unavailable() from None
 
 
-async def _remember_line(patient, text, category, source_text, request_id, epoch, *, on_start=None):
+async def _remember_line(patient, text, category, source_text, request_id, epoch, *,
+                         on_start=None, replacing=None):
     key = _remember_key(text)
     for line in mirror.active(mirror.state(patient)["snapshot"]):
-        if key and key in (line.get("remember_key"), _remember_key(line["text"])):
+        if line["line_id"] != replacing and key and key in (line.get("remember_key"), _remember_key(line["text"])):
             return {"line_id": line["line_id"], "category": line["category"],
                     "pending": bool(line.get("pending")), "saving": bool(line.get("saving")),
                     "already": True, "message_id": line.get("message_id")}
@@ -953,25 +973,27 @@ async def edit_line(patient, line_id, text, category, source_text):
                 if len(normalized) != 1 or category is not None and category != memory_items.choose(patient, line_id)["category"]:
                     raise ToolError("invalid_argument", "这里一次改一件事。")
                 return {"remembered": memory_items.change(patient, line_id, text=normalized[0])}
-            if category is None or source_text is None:
-                lines = mirror.active(mirror.state(patient)["snapshot"])
-                original = next((item for item in lines if item["line_id"] == line_id), None)
-                if original is None and category is None:
-                    stored = await _platform(_adapter().list(patient), WRITE_TIMEOUT)
-                    original = next((item for item in mirror.active(stored) if item["line_id"] == line_id), None)
-                if category is None:
-                    if original is None:
-                        raise ToolError("not_found", "这条暂时找不到了，再打开看看。")
-                    category = original["category"]
-                if source_text is None and original:
-                    source_text = (original.get("source") or {}).get("text")
-            forgotten = await _forget_line(patient, line_id)
+            lines = mirror.active(mirror.state(patient)["snapshot"])
+            matches = _resolve_lines(lines, line_id, None)
+            if not matches:
+                stored = await _platform(_adapter().list(patient), WRITE_TIMEOUT)
+                matches = _resolve_lines(mirror.active(stored), line_id, None)
+            if len(matches) != 1:
+                raise ToolError("not_found", "这条暂时找不到了，再打开看看。")
+            original = matches[0]
+            replacement = "；".join(normalized)
+            if category in (None, original["category"]) and _remember_key(replacement) == _remember_key(original["text"]):
+                return {"remembered": {"line_id": original["line_id"], "already": True}}
+            category = category or original["category"]
+            source_text = source_text or (original.get("source") or {}).get("text")
+            remembered = await _remember_line(patient, replacement, category, source_text, None, epoch,
+                                              replacing=original["line_id"])
             try:
-                remembered = await _remember_line(patient, "；".join(normalized), category, source_text, None, epoch)
+                forgotten = await _forget_line(patient, original["line_id"])
             except Exception:
-                if not forgotten.get("already") and not mirror.blocked(mirror.state(patient)):
+                if not remembered.get("already") and not mirror.blocked(mirror.state(patient)):
                     try:
-                        await _restore_line(patient, forgotten["line_id"])
+                        await _forget_line(patient, remembered["line_id"])
                     except ToolError:
                         log.exception("memory edit rollback failed")
                 raise

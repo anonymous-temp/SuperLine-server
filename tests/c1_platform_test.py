@@ -167,7 +167,7 @@ async def test_kind_mapping_when_not_ours(adapter, plat):
 
 
 async def test_forget_by_id_then_restore(adapter, plat):
-    await adapter.remember("SLT-5", "我爱喝茶", None, "我爱喝茶", request_id="req-forget-0001")
+    await adapter.remember("SLT-5", "我爱喝茶", "habit", "我爱喝茶", request_id="req-forget-0001")
     plat.finish("SLT-5")
     (line,) = (await adapter.list("SLT-5"))["groups"]["habit"]
     r = await adapter.forget("SLT-5", line["line_id"], None)
@@ -197,13 +197,14 @@ async def test_forget_pending_line_id_resolves_through_message_id(adapter, plat)
 async def test_forget_by_text_prefers_record_and_falls_back_to_statement(adapter, plat):
     await adapter.remember("SLT-7", "我每天喝一杯温水", None, "我每天喝一杯温水", request_id="req-text-000001")
     plat.finish("SLT-7")
-    r = await adapter.forget("SLT-7", None, "喝一杯温水")
+    r = await adapter.forget("SLT-7", None, "我每天喝一杯温水")
     assert r["restorable"] is True and r["line_id"].startswith("mem:nm_")
     assert not [q for q in plat.requests if q.url.path.endswith("/forget") and q.url.path.count("/") == 5]
     plat.records["SLT-7"]["nm_zz"] = {"id": "nm_zz", "kind": "profile", "value": "完全无关的xyz", "status": "active", "version": 1,
                                      "createdAt": "2026-11-18T01:00:00Z", "evidence": []}
-    r2 = await adapter.forget("SLT-7", None, "无关的xyz")     # matches record: by id again
-    assert r2["restorable"]
+    r2 = await adapter.forget("SLT-7", None, "无关的xyz")
+    assert r2 == {"line_id": None, "restorable": False, "removed": 1}
+    assert json.loads(plat.requests[-1].content) == {"statement": "无关的xyz"}
     with pytest.raises(M.MemoryRejected) as ei:
         await adapter.forget("SLT-7", None, "根本没有这回事")
     assert ei.value.code == "not_found"
@@ -233,7 +234,7 @@ async def test_open_context_404_is_empty_and_filled_when_known(adapter, plat):
     await adapter.remember("SLT-10", "请叫我周叔", "habit", "请叫我周叔", request_id="req-ctx-00000001")
     plat.finish("SLT-10")
     ctx = await adapter.open_context("SLT-10")
-    assert ctx["habits"] == ["请叫我周叔"] and ctx["address_as"] == "周叔"
+    assert ctx["habits"] == ["请叫我周叔"] and ctx["address_as"] is None
     assert "记忆文本" not in ctx["text"] and "请叫我周叔" in ctx["text"]
 
 
@@ -262,8 +263,8 @@ async def test_submit_turn_keeps_only_patient_words_and_confirms(adapter, plat):
             {"role": "assistant", "text": "好的周叔，我记住了", "ts": "2026-11-18T09:00:05+08:00"},
             {"role": "user", "text": "今天吃了 50mg 药", "ts": "2026-11-18T09:01:00+08:00"}]
     r = await adapter.submit_turn("SLT-11", turn)
-    assert r["accepted"] and r["job_id"] == "cand1" and r["state"] == "queued" and r["kept"] == 1
-    assert plat.last_episode["messages"] == [{"role": "user", "text": "以后叫我周叔"}]
+    assert r["accepted"] and r["job_id"] == "cand1" and r["state"] == "queued" and r["kept"] == 2
+    assert plat.last_episode["messages"] == [{"role": "user", "text": turn[i]["text"]} for i in (0, 2)]
     assert plat.last_episode["sessionId"] == "sl-SLT-11-20261118"
     assert plat.last_confirm == {"expectedRevision": 7}
     none = await adapter.submit_turn("SLT-11", [{"role": "assistant", "text": "hi", "ts": "t"}])
@@ -337,18 +338,23 @@ async def test_key_never_appears_in_repr_or_logs(adapter, caplog):
     assert KEY not in repr(adapter) and KEY not in caplog.text
 
 
-# ---- filter
+async def test_platform_recall_applies_local_clause_edits_and_forgets(adapter, plat, monkeypatch):
+    from superline.integrations import base
+    from superline.tools import memory as tools
+    from superline.tools.registry import ToolContext
 
-@pytest.mark.parametrize("text,ledger", [
-    ("我每天吃 50mg 比卡鲁胺", True), ("PSA 0.02", True), ("一天用两片尿垫", True), ("空腹血糖 6.1", True),
-    ("每次 20 毫升", True), ("他习惯早上六点起床", False), ("请叫我周叔", False), ("我喜欢喝绿茶，不喜欢太烫", False),
-    ("下周三要去复查", False),
-])
-def test_ledger_fact_filter(text, ledger):
-    assert M.looks_like_ledger_fact(text) is ledger
-
-
-def test_category_inference():
-    assert M.infer_category("我打算下周去复查") == "doing"
-    assert M.infer_category("我习惯早起") == "habit"
-    assert M.infer_category("我住在临江") == "about"
+    patient = "P400001"
+    ctx = ToolContext(patient)
+    monkeypatch.setattr(base, "get_memory", lambda: adapter)
+    await adapter.remember(patient, "茶要温的；茶不加糖", "habit", None)
+    plat.finish(patient)
+    lines = (await tools.mem_list(ctx, {}))["data"]["groups"]["habit"]
+    await tools.mem_open(ctx, {})
+    by_text = {line["text"]: line["line_id"] for line in lines}
+    await tools.mem_update(ctx, {"line_id": by_text["茶要温的"], "new_text": "茶要凉的"})
+    await tools.mem_forget(ctx, {"line_id": by_text["茶不加糖"]})
+    await tools._pull_task(patient, tools.mirror.state(patient), force=True)
+    result = (await tools.mem_recall(ctx, {"query": "茶"}))["data"]
+    assert result["source"] == "cloud_verified"
+    assert [line["text"] for line in result["items"]] == ["茶要凉的"]
+    assert any(req.url.path.endswith("/recall") for req in plat.requests)
