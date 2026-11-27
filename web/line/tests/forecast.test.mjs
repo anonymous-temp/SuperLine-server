@@ -22,7 +22,7 @@ test('forecast grows partial weekly paths and settles into the streamed quantile
   assert.equal(chart.totalPaths, 1);
   assert.equal(strokes.some(({ colour }) => colour === '#4f998c'), false);
   assert.equal(chart.hasValues, true);
-  assert.equal(labels.includes('CEA · ng/mL（估计）'), true);
+  assert.equal(labels.includes('CEA · ng/mL'), true);
   assert.equal(strokes.find(({ colour }) => colour === '#76b8ff').segment.length, 2);
   chart.addPaths([[2, 1.2, 0.9, 0.8, 0.6]], 500);
   chart.setSummary({ quantiles: {

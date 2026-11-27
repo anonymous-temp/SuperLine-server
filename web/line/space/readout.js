@@ -84,7 +84,7 @@ export class Readout {
     this.key = state;
     this.root.hidden = false;
     const unit = outcome?.unit ? ` · ${outcome.unit}` : '';
-    this.title.textContent = `${outcome?.zh ?? '推演'}${unit} · 中位数与 P10–P90 · 估计`;
+    this.title.textContent = `${outcome?.zh ?? '推演'}${unit} · 中位数与 P10–P90`;
 
     const weeks = meta.weeks;
     const ty = display.log ? Math.log : (v) => v;
@@ -146,6 +146,6 @@ export class Readout {
       this.rows.append(row);
     }
     const drawn = keys.reduce((sum, key) => sum + Math.min(frames[key].visible, frames[key].paths.length), 0);
-    this.foot.textContent = `已抽样 ${drawn.toLocaleString('en-US')} 条路径 · 占位模型`;
+    this.foot.textContent = `已抽样 ${drawn.toLocaleString('en-US')} 条路径`;
   }
 }
