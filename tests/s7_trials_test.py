@@ -165,25 +165,25 @@ async def test_translation_and_assessment_cache_validation_and_retry(tmp_db, mon
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
         model = screening.Model(http, "test-key")
-        report = await screening.enrich(store, model)
+        report = await screening.enrich(store, model, patient="P000043")
         assert report["translated"] == report["assessed"] == 1
         card = v2.make_card(store.get(NCT), store=store, patient="P000043")
         assert card["fit_status"] == "unknown"
         assert [(a["kind"], a["verdict"], a["effect"]) for a in card["assessment"]] == [
             ("inclusion", "met", "pass"), ("exclusion", "uncertain", "unknown")]
         assert counts == {"title": 1, "screen": 2}
-        await screening.enrich(store, model)
+        await screening.enrich(store, model, patient="P000043")
         assert counts == {"title": 1, "screen": 2}
         patient_facts[0]["source_ref"] = "other private reference"
-        await screening.enrich(store, model)
+        await screening.enrich(store, model, patient="P000043")
         assert counts["screen"] == 2
         patient_facts[0]["value"] = 0.04
         assert v2.make_card(store.get(NCT), store=store, patient="P000043")["assessment"] is None
-        await screening.enrich(store, model)
+        await screening.enrich(store, model, patient="P000043")
         assert counts == {"title": 1, "screen": 3}
         store.upsert([sources.ct_record(study(stamp="2026-11-19", title="Radical prostatectomy exercises"))])
         bad = True
-        report = await screening.enrich(store, model)
+        report = await screening.enrich(store, model, patient="P000043")
         assert counts == {"title": 2, "screen": 5} and report["failed"] == 1
         card = v2.make_card(store.get(NCT), store=store, patient="P000043")
         assert card["assessment"] is None and card["fit_status"] == "unknown" and "还没粗看" in card["plain"]
@@ -223,7 +223,7 @@ def test_foryou_mcp_detail_and_push_use_v2(client):
 
 async def test_c_tier_is_stored_but_hidden_by_default(tmp_db, monkeypatch):
     store = v2.Store(tmp_db)
-    store.upsert([sources.ct_record(study(title="Prostate cancer observational study"))])
+    store.upsert([{**sources.ct_record(study(title="Prostate cancer observational study")), "relevance_tier": "C"}])
     monkeypatch.setattr(v2, "catalogue", lambda: store)
     assert store.get(NCT)["relevance_tier"] == "C"
     assert trials.trials_view("P000043")["trials"] == []
@@ -288,12 +288,12 @@ def test_assessment_effect_drives_card(verdict, needs, effect, status, tmp_db, m
     result = screening.validate_screen(data, criteria, facts)
     key = screening.assessment_key(row, criteria, records.digest(facts))
     store.save_assessment("P000043", NCT, key, result)
-    card = v2.make_card(row, store=store)
+    card = v2.make_card(row, store=store, patient="P000043")
     assert card["fit_status"] == status and card["assessment"][1]["effect"] == effect
     assert v2.make_card(row, store=store, patient="P000044")["assessment"] is None
     changed = sources.ct_record(study())
     changed["eligibility"]["exclusion"] = ["During active infection"]
-    assert v2.make_card(changed, store=store)["assessment"] is None
+    assert v2.make_card(changed, store=store, patient="P000043")["assessment"] is None
     data["criteria"][0]["id"] = 1
     with pytest.raises(ValueError):
         screening.validate_screen(data, criteria, facts)
@@ -363,6 +363,8 @@ async def test_translation_gets_lock_between_screening_batches(tmp_db, s1_home, 
     async_client = httpx.AsyncClient
     monkeypatch.setattr(refresh.httpx, "AsyncClient",
                         lambda **kwargs: async_client(transport=httpx.MockTransport(respond)))
+    monkeypatch.setattr(screening, "facts_for", lambda patient: [{"field": "年龄", "value": 68}]
+                        if patient == "P000043" else [])
     assess = asyncio.create_task(refresh.execute("assess"))
     await asyncio.wait_for(screen_started.wait(), 2)
     translate = asyncio.create_task(refresh.execute("translate"))

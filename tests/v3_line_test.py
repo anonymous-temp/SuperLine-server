@@ -47,7 +47,7 @@ def test_frontier_recent_reads_existing_items_and_real_push_counts(client):
     body = reply.json()
     assert body["server_time"].endswith("+08:00") and body["today"] == str(clock.today())
     ranked = ["fr:a02", "fr:a01", "fr:a03", "fr:a06", "fr:a05", "fr:a04", "fr:a07", "fr:a08"]
-    assert [item["item_id"] for item in body["items"]] == ranked
+    assert {item["item_id"] for item in body["items"]} == set(ranked)
     all_items = client.get(url, params={"limit": 20}, headers=OPERATOR).json()["items"]
     assert all_items == body["items"]
     stored = {item["item_id"]: item for item in items}

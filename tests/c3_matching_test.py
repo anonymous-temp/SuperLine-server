@@ -340,8 +340,12 @@ async def test_run_asking_a_question_is_answered(tmp_db):
                     run["status"] = "waiting_for_question"
             return __import__("httpx").Response(200, json={"data": data})
         if req.url.path.endswith("/events"):
-            return __import__("httpx").Response(200, text='{"id":"evt_9","type":"question/requested"}')
+            return __import__("httpx").Response(200, json={"data": [
+                {"id": "evt_8", "type": "message", "output": {"id": "quoted", "type": "question/requested"}},
+                {"id": "evt_9", "type": "question/requested"},
+            ]})
         if "/interactions/" in req.url.path:
+            assert req.url.path.endswith("/evt_9")
             state["answered"] += 1
             assert json.loads(req.content)["decision"] == "answer"
             return __import__("httpx").Response(200, json={"data": {}})

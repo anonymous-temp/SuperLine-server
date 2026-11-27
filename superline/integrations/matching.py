@@ -729,12 +729,8 @@ def _response_id(data):
 
 
 def _is_project_limit(exc: MatchFailed) -> bool:
-    if exc.code in {"project_limit", "project_limit_exceeded", "project_limit_reached",
-                    "project_quota_exceeded", "too_many_projects", "max_projects_reached"}:
-        return True
-    message = exc.message.casefold()
-    return (bool(re.search(r"too many projects|projects?.{0,25}(?:limit|quota)|(?:limit|maximum).{0,25}projects?", message))
-            or ("项目" in message and any(word in message for word in ("已满", "上限", "最多", "最大"))))
+    return exc.code in {"project_limit", "project_limit_exceeded", "project_limit_reached",
+                        "project_quota_exceeded", "too_many_projects", "max_projects_reached"}
 
 
 # ---------------------------------------------------------------- the platform conversation
@@ -1114,8 +1110,7 @@ class PlatformExecutor:
     async def _answer_questions(self, ctx: JobContext, runs: list[dict], deadline) -> None:
         """Run was told not to ask; if it asks anyway answer once per question with 'treat as missing'."""
         for r in runs:
-            s = _status(r)
-            if not any(w in s for w in ("question", "input", "waiting", "needs")):
+            if _status(r) not in {"waiting_for_question", "waiting_for_input", "needs_input"}:
                 continue
             rid = str(r.get("id"))
             try:
@@ -1126,8 +1121,17 @@ class PlatformExecutor:
                 if exc.code == "run_timeout":
                     raise
                 continue
-            for m in re.finditer(r'"id"\s*:\s*"?([\w:-]+)"?[^{}]*?"type"\s*:\s*"question/requested"|"type"\s*:\s*"question/requested"[^{}]*?"id"\s*:\s*"?([\w:-]+)"?', resp.text):
-                eid = m.group(1) or m.group(2)
+            events = _json(resp)
+            if isinstance(events, dict):
+                events = events.get("data", [events])
+            if not isinstance(events, list):
+                continue
+            for event in events:
+                if not isinstance(event, dict) or event.get("type") != "question/requested":
+                    continue
+                eid = str(event.get("id") or "")
+                if not re.fullmatch(r"[A-Za-z0-9_:-]+", eid):
+                    continue
                 done = ctx.job["progress"].setdefault("answered", [])
                 if eid in done:
                     continue

@@ -106,10 +106,9 @@ def test_r1_zhou_population_state_matches_ledger(client):
         return [(label, "pads", pop_pads, led_pads)] * (pop_pads != led_pads) + \
                [(label, "level", pop_level, led_level)] * (pop_level != (-1 if led_level is None else led_level))
 
-    problems = compare("start")
-    call(client, "checkin", {"request_id": "r1-zhou-0001", "pads": 1})
-    problems += compare("after-checkin")
-    assert problems == []
+    assert ledger.latest(PATIENT, "x_pads") is None
+    assert call(client, "checkin", {"request_id": "r1-population-0001", "pads": 1})["ok"]
+    assert compare("after-checkin") == []
 
 
 def test_r1_zhou_never_simulated(client):

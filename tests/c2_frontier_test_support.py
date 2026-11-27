@@ -23,7 +23,7 @@ def deepseek_transport(rewrite_replies=None, yes=lambda title: True, calls=None,
             calls.append("check" if "JSON" in sys_prompt else "rewrite")
         if "JSON" in sys_prompt:
             title = next((l for l in user.splitlines() if l.startswith("资讯标题：")), "")
-            out = json.dumps({"yes": bool(yes(title)), "why": "测试理由"}, ensure_ascii=False)
+            out = json.dumps({"yes": bool(yes(title)), "why": "测试理由", "topic": "康复"}, ensure_ascii=False)
         else:
             out = replies[min(state["i"], len(replies) - 1)]
             state["i"] += 1

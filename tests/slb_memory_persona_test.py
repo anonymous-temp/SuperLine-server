@@ -260,7 +260,7 @@ async def test_forget_keeps_other_records_extracted_from_same_statement(setup):
 
 
 async def poll_reset(client, expected):
-    return await until(lambda: client.get("/admin/reset/status", headers=OPERATOR),
+    return await until(lambda: client.get(f"/admin/reset/status?patient={PATIENT}", headers=OPERATOR),
                        lambda response: expected in response.text)
 
 
@@ -281,7 +281,7 @@ async def test_admin_reset_clears_local_and_platform_or_reports_failure(setup, o
     assert (await client.get("/admin/reset/status")).status_code == 401
     assert (await client.post("/admin/reset/retry")).status_code == 401
     started = monotonic()
-    response = await asyncio.wait_for(client.post("/admin/reset", headers=OPERATOR, data={"patient": PATIENT}), 10)
+    response = await asyncio.wait_for(client.post(f"/admin/patients/{PATIENT}/reseed", headers=OPERATOR, json={"seed": None}), 10)
     elapsed = monotonic() - started
     print(f"Admin reset ({outcome}) returned in {elapsed:.3f} s")
     assert elapsed < 10
@@ -304,7 +304,7 @@ async def test_admin_reset_clears_local_and_platform_or_reports_failure(setup, o
         assert "old" in platform.subjects[PATIENT]
         assert lines(await client.get(PATH)) == []
         platform.fail_delete = False
-        assert (await client.post("/admin/reset/retry", headers=OPERATOR)).is_success
+        assert (await client.post("/admin/reset/retry", headers=OPERATOR, data={"patient": PATIENT})).is_success
     await poll_reset(client, "平台记忆已清除")
     assert PATIENT not in platform.subjects
     assert "other" in platform.subjects["P000044"]
@@ -368,4 +368,9 @@ async def test_bootstrap_serves_xiaoyin_greeting(setup):
     assert reply.is_success
     assistant = reply.json()["assistant"]
     assert assistant["name"] == "小茵"
-    assert assistant["greeting"] == "周叔，我是小茵。今天感觉怎么样？"
+    assert assistant["greeting"] == "你好，我是小茵。今天感觉怎么样？"
+    from superline import profile
+
+    profile.put(PATIENT, "address_as", "何叔", "test")
+    renamed = await client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer slb-phone"})
+    assert renamed.json()["assistant"]["greeting"] == "何叔，我是小茵。今天感觉怎么样？"

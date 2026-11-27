@@ -51,7 +51,7 @@ async def main() -> int:
         base = a._ensure_client().base_url
         r = await a._ensure_client().get("/records", params={"pageSize": 5},
                                          headers={"Authorization": f"Bearer {a._key}", "X-Subject": CHECK_PATIENT})
-        check("P000043 GET /records is 200", r.status_code == 200, f"status {r.status_code}")
+        check("configured subject GET /records is 200", r.status_code == 200, f"status {r.status_code}")
 
         r1 = await a.remember(subject, "他习惯早上六点起床", "habit", "我习惯早上六点起床，起来先喝一杯温水。",
                               request_id="live-check-1", said_at="2026-11-17T06:10:00+08:00")

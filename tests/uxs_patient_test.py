@@ -24,31 +24,24 @@ def test_patient_pages_use_mika_tokens_and_shared_retry():
 def test_patient_assets_and_greeting_use_plain_copy():
     for path in pages.ASSETS.iterdir():
         if path.suffix in ('.html', '.js'):
-            for word in ('您', '模拟', '云端', '本机', '同步', '回执', '复验', '推演', '待判定'):
+            for word in ('您', '云端', '本机', '同步', '回执', '复验', '待判定'):
                 assert word not in path.read_text(), (path.name, word)
-    assert '周叔' in PERSONA
+    assert '周叔' not in PERSONA and '你是小茵' in PERSONA
 
 
 def test_memory_cleaning_and_one_off_turn_filter():
     old = '用户有早上起床练盆底肌的习惯；2026-11-23 要求定明早闹钟；患者喜欢散步。'
-    assert memory.memory_sentences(old, distilled=True) == ['早上起床练盆底肌', '喜欢散步']
-    assert memory.memory_sentences('抽血预约时间偏好早上 7 点半（2026-11-23 提出约下周二抽血）') == ['抽血偏好早上 7 点半']
+    assert memory.memory_sentences(old) == [
+        '用户有早上起床练盆底肌的习惯', '11 月 23 日 要求定明早闹钟', '患者喜欢散步']
     texts = ['帮我定个明早 6:50 的闹钟', '明天帮我约抽血', '帮我设个提醒', '记住，以后复诊都约周四上午']
-    turn = [{'role': 'user', 'text': s} for s in texts]
+    turn = [{'role': 'user', 'text': text} for text in texts]
     turn.append({'role': 'user', 'text': '帮我看一下天气', 'action': 'delegated'})
-    assert [m['text'] for m in memory.patient_messages(turn)] == texts[-1:]
+    assert [m['text'] for m in memory.patient_messages(turn)] == texts
 
 
-def test_foryou_relevance_excludes_advanced_disease_and_statistical_copy():
-    profile = {'phase': '根治术后', 'stage': 'III', 'surgery': True, 'continence': True,
-               'drugs': ['triptorelin'], 'classes': ['gnrh_agonist']}
-    assert frontier.patient_topic_matches('前列腺癌术后盆底训练', profile)
-    assert frontier.patient_topic_matches('前列腺癌术后 PSA 复查', profile)
-    assert not frontier.patient_topic_matches('转移性去势抵抗性前列腺癌', profile)
-    assert not frontier.patient_topic_matches('非转移性去势抵抗性前列腺癌', profile)
-    assert frontier.patient_topic_matches('非转移性前列腺癌术后控尿恢复', profile)
+def test_foryou_preserves_source_statistics():
     assert frontier.patient_news_sentences('术后控尿有改善（HR 0.42，95% CI 0.2–0.7）。另一组也有改善。') == [
-        '术后控尿有改善。', '另一组也有改善。']
+        '术后控尿有改善（HR 0.42，95% CI 0.2–0.7）。', '另一组也有改善。']
 
 
 @pytest.mark.parametrize('recruiting', ['进行中（不再招募）', '还没开始招人', None])
@@ -84,11 +77,12 @@ def test_foryou_default_limits_relevance_and_more(client):
     all_trials = client.get("/m/api/foryou?all=trials").json()
     assert len(all_news["news"]) == initial["news_more"] + 3
     assert len(all_trials["trials"]) == initial["trials_more"] + 3
-    assert len([item for item in all_news["news"] if item["item_id"].startswith("fr:uxs")]) == 4
-    assert all("HR" not in item["one_line"] and "CI" not in item["one_line"] for item in all_news["news"])
+    public = [item for item in all_news["news"] if item["item_id"].startswith("fr:uxs")]
+    assert len(public) == 6
+    assert all(item["personalized"] is False and "95% CI" in item["sentences"][0] for item in public)
     shown = {item["trial_id"] for item in all_trials["trials"]}
     assert {f"NCT9000000{n}" for n in range(4)} <= shown
-    assert shown.isdisjoint({"NCT90000004", "NCT90000005"})
+    assert "NCT90000004" not in shown and "NCT90000005" in shown
     detail = client.get("/m/api/foryou?trial_id=NCT90000004").json()["trial"]
     assert detail["fit"] != "可能符合" and detail["recruiting"] == "在进行，不再招人"
 
@@ -150,17 +144,18 @@ def test_memory_splits_legacy_items_keeps_category_and_undoes_one_clause(client,
         return data
 
     data = refreshed()
-    assert data["items"][0]["text"] == "爱听戏"
-    assert {item["text"] for item in data["items"]} == {"爱听戏", "喜欢散步", "爱喝温茶"}
-    segmented = next(item["line_id"] for item in data["items"] if item["text"] == "喜欢散步")
+    assert data["items"][0]["text"] == "患者爱听戏"
+    others = {"患者爱听戏", "患者爱喝温茶", "11 月 23 日 要求定明早闹钟"}
+    assert {item["text"] for item in data["items"]} == others | {"用户喜欢散步"}
+    segmented = next(item["line_id"] for item in data["items"] if item["text"] == "用户喜欢散步")
     edited = client.post("/m/api/memory/edit", json={"line_id": segmented, "text": "用户喜欢傍晚散步"})
     assert edited.is_success
-    assert "喜欢傍晚散步" in {item["text"] for item in refreshed()["items"]}
+    assert "用户喜欢傍晚散步" in {item["text"] for item in refreshed()["items"]}
     gone = client.post("/m/api/memory/forget", json={"line_id": segmented}).json()["result"]
     assert gone["restorable"] and gone["line_id"] == segmented
-    assert {item["text"] for item in refreshed()["items"]} == {"爱听戏", "爱喝温茶"}
+    assert {item["text"] for item in refreshed()["items"]} == others
     assert client.post("/m/api/memory/restore", json={"line_id": segmented}).is_success
-    assert {item["text"] for item in refreshed()["items"]} == {"爱听戏", "爱喝温茶", "喜欢傍晚散步"}
+    assert {item["text"] for item in refreshed()["items"]} == others | {"用户喜欢傍晚散步"}
 
 
 def test_memory_switch_disables_remember_and_marked_turns(client):
@@ -183,19 +178,23 @@ def test_memory_switch_disables_remember_and_marked_turns(client):
     assert send("uxs-auto-disabled", "喜欢早上散步") == "skipped"
     assert client.post("/m/api/memory/use", json={"enabled": True}).json()["enabled"] is True
     assert send("uxs-auto-one-off", "帮我看看天气", "delegated") == "skipped"
-    assert send("uxs-auto-explicit", "记住以后都约第一个号", "booking") != "skipped"
+    assert send("uxs-auto-marked", "记住以后都约第一个号", "booking") == "skipped"
+    assert send("uxs-auto-unmarked", "记住以后都约第一个号") != "skipped"
 
 
-def test_newer_booking_preference_replaces_older_one_and_can_be_restored(client, wall_clock):
+def test_preferences_coexist_until_the_model_selects_a_line_to_forget(client, wall_clock):
     page_session(client, "memory")
-    assert call(client, "mem_remember", {"request_id": "uxs-older-preference", "text": "抽血偏好早上 7 点半"})["ok"]
+    older = call(client, "mem_remember", {"request_id": "uxs-older-preference", "text": "抽血偏好早上 7 点半"})
+    assert older["ok"]
     wall_clock.set("2026-11-18T09:00:00+08:00")
     assert call(client, "mem_remember", {"request_id": "uxs-newer-preference", "text": "抽血都约早上第一个号"})["ok"]
     current = client.get("/m/api/memory?poll=1").json()
-    assert [item["text"] for item in current["items"]] == ["抽血都约早上第一个号"]
-    prior = next(item for item in current["forgotten"] if item["text"] == "抽血偏好早上 7 点半")
-    assert prior["restorable"]
-    wall_clock.set("2026-11-18T10:00:00+08:00")
-    restored = client.post("/m/api/memory/restore", json={"line_id": prior["line_id"]})
-    assert restored.is_success
-    assert [item["text"] for item in client.get("/m/api/memory?poll=1").json()["items"]] == ["抽血偏好早上 7 点半"]
+    assert {item["text"] for item in current["items"]} == {"抽血都约早上第一个号", "抽血偏好早上 7 点半"}
+    forgotten = call(client, "mem_forget", {
+        "request_id": "uxs-older-forget", "line_id": older["data"]["line_id"]})
+    assert forgotten["ok"] and forgotten["data"]["restorable"]
+    prior = next(item for item in client.get("/m/api/memory?poll=1").json()["forgotten"]
+                 if item["text"] == "抽血偏好早上 7 点半")
+    assert client.post("/m/api/memory/restore", json={"line_id": prior["line_id"]}).is_success
+    assert {item["text"] for item in client.get("/m/api/memory?poll=1").json()["items"]} == {
+        "抽血都约早上第一个号", "抽血偏好早上 7 点半"}

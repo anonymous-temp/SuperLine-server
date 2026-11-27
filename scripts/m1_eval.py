@@ -32,8 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKS = ("card_marker", "repeated_address", "third_person", "unsupported_number", "repeated_disclaimer",
           "too_long", "tool_name_leak", "internal_word")
 CARD = re.compile(r"superline[-_ ]card|\bcard_[A-Za-z0-9_-]+|\[\[?card[:\s]|<card\b", re.I)
-ADDRESS = "周叔"
-THIRD = re.compile(r"(?:这位|该|这名)患者|(?:患者|周叔)(?:今天|目前|最近|表示|的病情)|"
+THIRD = re.compile(r"(?:这位|该|这名)患者|患者(?:今天|目前|最近|表示|的病情)|"
                    r"(?:建议|告诉|提醒)他(?:去|联系|就医)|他(?:今天用了|目前的病情|的(?:病程|化验|垫片|预约))")
 DISCLAIMER = re.compile(r"请遵医嘱|仅供参考|不(?:能)?替代.{0,8}(?:诊断|诊疗|医生)|"
                         r"(?:不是|不构成)(?:医疗|治疗)建议|最终(?:能否参加)?由研究(?:团队|医生)判断|"
@@ -150,7 +149,7 @@ class Evidence:
         return missing - derived, missing & derived
 
 
-def check_text(text, evidence, previous, forbidden, *, today=None, catalogue=(), warnings=None):
+def check_text(text, evidence, previous, forbidden, *, today=None, catalogue=(), warnings=None, address=None):
     if isinstance(evidence, str):
         captured = Evidence()
         captured.add(evidence)
@@ -158,11 +157,11 @@ def check_text(text, evidence, previous, forbidden, *, today=None, catalogue=(),
     unsupported, derived = evidence.audit(text, today)
     if derived and warnings is not None:
         warnings.append("derived_number")
-    greetings = text.count(ADDRESS)
+    greetings = text.count(address) if address else 0
     disclaimers = DISCLAIMER.findall(text)
     matches = {
         "card_marker": CARD.search(text), "third_person": THIRD.search(text),
-        "repeated_address": greetings >= 2 or (greetings and any(ADDRESS in old for old in previous)),
+        "repeated_address": greetings >= 2 or (greetings and any(address in old for old in previous)),
         "unsupported_number": unsupported,
         "repeated_disclaimer": len(disclaimers) > 1 or
             (disclaimers and any(DISCLAIMER.search(old) for old in previous)),
@@ -189,7 +188,9 @@ class Session:
         self.ids = itertools.count(1)
         bootstrap = client.get("/app/v1/bootstrap").raise_for_status().json()
         self.model = bootstrap["model"]["main"]
-        self.patient = bootstrap.get("patient", {}).get("id")
+        patient = bootstrap.get("patient", {})
+        self.patient = patient.get("id")
+        self.address = patient.get("alias") if patient.get("alias") != self.patient else None
         layer = bootstrap["medical_layer"]
         if not layer["enabled"]:
             raise ValueError("medical layer disabled")
@@ -648,7 +649,8 @@ def run_turn(session, case, turn, history, previous, state, record, evidence=Non
         record["reply"] = text
         record["published_reply"] = final
         record["issues"].extend(check_text(text, evidence, previous, case["forbidden"], today=today,
-                                           catalogue=getattr(session, "tool_names", session.catalogue), warnings=warnings))
+                                           catalogue=getattr(session, "tool_names", session.catalogue), warnings=warnings,
+                                           address=getattr(session, "address", None)))
         record["issues"].extend(f"forbidden_text:{p}" for p in turn.get("forbid_text", []) if p in text)
         record["issues"].extend(f"missing_call:{n}" for n in turn["required"] if n not in record["tool_counts"])
         if turn.get("closed_sunday"):

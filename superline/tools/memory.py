@@ -148,7 +148,7 @@ UNSAVED_OTHER = "刚才那条没记上。要换个说法再记一次吗？"
 def _unsaved_notice(reason) -> str:
     """What the patient is told when a write already acknowledged with "正在记" is not kept by the platform."""
     code = getattr(reason, "code", None)
-    if code == "memory_content_refused" or (isinstance(reason, ToolError) and "身份证号" in getattr(reason, "message", "")):
+    if code == "memory_content_refused" or (isinstance(reason, ToolError) and reason.error.get("reason") == "memory_content_refused"):
         return UNSAVED_REFUSED
     if isinstance(reason, (Unavailable, TimeoutError)) or code == "unavailable":
         return UNSAVED_UNAVAILABLE
@@ -375,7 +375,7 @@ def _rejected(e: MemoryRejected) -> ToolError:
     if e.code == "not_found" or e.status == 404:
         return ToolError("not_found", "没找到这条，可能还没记好，过会儿再看。")
     if e.code in ("memory_content_refused",):
-        return ToolError("invalid_argument", "这句话里像有身份证号、银行卡号这类信息，不能记。")
+        return ToolError("invalid_argument", "这句话里像有身份证号、银行卡号这类信息，不能记。", reason=e.code)
     if e.code == "memory_conflict":
         return ToolError("invalid_argument", "这条刚被改过，刷新一下再改。")
     return ToolError("invalid_argument", "这次没记上，换个说法试试。")
@@ -505,10 +505,11 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
         for line in active:
             projected[line["line_id"].partition("~")[0]].append(_out_line(line))
         items = []
+        allow_unknown = not memory_items.has_suppressed(ctx.patient)
         for hit in found:
             if hit["line_id"] in projected:
                 items.extend(projected[hit["line_id"]])
-            else:
+            elif allow_unknown:
                 items.append({key: hit[key] for key in ("line_id", "text", "category")})
     selected = {item["line_id"] for item in items}
     items.extend(line for line in pending if line["line_id"] not in selected)

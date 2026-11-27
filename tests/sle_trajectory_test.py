@@ -2,9 +2,9 @@ import re
 from threading import Event
 from urllib.parse import urlsplit
 
-from superline import ids
+from superline import ledger
 from superline.wm import _service
-from tests.s1_support import DEVICE, call, client, s1_home
+from tests.s1_support import DEVICE, PATIENT, call, client, s1_home
 
 
 def open_trajectory(client):
@@ -21,6 +21,7 @@ def test_trajectory_history_does_not_require_peers(client, monkeypatch):
         raise AssertionError("history must not calculate peers")
 
     monkeypatch.setattr(wm, "peers", unavailable)
+    ledger.add_fact(PATIENT, "x_pads", 2, "2026-11-16", "checkin")
     open_trajectory(client)
     response = client.get("/m/api/trajectory?include_peers=0")
     assert response.is_success

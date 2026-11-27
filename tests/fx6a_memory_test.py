@@ -132,6 +132,9 @@ async def test_forgetting_a_line_the_platform_cannot_find_yet_hides_it_for_good(
     assert r["data"]["status"] == "forgotten"
     assert await visible(p) == []
     f.tick(1200)                          # the platform finally writes it
+    monkeypatch.setattr(T, "_pull_task", lambda *args, **kwargs: None)
+    query = await T.mem_recall(ctx(p), {"query": "陪同人"})
+    assert query["data"]["items"] == []
     await T.patient_snapshot(p, poll=None)
     T._CACHE.clear()
     from superline.tools import memory_items

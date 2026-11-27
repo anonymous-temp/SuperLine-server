@@ -172,7 +172,7 @@ class MockState:
             self.people[43].update(level=new, pads=new)
             checkin = deepcopy(EVENTS[0])
             checkin.update(level={"from": old, "to": new}, data={"point": "x_pads", "value": new},
-                           text=f"P000043 打卡：今天用了 {new} 片垫")
+                           text=f"{checkin['actor']['id']} 打卡：今天用了 {new} 片垫")
             flows.append([old, new, 1])
             selected.append(checkin)
             if not any(event["kind"] == "xiaoyin.memory_forget" for event in self.events):
@@ -233,7 +233,7 @@ class MockState:
         patient = patient_id(number)
         pads = person["pads"]
         return {
-            "patient": patient, **({"alias": "周叔"} if number == 43 else {}),
+            "patient": patient,
             "state": {"level": person["level"] if person["level"] < 5 else None, "surgery_at": "2026-08-28",
                       "points": {**person["points"], "x_pads": pads}},
             "latest_facts": [{"point": "x_pads", "name": "每天尿垫", "value": pads, "unit": "片",

@@ -98,13 +98,13 @@ def hospital_patient(card: str, name: str) -> str | None:
     """The patient whose simulated-hospital login (profile record) matches this card number and name."""
     card, name = "".join((card or "").split()), (name or "").strip()
     rows = _conn().execute("SELECT patient, value_json FROM patient_profile WHERE key='hospital_login'").fetchall()
-    found = None
+    found = []
     for row in rows:
         login = json.loads(row["value_json"])
         if hmac.compare_digest(login["card"].encode(), card.encode()) & hmac.compare_digest(
                 login["name"].encode(), name.encode()):
-            found = row["patient"]
-    return found
+            found.append(row["patient"])
+    return found[0] if len(found) == 1 else None
 
 
 def address_as(patient: str) -> str | None:

@@ -1,7 +1,7 @@
 """Scheduling and time tools backed by the hospital and durable reminders."""
 from datetime import date, datetime, timedelta
 
-from .. import clock, db, ledger
+from .. import clock, db, ledger, profile
 from ..appapi.date_context import weekday
 from ..hospital import bookings, capacity
 from .memory import local_habits
@@ -31,11 +31,12 @@ async def constraints(patient, args):
         times[service] = list(dict.fromkeys(item["time"] for item in slots))
     open_day = any(reason is None for reason in reasons.values())
     next_injection = bookings.next_injection(patient, now=now)
+    injection_plan = profile.value(patient, "injection") or {}
     name = weekday(when)
     data = {"date": when.isoformat(), "weekday": name, "services": hours, "open": open_day,
             "closed_reason": None if open_day else next(iter(reasons.values())),
             "available_times": times, "next_injection": next_injection["date"] if next_injection else None,
-            "injection_cycle_days": next_injection.get("every_days") if next_injection else None,
+            "injection_cycle_days": injection_plan.get("every_days"),
             "fasting_hours": 8 if "lab" in services else None, "preferences": _preferences(patient)}
     return {"data": data, "say": f"{data['date']} {name}。"}
 

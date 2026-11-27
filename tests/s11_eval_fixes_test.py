@@ -27,44 +27,34 @@ def test_closed_day_and_proposal_alternatives(client):
     assert error["available_times"] == [{"date": item["date"], "time": item["time"]} for item in available[:3]]
 
 
-def test_seeded_history_and_snapshot_dates(client, wall_clock):
+def test_snapshot_uses_its_patient_profile_and_dated_history(client, wall_clock):
+    from superline import profile
+    from tests.s1_support import OTHER
+
     wall_clock.set("2026-11-20T08:00:00+08:00")
+    profile.put(PATIENT, "injection", {"every_days": 84, "drug": "曲普瑞林"}, "test")
+    ledger.add_fact(PATIENT, "x_injection", "曲普瑞林", "2026-08-27", "seed")
     snapshot = call(client, "patient_snapshot")["data"]
     injection = snapshot["next_injection"]
     assert injection["date"] == "2026-11-19" and injection["drug"] == "曲普瑞林"
     assert call(client, "health_overview")["data"]["due"]["next_injection"] == injection
     assert call(client, "today")["data"]["next_injection"] == injection["date"]
     assert call(client, "sched_constraints")["data"]["next_injection"] == injection["date"]
-    for scale in snapshot["scales_due"]:
-        if scale["name"] == "ICIQ-SF":
-            assert f"{scale['due']} 到期（上次填 {scale['last_done']}）" in snapshot["text"]
-    facts = ledger.facts(PATIENT)
-    assert all(fact["recorded_at"] <= clock.real.iso() and "虚构" not in (fact["source_text"] or "") for fact in facts)
-    assert any(fact["point"] == "point_182" and fact["observed_at"] == "2026-08-23"
-               and fact["value"] == "机器人辅助根治性前列腺切除术" for fact in facts)
+    assert call(client, "patient_snapshot", headers=OTHER)["data"]["next_injection"] is None
+    assert all(fact["recorded_at"] <= clock.real.iso() and "虚构" not in (fact["source_text"] or "")
+               for fact in ledger.facts(PATIENT))
 
 
-def test_seed_migrates_existing_timestamps_and_history_once(client, wall_clock):
+def test_cohort_seed_restart_preserves_existing_patient_history(client, wall_clock):
     from superline.ledger.seed import seed
 
     wall_clock.set("2026-11-20T08:00:00+08:00")
-    future = "2026-12-09T04:39:49+08:00"
-    conn = db.connect()
-    conn.execute("DELETE FROM meta WHERE key='s11_seed_history'")
-    conn.execute("DELETE FROM facts WHERE patient=? AND point IN ('point_182','x_injection')", (PATIENT,))
-    conn.execute("""UPDATE facts SET recorded_at=?,source_text='补充（虚构）'
-        WHERE patient=? AND point='x_tpsa' AND source_kind='seed'""", (future, PATIENT))
-    conn.execute("""INSERT INTO bookings(id,patient,service,date,time,status,created_at)
-        VALUES('LJOLD',?,'lab','2026-12-10','09:00','booked',?)""", (PATIENT, future))
-    conn.execute("""INSERT INTO facts(patient,point,value_json,observed_at,recorded_at,source_kind,source_ref)
-        VALUES(?,'x_booking','"LJOLD"','2026-12-09',?,'booking','LJOLD')""", (PATIENT, future))
+    ledger.add_fact(PATIENT, "x_note", "普通随访备注", "2026-11-20", "patient_report")
+    before = ledger.facts(PATIENT)
     seed()
     seed()
-    assert len(ledger.facts(PATIENT, "x_injection")) == len(ledger.facts(PATIENT, "point_182")) == 1
-    assert ledger.latest(PATIENT, "x_tpsa")["source_text"] == "既往记录"
-    booking = bookings.list_bookings(PATIENT)[0]
-    assert booking["created_at"] == clock.real.iso() and booking["date"] == "2026-12-10"
-    assert ledger.latest(PATIENT, "x_booking")["observed_at"] == "2026-11-20"
+    assert ledger.facts(PATIENT) == before
+    assert ledger.latest(PATIENT, "x_injection") is None
 
 
 def test_checkin_conflict_lists_all_daily_items_without_invalidating_screening(client):

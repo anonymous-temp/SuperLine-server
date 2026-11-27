@@ -66,8 +66,9 @@ def test_ledger_write_guards_correction_and_events(client, monkeypatch):
 def test_seed_and_restart(s1_home, wall_clock):
     with TestClient(create_app()) as client:
         base_count = db.connect().execute("SELECT count(*) FROM facts WHERE source_kind='seed'").fetchone()[0]
-        assert base_count == 8089 + 31 * 3
-        assert db.connect().execute("SELECT count(*) FROM facts WHERE patient=? AND source_kind='seed'", (PATIENT,)).fetchone()[0] == 120 + 31 * 3
+        cohort = json.loads((ROOT / "data/seed/cohort.json").read_text())["patients"]
+        assert base_count == sum(len(row["facts"]) for row in cohort)
+        assert db.connect().execute("SELECT count(*) FROM facts WHERE patient=? AND source_kind='seed'", (PATIENT,)).fetchone()[0] == len(cohort[42]["facts"])
         live = call(client, "checkin", {"pads": 1, "request_id": "restart-facts"})
         ref = propose(client)
         token = confirm(client, ref).json()["confirm_token"]
@@ -89,10 +90,13 @@ def test_seed_and_restart(s1_home, wall_clock):
 
 
 def test_confirmation_failures_and_hospital_gate(client, monkeypatch):
+    from superline import profile
     from superline.appapi import confirmations
 
+    login = {"card": "9307 1174", "name": "何宁"}
+    profile.put(PATIENT, "hospital_login", login, "test")
     assert client.get("/hospital/mine").status_code == 401
-    assert client.post("/hospital/login", data={"card": "8843 0217", "name": "周建国"}, follow_redirects=False).status_code == 303
+    assert client.post("/hospital/login", data=login, follow_redirects=False).status_code == 303
     ref = propose(client)
     missing = client.post("/hospital/confirm", data={"proposal_id": ref})
     assert missing.status_code == 403 and "回 Super-Line 点同意就约上" in missing.text
@@ -121,14 +125,14 @@ def test_confirmation_failures_and_hospital_gate(client, monkeypatch):
     assert db.connect().execute("SELECT count(*) FROM confirm_tokens WHERE token_hash=?", (valid,)).fetchone()[0] == 0
 
 
-def test_result_truncation_and_unavailable_world_model(client, monkeypatch):
+def test_complete_result_and_unavailable_world_model(client, monkeypatch):
     from superline import tools
 
     monkeypatch.setattr(tools, "HANDLERS", dict(tools.HANDLERS))
     register("news_for_me", lambda patient, args: {"data": {"items": ["汉字" * 200] * 30, "count": 30}})
     result = call(client, "news_for_me")
-    assert result["data"]["truncated"] is True and "as_of" in result
-    assert len(json.dumps(result, ensure_ascii=False, separators=(",", ":"))) <= 3500
+    assert result["data"] == {"items": ["汉字" * 200] * 30, "count": 30}
+    assert "as_of" in result
     assert call(client, "forecast")["data"]["estimate"]
     assert call(client, "status_read")["data"]["state_est"]["estimate"]
 

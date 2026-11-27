@@ -126,6 +126,15 @@ def test_two_patients_never_see_each_other(client, s1_home, monkeypatch):
     assert rows == 0
 
 
+def test_hospital_login_rejects_credentials_shared_by_two_patients(client, s1_home):
+    _devices(s1_home)
+    credentials = {"card": "9307 1174", "name": "何宁"}
+    profile.put(A, "hospital_login", credentials, "test")
+    assert profile.hospital_patient(credentials["card"], credentials["name"]) == A
+    profile.put(B, "hospital_login", credentials, "test")
+    assert profile.hospital_patient(credentials["card"], credentials["name"]) is None
+
+
 def test_purge_script_removes_one_patient_from_the_schema_alone(client, s1_home):
     _devices(s1_home)
     for patient in (A, B):

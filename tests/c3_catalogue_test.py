@@ -188,8 +188,9 @@ def test_patient_summary_has_the_facts_and_no_name():
     assert len(s) <= 2000
     for bad in ("周叔", "周建国", "P000043", "P043"):
         assert bad not in s
-    for need in ("68 岁", "前列腺癌", "III", "2026-08-23", "瑞维鲁胺", "曲普瑞林", "0.03", "ECOG 体力状态 1", "原发性高血压", "尿垫"):
+    for need in ("68 岁", "前列腺癌", "III", "2026-08-23", "瑞维鲁胺", "曲普瑞林", "0.03", "原发性高血压"):
         assert need in s, need
+    assert "ECOG 体力状态 1" not in s and "按未知处理" in s
 
 
 def test_summary_is_capped(monkeypatch):

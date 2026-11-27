@@ -7,15 +7,11 @@ from tests.s1_support import DEVICE, OPERATOR, call, client, s1_home
 
 def test_tools_walk(client, monkeypatch, wall_clock):
     scenarios = []
+    forecast = wm.predict
 
     def predict(req, *, now):
         scenarios.append(req["scenario"])
-        return {
-            "patient": req["patient"], "scenario": req["scenario"], "n": req["n"], "weeks": req["weeks"],
-            "start": {"week": 12, "pads": 2},
-            "quantiles": {"weeks": [12, 13], "p10": [1, 1], "p50": [2, 1.8], "p90": [2.5, 2.2]},
-            "goal": {"weeks_to_goal": {"median": 9}}, "model": {"estimate": True},
-        }
+        return forecast(req, now=now)
 
     monkeypatch.setattr(wm, "predict", predict)
     steps = json.loads((ROOT / "contracts/fixtures/tools-walk.json").read_text())

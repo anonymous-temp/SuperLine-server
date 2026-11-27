@@ -65,7 +65,7 @@ def test_proxy_json_sse_errors_usage_and_auth(client, s1_home, monkeypatch):
     assert response.status_code == 429
     assert response.json()["error"] == {"message": "模型服务请求过多，请稍后再试", "type": "invalid_request_error"}
     assert response.headers["Retry-After"] == "3"
-    assert client.post("/v1/chat/completions", headers=DEVICE, content=b"x" * (2 * 1024 * 1024 + 1)).status_code == 413
+    assert client.post("/v1/chat/completions", headers=DEVICE, content=b"x" * (proxy.MAX_BODY + 1)).status_code == 413
     assert client.get("/api/v1/usage").status_code == 401
     usage = client.get("/api/v1/usage", headers=OPERATOR).json()["usage"]
     assert usage == [{"date": "2026-11-18", "model": "deepseek-flash", "calls": 3, "prompt_tokens": 22,
@@ -116,7 +116,7 @@ def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
     from superline.appapi import uploads
 
     boot = client.get("/app/v1/bootstrap", headers=DEVICE).json()
-    assert boot["patient"] == {"id": PATIENT, "alias": "周叔"}
+    assert boot["patient"] == {"id": PATIENT, "alias": PATIENT}
     assert boot["mcp"]["bearer"] == "patient-one" and boot["model"]["main"] == "deepseek-flash"
     assert set(boot["pages"]) == {"trajectory", "memory", "foryou"}
     assert client.get("/app/v1/today").status_code == 401
@@ -163,7 +163,13 @@ def test_booking_from_hospital_then_reports_cards_and_visits(client, wall_clock)
     assert "停诊" in client.get("/hospital/notices").text
     assert client.get("/static/hospital/hospital.css").is_success
     assert client.get("/hospital/reports").status_code == 401
-    client.post("/hospital/login", data={"card": "8843 0217", "name": "周建国"})
+    from superline import profile
+
+    login = {"card": "9307 1174", "name": "何宁"}
+    profile.put(PATIENT, "hospital_login", login, "test")
+    for point, value in {"x_tpsa": .03, "x_testosterone": .5, "x_glucose": 6.1}.items():
+        ledger.add_fact(PATIENT, point, value, "2026-11-17", "lab")
+    assert client.post("/hospital/login", data=login, follow_redirects=False).status_code == 303
     assert "约这个时间" in client.get("/hospital/book/lab").text
     assert client.post("/hospital/hold", data={"service": "lab", "date": "2026-11-19", "time": "07:30"}).is_success
     ref = db.connect().execute("SELECT id FROM proposals").fetchone()[0]
@@ -188,7 +194,7 @@ def test_booking_from_hospital_then_reports_cards_and_visits(client, wall_clock)
     assert card["type"] == "lab.diff"
     measurements = {item["point"]: item for item in card["data"]["items"]}
     assert measurements["x_tpsa"]["value"] == .03 and measurements["x_testosterone"]["value"] < 1
-    assert measurements["x_glucose"]["value"] > measurements["x_glucose"]["last"]
+    assert measurements["x_glucose"]["value"] == measurements["x_glucose"]["last"] == 6.1
     assert client.get(f"/app/v1/cards/{message['card']}", headers=OTHER).status_code == 404
     assert client.post(f"/app/v1/inbox/{message['id']}/ack", headers=OTHER).status_code == 404
     assert client.post(f"/app/v1/inbox/{message['id']}/ack", headers=DEVICE).json()["ok"]
@@ -245,17 +251,20 @@ def test_trial_gate_and_operator_reset(client, monkeypatch):
     original = client.get(f"/api/v1/patients/{PATIENT}").json()["state"]["level"]
     assert call(client, "checkin", {"pads": 8, "request_id": "reset-checkin"})["ok"]
     assert client.get(f"/api/v1/patients/{PATIENT}").json()["state"]["level"] == 4
-    response = client.post("/admin/reset", data={"patient": PATIENT})
+    response = client.post(f"/admin/patients/{PATIENT}/reseed", json={"seed": None})
     assert client.get(f"/api/v1/patients/{PATIENT}").json()["state"]["level"] == original
     assert response.status_code == 200
     assert ledger.latest(PATIENT, "x_note") is None and ledger.latest("P000044", "x_note")["value"] == "他人的记录"
-    assert len(ledger.facts(PATIENT)) == 120 + 31 * 3
-    assert client.get(f"/api/v1/patients/{PATIENT}/ledger?point=x_pads").json()["facts"]
+    assert ledger.facts(PATIENT) == []
+    assert client.get(f"/api/v1/patients/{PATIENT}/ledger?point=x_pads").json()["facts"] == []
 
 
 def test_questionnaires_scheduling_and_world_model_adapters(client, monkeypatch):
+    from superline import profile
     from superline.tools.care import SCALES
 
+    profile.put(PATIENT, "scales", ["ICIQ", "EPIC26", "SSRS", "PFMT"], "test")
+    profile.put(PATIENT, "injection", {"every_days": 84}, "test")
     for scale, wanted in {"EPIC26": "point_650", "SSRS": "point_683", "PFMT": "point_718"}.items():
         value = points.ALL[wanted].options[0]
         args = {"scale": scale, "answers": {wanted: value}, "request_id": "scale-" + scale}
@@ -271,7 +280,8 @@ def test_questionnaires_scheduling_and_world_model_adapters(client, monkeypatch)
     assert sum(path["recommended"] for path in route["routes"]) == 1
     assert all(path["minutes_p90"] >= path["minutes_median"] for path in route["routes"])
     status = call(client, "sched_constraints")
-    assert status["data"]["injection_cycle_days"] == 84 and call(client, "today")["today"] == "2026-11-18"
+    assert status["data"]["injection_cycle_days"] == 84 and status["data"]["next_injection"] is None
+    assert call(client, "today")["today"] == "2026-11-18"
 
     monkeypatch.setattr(wm, "state", lambda req, *, now: {"level": 2} if req["patient"] == PATIENT else {})
     monkeypatch.setattr(wm, "baseline", lambda req, *, now: {"point": req["point"], "median": 2})
@@ -281,13 +291,20 @@ def test_questionnaires_scheduling_and_world_model_adapters(client, monkeypatch)
     assert call(client, "peers_compare")["data"]["position"]["percentile"] == 50
 
 
-@pytest.mark.parametrize(("symptom", "action"), [
-    ("体温38.5℃", "go_now"), ("今天尿里有血", "go_now"), ("无法排尿", "go_now"),
-    ("突然剧烈腹痛", "go_now"), ("针眼红肿，流脓", "go_now"), ("体温38.4℃", "call_clinic"),
-    ("没有血尿，轻微不适已经缓解", "self_care"),
+@pytest.mark.parametrize(("flags", "temp", "course", "action"), [
+    ([], 38.5, "unclear", "go_now"),
+    (["blood_in_urine"], None, "unclear", "go_now"),
+    (["cannot_urinate"], None, "unclear", "go_now"),
+    (["severe_abdominal_pain"], None, "unclear", "go_now"),
+    (["injection_site_pus"], None, "unclear", "go_now"),
+    ([], 38.4, "persistent_or_worse", "call_clinic"),
+    ([], None, "mild_or_resolved", "self_care"),
 ])
-def test_triage_returns_a_rule_basis(client, symptom, action):
-    info = call(client, "symptom_triage", {"symptom": symptom})["data"]
+def test_triage_returns_a_rule_basis_from_model_fields(client, flags, temp, course, action):
+    args = {"symptom": "请大夫看看", "red_flags": flags, "course": course}
+    if temp is not None:
+        args["temperature_c"] = temp
+    info = call(client, "symptom_triage", args)["data"]
     assert info["action"] == action and info["reasons"]
 
 

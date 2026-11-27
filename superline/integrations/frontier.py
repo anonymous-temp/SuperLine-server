@@ -411,23 +411,12 @@ def title_key(title):
     return re.sub(r"[\W_]+", "", title.casefold())
 
 
-# Statistical notation stays out of what the patient reads (FX6C, DV U11: "p=0.212、B=0.075" in a summary): an
-# abbreviation or symbol written with a value, "±". Notation only; wording is the rewrite prompt's job.
-_STAT = re.compile(r"\b(?:a?HR|a?OR|a?RR|CI)\s*(?=[=:： <>≤≥]*\d)|\b(?:HR|CI|OR|AUC|SMD|IQR)\b|"
-                   r"(?<![A-Za-z])(?:p|b|β|r|R2|R²|t|F|z|n|df|χ2|χ²|χ)\s*[=<>≤≥＝＜＞]\s*[-−–]?\s*\.?\d|±", re.I)
-
-
 def patient_news_sentences(text):
+    """Split display text without discarding any source results or caveats."""
     from ..medical.patient_copy import plain_text
 
-    text = plain_text(text)
-    text = re.sub(r"[（(]([^()（）]*)[）)]",
-                  lambda match: "" if _STAT.search(match[1]) else match[0], text)
-    clean = []
-    for sentence in re.split(r"(?<=[。！？!?])|(?<=\.)\s+", " ".join(text.split())):
-        if not _STAT.search(sentence) and sentence.strip():
-            clean.append(sentence)
-    return clean[:3]
+    return [sentence for sentence in re.split(r"(?<=[。！？!?])|(?<=\.)\s+", " ".join(plain_text(text).split()))
+            if sentence.strip()]
 
 
 def _population_score(item: dict, prof: dict) -> float:

@@ -64,7 +64,7 @@ def test_snapshot_has_shanghai_time_and_relative_reminder_uses_wall_clock(client
     wall_clock.set("2026-11-20T09:24:38+00:00")
     snapshot = client.get("/app/v1/snapshot", headers=DEVICE).json()
     assert snapshot["text"].startswith("现在是 2026-11-20 17:24（星期五）。")
-    assert len(snapshot["text"]) <= 600
+    assert snapshot["readings"] and all(row["date"] in snapshot["text"] for row in snapshot["readings"])
     catalogue = rpc(client, "tools/list").json()["result"]["tools"]
     tool = next(entry for entry in catalogue if entry["name"] == "reminder_set")
     assert "N 分钟后" in tool["description"] and "N 小时后" in tool["description"]
@@ -83,7 +83,7 @@ def test_reminder_requires_exactly_one_valid_timing(client, timing):
     assert result["error"]["code"] == "invalid_argument"
 
 
-def test_foryou_groups_reported_results_and_filters_basic_research(client):
+def test_foryou_keeps_public_reports_without_personal_fit_claims(client):
     reports = [
         ("darolutamide-journal", "达罗他胺将前列腺癌进展风险降低58%", "NEJM", "journal", ""),
         ("darolutamide-media", "前列腺癌治疗有新数据，死亡或进展风险减少 58％", "健康报道", "news",
@@ -111,10 +111,9 @@ def test_foryou_groups_reported_results_and_filters_basic_research(client):
     link = client.get("/app/v1/page-link", headers=DEVICE, params={"page": "foryou"}).json()["url"]
     rows = client.get("/m/api/foryou?all=news&" + urlsplit(link).query).json()["news"]
     tested_ids = {f"fr:{key}" for key, *_ in reports}
-    selected = {row["item_id"]: row.get("also_count", 0) for row in rows if row["item_id"] in tested_ids}
-    # Same-class drug reports (darolutamide, apalutamide) are held back until a rewrite says they are not
-    # his drug; the grouped DASL report and the clinical one still show.
-    assert selected == {"fr:dasl": 1, "fr:clinical": 0}
+    selected = [row for row in rows if row["item_id"] in tested_ids]
+    assert {row["item_id"] for row in selected} == tested_ids
+    assert all(row["personalized"] is False and row["url"] and row["date"] for row in selected)
 
 
 @pytest.mark.parametrize(("name", "expected"), [

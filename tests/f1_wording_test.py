@@ -2,10 +2,10 @@
 import json
 import re
 
-from superline import auth
+from superline import auth, profile
 from tests.s1_support import DEVICE, PATIENT, client, s1_home  # noqa: F401
 
-FORBIDDEN = re.compile("|".join(["模" + "拟", "演" + "示", "测" + "试", "示" + "例", "样" + "例", "de" + "mo", "simul" + "at", "mo" + "ck"]), re.I)
+FORBIDDEN = re.compile("|".join(["演" + "示", "测" + "试", "示" + "例", "样" + "例", "de" + "mo", "simul" + "at", "mo" + "ck"]), re.I)
 
 
 def assert_clean(label, text):
@@ -14,7 +14,9 @@ def assert_clean(label, text):
 
 
 def test_hospital_and_patient_pages_have_no_demo_wording(client):  # noqa: F811
-    client.post("/hospital/login", data={"card": "8843 0217", "name": "周建国"})
+    credentials = {"card": "9307 1174", "name": "何宁"}
+    profile.put(PATIENT, "hospital_login", credentials, "test")
+    assert client.post("/hospital/login", data=credentials, follow_redirects=False).status_code == 303
     for path in ("/hospital/", "/hospital/departments", "/hospital/notices", "/hospital/book/lab", "/hospital/mine",
                  "/hospital/reports", "/hospital/visits"):
         response = client.get(path)

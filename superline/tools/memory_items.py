@@ -42,6 +42,11 @@ def suppress(patient, message_id):
         _tables(conn).execute('INSERT OR IGNORE INTO memory_suppressed VALUES (?, ?)', (patient, message_id))
 
 
+def has_suppressed(patient):
+    return _tables(db.connect()).execute(
+        "SELECT 1 FROM memory_suppressed WHERE patient=? LIMIT 1", (patient,)).fetchone() is not None
+
+
 def _explicit(line):
     """Written through mem_remember (the model's explicit call), as opposed to learned from conversation."""
     return bool(line.get('remember_key') or line.get('pending'))

@@ -66,6 +66,23 @@ async def test_detail_batches_paginate_and_distinguish_missing_from_filtered():
     ]
 
 
+async def test_registry_result_admission_uses_structured_status_and_sites():
+    first = study(NCT, title="STUDY-ID-1")
+    first["protocolSection"]["conditionsModule"] = {"conditions": ["Rare condition"]}
+    outside = study(OTHER)
+    outside["protocolSection"]["contactsLocationsModule"]["locations"][0]["country"] = "Japan"
+
+    def handle(request):
+        assert request.url.params["query.locn"] == "China"
+        return httpx.Response(200, json={"studies": [first, outside]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        found, failures = await registry(http).ct_updates(None, set())
+    assert not failures
+    assert set(found) == {NCT}
+    assert found[NCT]["conditions"] == ["Rare condition"]
+
+
 async def test_ct_retry_after_seconds_date_exponential_and_5xx():
     timer = FakeTime()
     date_header = format_datetime(datetime.fromtimestamp(timer.wall() + 7, timezone.utc), usegmt=True)
