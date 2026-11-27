@@ -23,7 +23,7 @@ from .appapi.auth import PRIVATE, operator_required
 from .config import CONFIG, ROOT
 
 log = logging.getLogger("superline")
-PACKAGES = ["ledger", "tools", "hospital", "appapi", "proxy", "pages", "population", "wm", "integrations", "public_site"]
+PACKAGES = ["ledger", "tools", "hospital", "appapi", "proxy", "pages", "population", "wm", "integrations", "recognition", "public_site"]
 _startup: list = []
 _shutdown: list = []
 

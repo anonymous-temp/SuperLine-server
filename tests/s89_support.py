@@ -49,7 +49,7 @@ def install_upstreams(monkeypatch, *, text=REPORT, items=None, delay=0):
         assert not body.get("tools")
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"items": items})}}]})
 
-    monkeypatch.setenv("SUPERLINE_DOCS_BASE", "http://documents.test")
+    monkeypatch.setenv("SUPERLINE_DOCS_BASE", "https://documents.test")
     monkeypatch.setattr(uploads, "docs_transport", httpx.MockTransport(ocr))
     monkeypatch.setattr(proxy, "transport", httpx.MockTransport(model))
     secret = uploads.CONFIG.secret

@@ -67,7 +67,7 @@ addresses before opening enrollment. Do not trust arbitrary incoming forwarding 
 - Put `super-line.mp4` and `super-line-poster.jpg` in the running checkout's `web/site/`. The landing page
   shows a placeholder until the video is present.
 - Copy and fill `data/release.json` with the exact APK version name and code, oldest supported code, published
-  path such as `/download/Super-Line-1.0.1.apk` (or its absolute URL on an allowed origin), `sha256sum`,
+  path such as `/download/superline-1.0.1.apk` (or its absolute URL on an allowed origin), `sha256sum`,
   byte count, release notes and offset-aware publication timestamp. Write the file atomically. Set
   `SUPERLINE_RELEASE_MANIFEST` to keep that file in persistent storage across checkout switches.
   `legal_version` must match `/legal/version`. Until the manifest is complete, `/app/v1/version`
@@ -79,8 +79,9 @@ addresses before opening enrollment. Do not trust arbitrary incoming forwarding 
   parameterized call to `profile.put(patient, "simulated_hospital", True, "operator")` after verifying
   the account. Unentitled accounts' prior simulated bookings no longer reserve capacity or generate reports.
 - For the production data paths documented in the privacy policy, configure the platform adapters and
-  credentials for EviMed and DeepSeek. Set `SUPERLINE_DOCS_BASE` and `SUPERLINE_VOICE_BASE` to their intended
-  HTTPS services. Install and verify the daily seven-day backup rotation on the application host.
+  credentials for EviMed and DeepSeek. The device opens its authenticated speech socket on the HTTPS application origin. The public upload
+  endpoint accepts each device's own files. Configure the private recognition workers using the
+  [recognition deployment notes](recognition/README.md). Install and verify the daily seven-day backup rotation on the application host.
 
 | Environment variable | Default |
 | --- | ---: |

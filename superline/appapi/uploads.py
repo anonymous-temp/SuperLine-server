@@ -19,6 +19,7 @@ import httpx
 from starlette.concurrency import run_in_threadpool
 
 from .. import clock, db, ids, ledger
+from ..recognition import service_base
 from ..config import CONFIG
 from . import confirmations, document_pdf, lab_items, store
 
@@ -29,7 +30,6 @@ MAX_DOCX_TOTAL = 40 * 1024 * 1024
 MAX_OCR_BODY = 1024 * 1024
 MAX_TEXT = 150_000
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-DEFAULT_BASE = "http://43.248.117.249:8454"
 EXTRACT_PATH = "/inputbase/voice-input/documents/extract"
 DECISION_TTL = 600
 VALIDATION_VERSION = 1
@@ -181,8 +181,8 @@ def _recognized(payload):
 
 async def _ocr(file):
     timeout = _timeout("SUPERLINE_DOCS_TIMEOUT_S", 8.0)
-    url = os.getenv("SUPERLINE_DOCS_BASE", DEFAULT_BASE).rstrip("/") + EXTRACT_PATH
     try:
+        url = service_base("SUPERLINE_DOCS_BASE") + EXTRACT_PATH
         async with asyncio.timeout(timeout), httpx.AsyncClient(
             transport=docs_transport, timeout=timeout, trust_env=False,
         ) as client:

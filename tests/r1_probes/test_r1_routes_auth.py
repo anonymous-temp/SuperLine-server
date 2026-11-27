@@ -6,14 +6,16 @@ import re
 from collections import Counter
 from urllib.parse import parse_qs, urlsplit
 
-from starlette.routing import Mount
+import pytest
+from starlette.routing import Mount, WebSocketRoute
+from starlette.websockets import WebSocketDisconnect
 
 from superline import bus
 from tests.s1_support import DEVICE, OPERATOR, OTHER, PATIENT, call, client, s1_home  # noqa: F401
 
 WRONG_DEVICE = {"Authorization": "Bearer not-a-device"}
 WRONG_OPERATOR = {"Cookie": "sl_op=wrong-operator-token"}
-PUBLIC = {"/healthz", "/", "/legal/privacy", "/legal/terms", "/legal/version"}
+PUBLIC = {"/healthz", "/inputbase/voice-input/health", "/", "/legal/privacy", "/legal/terms", "/legal/version"}
 
 
 def page_token(client, headers=DEVICE, page="trajectory"):
@@ -26,6 +28,9 @@ def _routes(app):
         if isinstance(route, Mount):
             continue
         path = re.sub(r"\{[^}]+\}", "1", route.path).replace("/book/1", "/book/lab")
+        if isinstance(route, WebSocketRoute):
+            yield "WS", route.path, path
+            continue
         for method in sorted(route.methods - {"HEAD"}):
             yield method, route.path, path
 
@@ -73,6 +78,11 @@ def test_r1_auth_every_route_rejects_wrong_credentials(client):
             ("anonymous", {}), ("wrong-device", {"headers": WRONG_DEVICE}), ("wrong-operator", {"headers": WRONG_OPERATOR}),
             ("wrong-k", {"params": {"k": "nope"}}), ("forged-page", {"params": {"t": "P000043.9999999999.AAAA"}}),
         ):
+            if method == "WS":
+                with pytest.raises(WebSocketDisconnect):
+                    with client.websocket_connect(path, **kwargs):
+                        pytest.fail("unauthenticated socket accepted")
+                continue
             r = client.request(method, path, follow_redirects=False, **kwargs)
             if r.status_code != 401:
                 failures.append((label, method, path, r.status_code))

@@ -30,8 +30,8 @@ Everything in v1 stays (old apps keep working). New top-level fields:
     "snapshot_url": "<PUBLIC_BASE>/app/v1/snapshot"
   },
   "voice": {
-    "realtime_url": "ws://43.248.117.249:8454/inputbase/voice-input/realtime",
-    "health_url": "http://43.248.117.249:8454/inputbase/voice-input/health",
+    "realtime_url": "wss://app.example.org/inputbase/voice-input/realtime",
+    "health_url": "https://app.example.org/inputbase/voice-input/health",
     "language": "zh-CN", "finish_timeout_s": 30
   },
   "documents": {"upload_url": "<PUBLIC_BASE>/app/v1/uploads", "accept": ["image/jpeg", "image/png", "image/webp", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"]}
@@ -107,7 +107,7 @@ ChiCTR and EviMed trial search; no 10–20 row cap.
 ## 5. Upload → recognise → confirm → ledger
 
 1. App: camera / gallery / file → `POST /app/v1/uploads` (multipart `file`, optional `note`).
-2. Server: image → single-page PDF → `POST http://43.248.117.249:8454/inputbase/voice-input/documents/extract`
+2. Server: image → single-page PDF → `POST {SUPERLINE_DOCS_BASE}/inputbase/voice-input/documents/extract`
    (PDF/DOCX/TXT go as they are) → text.
 3. deepseek-flash turns the text into items `{name, value, unit, ref_range, date, point?}`; code keeps only items
    whose value appears verbatim in the recognised text; unknown names stay unmapped (shown, not written).

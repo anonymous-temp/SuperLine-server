@@ -44,7 +44,7 @@ def bootstrap_fields(base, patient=None):
     from ..appapi.auth import PAGES
     from ..appapi.uploads import ACCEPT
 
-    voice = urlsplit(os.environ.get("SUPERLINE_VOICE_BASE", "http://43.248.117.249:8454"))
+    voice = urlsplit(os.environ.get("SUPERLINE_VOICE_BASE", base))
     if (voice.scheme not in {"https", "http"} or not voice.hostname or voice.username is not None
             or voice.query or voice.fragment):
         raise ValueError("SUPERLINE_VOICE_BASE must be an HTTP(S) service base URL")

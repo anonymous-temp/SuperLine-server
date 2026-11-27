@@ -24,7 +24,7 @@ def test_layer_switch_and_public_urls(monkeypatch, switch, enabled):
     assert layer["enabled"] is enabled
     assert layer["snapshot_url"] == BASE + "/app/v1/snapshot"
     assert fields["documents"]["upload_url"] == BASE + "/app/v1/uploads"
-    assert fields["voice"]["realtime_url"] == "ws://43.248.117.249:8454/inputbase/voice-input/realtime"
+    assert fields["voice"]["realtime_url"] == "wss://phone.test/inputbase/voice-input/realtime"
     monkeypatch.setenv("SUPERLINE_VOICE_BASE", "https://voice.test/service/")
     assert bootstrap_fields(BASE)["voice"] == {
         "realtime_url": "wss://voice.test/service/inputbase/voice-input/realtime",

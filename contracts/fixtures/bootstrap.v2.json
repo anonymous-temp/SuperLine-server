@@ -140,8 +140,8 @@
       "snapshot_url": "http://172.17.0.1:8791/app/v1/snapshot"
     },
     "voice": {
-      "realtime_url": "ws://43.248.117.249:8454/inputbase/voice-input/realtime",
-      "health_url": "http://43.248.117.249:8454/inputbase/voice-input/health",
+      "realtime_url": "wss://app.example.org/inputbase/voice-input/realtime",
+      "health_url": "https://app.example.org/inputbase/voice-input/health",
       "language": "zh-CN",
       "finish_timeout_s": 30
     },
