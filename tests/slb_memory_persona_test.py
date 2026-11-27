@@ -17,7 +17,7 @@ from superline.tools import memory
 from superline.tools.registry import ToolContext
 
 
-PATIENT = ids.ZHOU
+PATIENT = "P000043"
 PATH = "/m/api/memory"
 OPERATOR = {"Cookie": "sl_op=slb-test"}
 

@@ -50,7 +50,7 @@ def test_latest_match_per_trial_and_separate_blockers(client, monkeypatch):
     open_foryou(client)
 
     def enqueue(trial_id, summary):
-        return client.portal.call(lambda: service.start(summary, cat.get(trial_id), patient=ids.ZHOU))["job_id"]
+        return client.portal.call(lambda: service.start(summary, cat.get(trial_id), patient="P000043"))["job_id"]
 
     old = enqueue(TRIAL, "older attempt")
     other = enqueue(OTHER_TRIAL, "older attempt")
@@ -88,7 +88,7 @@ def test_reset_clears_match_jobs_but_keeps_platform_cleanup(client, monkeypatch)
             if ctx.summary == "failed attempt":
                 ctx.store.track_project("retired-project", ctx.job_id, "p1")
                 raise matching.MatchFailed("follow_run", "test timeout", "run_timeout")
-            if ctx.patient != ids.ZHOU:
+            if ctx.patient != "P000043":
                 return matching.map_report(sample_report(TRIAL, "ineligible"), TRIAL)
             ctx.store.track_project("active-project", ctx.job_id, "p2")
             active.set()
@@ -99,7 +99,7 @@ def test_reset_clears_match_jobs_but_keeps_platform_cleanup(client, monkeypatch)
 
     monkeypatch.setattr(service, "executor", Executor())
 
-    def enqueue(trial_id, summary, patient=ids.ZHOU):
+    def enqueue(trial_id, summary, patient="P000043"):
         return client.portal.call(lambda: service.start(summary, cat.get(trial_id), patient=patient))["job_id"]
 
     old = enqueue(TRIAL, "failed attempt")
@@ -111,7 +111,7 @@ def test_reset_clears_match_jobs_but_keeps_platform_cleanup(client, monkeypatch)
     open_foryou(client)
     assert {run["job_id"] for run in patient_matches(client)} == {queued, running}
 
-    assert client.post("/admin/reset", data={"patient": ids.ZHOU}, headers=OPERATOR).is_success
+    assert client.post("/admin/reset", data={"patient": "P000043"}, headers=OPERATOR).is_success
     client.portal.call(service.wait_idle, 5)
     assert cancelled.is_set()
     assert patient_matches(client) == []
@@ -138,10 +138,10 @@ async def test_reset_retains_cleanup_when_platform_creation_is_in_flight(tmp_db,
     store = matching.JobStore(tmp_db)
     adapter = matching.PlatformAdapter(client=api, store=store)
     try:
-        job = await adapter.start("test summary", cat.get(TRIAL), patient=ids.ZHOU)
+        job = await adapter.start("test summary", cat.get(TRIAL), patient="P000043")
         await asyncio.wait_for(creating.wait(), 5)
         with db.tx(tmp_db):
-            removed = store.delete_patient(ids.ZHOU)
+            removed = store.delete_patient("P000043")
         assert removed == {job["job_id"]}
         await adapter.service.after_patient_reset(removed)
         release.set()
@@ -157,7 +157,7 @@ async def test_reset_retains_cleanup_when_platform_creation_is_in_flight(tmp_db,
 
 
 def test_zhou_prescreen_patient_copy_has_no_python_literals(client):
-    result = cat.prescreen_patient(ids.ZHOU)
+    result = cat.prescreen_patient("P000043")
     assert len(result["trials"]) == len(cat.all_trials())
     forbidden = re.compile(r"[\[\]']|\b(?:None|True|False)\b|他的")
     evidence = []

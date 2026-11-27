@@ -29,7 +29,7 @@ async def test_screening_uses_known_facts_retries_invalid_grounding_and_replaces
     criteria = screening.criteria_for(row)
     facts_hash = screening.digest(facts)
     previous_key = screening.digest([1, row["last_update"], screening.digest(criteria), facts_hash])
-    store.save_assessment(ids.ZHOU, row["trial_id"], previous_key, {"what": "旧的初筛", "assessment": []})
+    store.save_assessment("P000043", row["trial_id"], previous_key, {"what": "旧的初筛", "assessment": []})
     assert trials_v2.make_card(row, store=store, facts_hash=facts_hash)["assessment"] is None
 
     attempts = 0
@@ -59,7 +59,7 @@ async def test_screening_uses_known_facts_retries_invalid_grounding_and_replaces
         assert report["assessed"] == 1
         await screening.enrich(store, model, tasks=("screen",), facts=facts)
     assert attempts == 2
-    assert store.assessment(ids.ZHOU, row["trial_id"], previous_key) is None
+    assert store.assessment("P000043", row["trial_id"], previous_key) is None
     card = trials_v2.make_card(row, store=store, facts_hash=facts_hash)
     assert [(r["verdict"], r["effect"]) for r in card["assessment"]] == [
         ("not_met", "blocks"), ("not_met", "blocks"), ("uncertain", "unknown"), ("met", "blocks"),
@@ -90,7 +90,7 @@ def test_foryou_hides_bladder_trial_but_preserves_detail_and_prostate_cohort(cli
         "conditions": "Bladder cancer", "title_en": "Outcomes After Cystectomy and Prostatectomy",
         "keywords": ["prostate cancer"],
     })
-    facts = screening.facts_for(ids.ZHOU)
+    facts = screening.facts_for("P000043")
     assert any(fact["date"] == "2026-08-23" and "根治性前列腺切除术" in str(fact["value"]) for fact in facts)
     assert any("腺癌" in str(fact["value"]) for fact in facts)
 

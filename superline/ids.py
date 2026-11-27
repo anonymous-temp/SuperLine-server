@@ -7,7 +7,6 @@ import secrets
 PATIENT_RE = re.compile(r"^P\d{6}$")
 DOCTOR_RE = re.compile(r"^D\d{6}$")
 REQUEST_RE = re.compile(r"^[A-Za-z0-9_.:-]{8,80}$")
-ZHOU = "P000043"
 
 
 def patient(n: int) -> str:

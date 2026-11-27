@@ -134,7 +134,7 @@ def test_memory_splits_legacy_items_keeps_category_and_undoes_one_clause(client,
 
     adapter = memory.FakeAdapter()
     monkeypatch.setattr(base, "get_memory", lambda: adapter)
-    client.portal.call(adapter.remember, ids.ZHOU, "用户喜欢散步；患者爱喝温茶；2026-11-23 要求定明早闹钟",
+    client.portal.call(adapter.remember, "P000043", "用户喜欢散步；患者爱喝温茶；2026-11-23 要求定明早闹钟",
                        "habit", None)
     wall_clock.set("2026-11-18T09:00:00+08:00")
     assert call(client, "mem_remember", {"request_id": "uxs-remember", "text": "患者爱听戏"})["ok"]

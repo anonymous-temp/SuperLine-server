@@ -1,8 +1,8 @@
 """Lab live check against the running Super-Line server (reads tokens from the secrets dir; prints no secrets)."""
 import json, sys, time, urllib.request
-CHECK_PATIENT = __import__("os").environ.get("SUPERLINE_CHECK_PATIENT", "P400001")  # any patient id; none is built in
+CHECK_PATIENT = __import__("os").environ["SUPERLINE_CHECK_PATIENT"]  # any patient id; none is built in
 S = "/root/superline/secrets"; B = "http://127.0.0.1:8791"
-dev = next(iter(json.load(open(f"{S}/devices.json")))); op = open(f"{S}/operator.token").read().strip()
+dev = next(key for key, owner in json.load(open(f"{S}/devices.json")).items() if owner == CHECK_PATIENT); op = open(f"{S}/operator.token").read().strip()
 def req(method, path, body=None, auth=None, raw=False):
     r = urllib.request.Request(B + path, method=method, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
     if auth == "dev": r.add_header("Authorization", "Bearer " + dev)

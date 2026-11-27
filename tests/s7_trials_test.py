@@ -167,7 +167,7 @@ async def test_translation_and_assessment_cache_validation_and_retry(tmp_db, mon
         model = screening.Model(http, "test-key")
         report = await screening.enrich(store, model)
         assert report["translated"] == report["assessed"] == 1
-        card = v2.make_card(store.get(NCT), store=store, patient=ids.ZHOU)
+        card = v2.make_card(store.get(NCT), store=store, patient="P000043")
         assert card["fit_status"] == "unknown"
         assert [(a["kind"], a["verdict"], a["effect"]) for a in card["assessment"]] == [
             ("inclusion", "met", "pass"), ("exclusion", "uncertain", "unknown")]
@@ -178,14 +178,14 @@ async def test_translation_and_assessment_cache_validation_and_retry(tmp_db, mon
         await screening.enrich(store, model)
         assert counts["screen"] == 2
         patient_facts[0]["value"] = 0.04
-        assert v2.make_card(store.get(NCT), store=store, patient=ids.ZHOU)["assessment"] is None
+        assert v2.make_card(store.get(NCT), store=store, patient="P000043")["assessment"] is None
         await screening.enrich(store, model)
         assert counts == {"title": 1, "screen": 3}
         store.upsert([sources.ct_record(study(stamp="2026-11-19", title="Radical prostatectomy exercises"))])
         bad = True
         report = await screening.enrich(store, model)
         assert counts == {"title": 2, "screen": 5} and report["failed"] == 1
-        card = v2.make_card(store.get(NCT), store=store, patient=ids.ZHOU)
+        card = v2.make_card(store.get(NCT), store=store, patient="P000043")
         assert card["assessment"] is None and card["fit_status"] == "unknown" and "还没粗看" in card["plain"]
 
 
@@ -226,8 +226,8 @@ async def test_c_tier_is_stored_but_hidden_by_default(tmp_db, monkeypatch):
     store.upsert([sources.ct_record(study(title="Prostate cancer observational study"))])
     monkeypatch.setattr(v2, "catalogue", lambda: store)
     assert store.get(NCT)["relevance_tier"] == "C"
-    assert trials.trials_view(ids.ZHOU)["trials"] == []
-    result = await trials.trial_match_result(SimpleNamespace(patient=ids.ZHOU), {"trial_id": NCT})
+    assert trials.trials_view("P000043")["trials"] == []
+    result = await trials.trial_match_result(SimpleNamespace(patient="P000043"), {"trial_id": NCT})
     assert result["data"]["trial"]["trial_id"] == NCT
 
 
@@ -287,7 +287,7 @@ def test_assessment_effect_drives_card(verdict, needs, effect, status, tmp_db, m
         {"id": 1, "verdict": "met", "reason": "有手术记录", "needs": None, "fact_ids": [1]}]}
     result = screening.validate_screen(data, criteria, facts)
     key = screening.assessment_key(row, criteria, records.digest(facts))
-    store.save_assessment(ids.ZHOU, NCT, key, result)
+    store.save_assessment("P000043", NCT, key, result)
     card = v2.make_card(row, store=store)
     assert card["fit_status"] == status and card["assessment"][1]["effect"] == effect
     assert v2.make_card(row, store=store, patient="P000044")["assessment"] is None

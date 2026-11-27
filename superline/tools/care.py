@@ -1,7 +1,7 @@
 """Check-ins, questionnaires, recovery tools, and symptom triage."""
 from datetime import date
 
-from .. import bus, clock, ledger, points, population, wm
+from .. import bus, clock, ledger, points, population, profile, wm
 from ..appapi import store
 from ..hospital import bookings
 
@@ -27,9 +27,18 @@ def _question(key):
     return data
 
 
+def planned_scales(patient, now):
+    planned = profile.value(patient, "scales")
+    if planned is not None:
+        return planned
+    return [scale for scale, keys in SCALES.items()
+            if any(ledger.patient_facts(patient, key, now=now, limit=1) for key in keys)]
+
+
 def due_scales(patient, *, questions=False):
     result = []
-    for scale, keys in SCALES.items():
+    for scale in planned_scales(patient, clock.real.now()):
+        keys = SCALES[scale]
         rows = [row for key in keys if (row := ledger.latest(patient, key))]
         last_done = max((row["observed_at"][:10] for row in rows), default=None)
         days = (clock.real.today() - date.fromisoformat(last_done)).days if last_done else None
@@ -95,8 +104,8 @@ def _scale_due(patient, args):
 def _state(patient, args):
     now = clock.real.now()
     estimate = wm.state({"patient": patient}, now=now)
-    latest = {key: next(iter(ledger.patient_facts(patient, key, now=now, limit=1)), None) for key in ("x_pads", "x_nocturia", "x_pfmt_sets", "x_leak_g",
-                                                          "x_tpsa", "x_testosterone", "x_glucose", "point_409")}
+    from .overview import reading_points
+    latest = {key: ledger.patient_facts(patient, key, now=now, limit=1)[0] for key in reading_points(patient, now)}
     upcoming = bookings.list_bookings(patient, status="booked")
     injection = bookings.next_injection(patient)
     return {
@@ -121,10 +130,12 @@ def _baseline(patient, args):
 
 
 def _peers(patient, args):
-    key = args.get("point", "x_pads")
-    _known_point(key)
-    return {"data": {**wm.peers({"patient": patient}, now=clock.real.now()), "requested_point": key, "estimate": True},
-            "say": "和别人比是估计的。"}
+    result = wm.peers({"patient": patient}, now=clock.real.now())
+    result["cohort_size"] = len(result.pop("peers", []))
+    key = args.get("point") or (result.get("position") or {}).get("of_point")
+    if key:
+        _known_point(key)
+    return {"data": {**result, "requested_point": key, "estimate": True}, "say": "这是与模拟人群的汇总比较。"}
 
 
 def _curves(result):
@@ -133,32 +144,40 @@ def _curves(result):
 
 
 def _forecast(patient, args):
-    req = {"patient": patient, "weeks": args.get("weeks", 16), "n": 1000, "stream": False}
+    req = {"patient": patient, "n": 1000, "stream": False}
+    if "weeks" in args:
+        req["weeks"] = args["weeks"]
     sets = args.get("pfmt_sets_per_day")
-    scenario = {"pfmt_sets_per_day": sets} if sets is not None else None
+    scenario = args.get("scenario") or ({"pfmt_sets_per_day": sets} if sets is not None else None)
     compare = scenario is not None and args.get("compare_current", True)
     now = clock.real.now()
     current = wm.predict({**req, "scenario": None}, now=now) if compare else None
     result = wm.predict({**req, "scenario": scenario}, now=now)
     reference = current if current is not None else result
-    chart = {"weeks": reference["quantiles"]["weeks"], "current": _curves(reference), "goal_line": 1,
-             "start": reference["start"], "note": "估计"}
-    if scenario is not None:
-        chart["scenario"] = {"label": f"每天 {sets} 组", **_curves(result)}
-    card = store.create_card(patient, "chart.recovery", "往后会怎样（估计）", chart)
+    disease = result.get("disease")
+    data = {key: result[key] for key in ("scenario", "weeks", "n", "start", "goal", "disease", "model")}
+    data["estimate"] = True
+    if not disease or result["start"].get("value") is None:
+        return {"data": data, "say": "目前资料不足，无法生成个人病程推演。"}
+    # Mobile's legacy recovery card is specific to pad counts.
+    card = None
+    if disease["outcome"]["id"] == "pads":
+        from ..wm import specs
+        chart = {"weeks": reference["quantiles"]["weeks"], "current": _curves(reference),
+                 "goal_line": specs.get(disease["id"]).goal["threshold"], "start": reference["start"], "note": "估计"}
+        if scenario is not None:
+            chart["scenario"] = {"label": result["scenario_label"], **_curves(result)}
+        card = store.create_card(patient, "chart.recovery", "往后会怎样（估计）", chart)
+    else:
+        data["quantiles"] = result["quantiles"]
     if scenario is not None:
         event = ledger.forecast_event(patient, "what_if")
         event["source"] = "app"
         event["data"]["scenario"] = scenario
         bus.publish(event)
-    data = {"estimate": True, "scenario": scenario, "weeks": req["weeks"], "n": result.get("n", req["n"]),
-            "start": result["start"], "goal": result["goal"]}
     if current is not None:
         data["current_goal"] = current["goal"]
-    say = "这是按你现在的记录估的，每个人恢复快慢不一样。"
-    if source := result["start"].get("lab_input"):
-        say += f"漏尿量用的是 {source['observed_at'][:10]} 的数（{source['source_label']}）。"
-    return {"data": data, "card": card, "say": say}
+    return {"data": data, **({"card": card} if card else {}), "say": "这是模拟模型按现有记录生成的估计。"}
 
 
 # Warning signs the model identified in what the patient said (tool field `red_flags`); each maps to the action and

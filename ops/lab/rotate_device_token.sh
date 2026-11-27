@@ -1,15 +1,23 @@
 #!/bin/bash
-# Replace 周叔's device token (old one was printed once in a tester's session). Prints nothing secret.
-set -e
+# Rotate this patient's legacy device bindings. Keep other accounts intact.
+set -eu
 cd /root/superline/secrets
-cp -p devices.json devices.json.bak-$(date -u +%Y%m%dT%H%M%SZ)
-python3 - <<'PY'
-import json, os, secrets
-p = "/root/superline/secrets/devices.json"
-new = {secrets.token_urlsafe(24): "P000043"}
-tmp = p + ".new"
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-os.write(fd, json.dumps(new).encode()); os.close(fd); os.replace(tmp, p)
-print("rotated: 1 device token for P000043")
-PY
-rm -f devices.json.bak-*   # do not keep the leaked token around
+python3 - "${1:?Specify the patient whose device tokens should rotate}" <<'PYTHON'
+import fcntl, json, os, re, secrets, sys, tempfile
+from pathlib import Path
+
+patient = sys.argv[1]
+path = Path("devices.json")
+with open("devices.lock", "a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    devices = json.loads(path.read_text())
+    if not re.fullmatch(r"P[0-9]{6}", patient) or patient not in devices.values():
+        raise SystemExit("Unknown device patient")
+    kept = {key: owner for key, owner in devices.items() if owner != patient}
+    kept[secrets.token_urlsafe(32)] = patient
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as out:
+        json.dump(kept, out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, path)
+PYTHON

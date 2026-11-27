@@ -245,7 +245,7 @@ class JobStore:
                              "AND NOT EXISTS (SELECT 1 FROM trial_project_cleanup p WHERE p.project_id=s.project_id)",
                              (patient,)):
             # Shared-project mode ordinarily keeps the runtime alive for the next job.
-            self.track_project(PROJECT_NAME, row["job_id"], row["project_id"], delete_project=False)
+            self.track_project(f"{PROJECT_NAME}-{row['project_id']}", row["job_id"], row["project_id"], delete_project=False)
         c.execute("DELETE FROM trial_run_state WHERE job_id IN (SELECT job_id FROM trial_runs WHERE patient=?)", (patient,))
         c.execute("DELETE FROM trial_run_inputs WHERE job_id IN (SELECT job_id FROM trial_runs WHERE patient=?)", (patient,))
         c.execute("DELETE FROM trial_runs WHERE patient=?", (patient,))
@@ -785,7 +785,12 @@ class PlatformExecutor:
         c = self.client
         project_id = ctx.job.get("project_id")
         isolated = ctx.job["progress"].get("isolated_project", False)
-        if ctx.job.get("phase") == "failed" and isolated:
+        if project_id and not isolated and ctx.job["progress"].get("project_owner") != ctx.patient:
+            # Resume a legacy shared job in its own project and session.
+            ctx.store.track_project(PROJECT_NAME, ctx.job_id, project_id, delete_project=False)
+            self._reset_attempt(ctx, isolated=True)
+            project_id = None
+        elif ctx.job.get("phase") == "failed" and isolated:
             # An operator can reopen a failed job after its old project has already been retired.
             self._reset_attempt(ctx, isolated=True)
             project_id = None
@@ -929,7 +934,7 @@ class PlatformExecutor:
         progress = ctx.job["progress"]
         isolated = progress.get("isolated_project", self.project_per_job)
         attempt = progress.get("attempt", 1)
-        name = PROJECT_NAME
+        name = f"{PROJECT_NAME}-{ctx.patient}"
         rows = await self._projects()
         if isolated:
             shared = self._find_project(rows, PROJECT_NAME)
@@ -950,7 +955,7 @@ class PlatformExecutor:
         if isolated:
             ctx.store.track_project(name, ctx.job_id, pid)
         ctx.save(project_id=pid, phase="project",
-                 progress={**progress, "attempt": attempt, "isolated_project": isolated})
+                 progress={**progress, "attempt": attempt, "isolated_project": isolated, "project_owner": ctx.patient})
         return pid
 
     async def _session(self, ctx: JobContext, project_id: str) -> str:

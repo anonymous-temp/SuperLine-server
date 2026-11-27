@@ -159,7 +159,7 @@ class Population:
         from superline.wm import _service
 
         spec = self._spec(i)
-        _, inputs, *_ = _service.context(patient, clock.now(), data=self.state_of(patient))
+        _, inputs, *_ = _service.context(patient, _service.model_time(patient), data=self.state_of(patient))
         if inputs is None:
             return
         before = self.group_of(i)

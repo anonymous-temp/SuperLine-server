@@ -439,15 +439,18 @@
    "name": "forecast",
    "title": "轨迹推演",
    "group": "care",
-   "description": "推演往后若干周的恢复（估计）。可以加一个假设做法，比如每天练几组盆底肌。返回结论和一张图卡。数字是估计，必须这样说。",
+   "description": "按当前病程模型推演未来数周，情景选项取自该病种。返回模拟估计与适用的图卡。",
    "inputSchema": {
     "type": "object",
     "properties": {
      "weeks": {
       "type": "integer",
       "minimum": 4,
-      "maximum": 52,
-      "default": 16
+      "maximum": 104
+     },
+     "scenario": {
+      "type": "object",
+      "description": "当前病种支持的情景参数"
      },
      "pfmt_sets_per_day": {
       "type": "integer",
@@ -498,8 +501,7 @@
     "type": "object",
     "properties": {
      "point": {
-      "type": "string",
-      "default": "x_pads"
+      "type": "string"
      }
     },
     "required": [],

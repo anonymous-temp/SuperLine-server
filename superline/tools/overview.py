@@ -51,16 +51,15 @@ def reading_points(patient, now):
            AND id=(SELECT id FROM facts WHERE patient=f.patient AND point=f.point AND status='active' AND observed_at<=?
                    AND source_kind!='sim' ORDER BY observed_at DESC, id DESC LIMIT 1)
            ORDER BY observed_at DESC, id DESC""", (patient, now.isoformat(), now.isoformat())).fetchall()
-    seen, result = set(), []
+    observed = {(r["point"], r["source_ref"], r["observed_at"], r["value_json"]) for r in rows}
+    result = []
     for row in rows:
         info = points.ALL.get(row["point"])
         if info is None or info.kind != "number" or row["point"] in scale:
             continue
-        key = (row["source_ref"], row["observed_at"], row["value_json"]) if row["source_ref"] else None
-        if key in seen:
+        original = ledger.LAB_MIRRORS.get(row["point"])
+        if original and (original, row["source_ref"], row["observed_at"], row["value_json"]) in observed:
             continue
-        if key:
-            seen.add(key)
         result.append(row["point"])
     return result
 
@@ -76,10 +75,7 @@ def _appointments(patient, today):
 
 def _scales(patient, now):
     """The questionnaires this patient's care plan includes (profile `scales`), else the ones he has ever filled."""
-    planned = profile.value(patient, "scales")
-    if planned is not None:
-        return planned
-    return [scale for scale, keys in care.SCALES.items() if _rows(patient, keys, now)]
+    return care.planned_scales(patient, now)
 
 
 def _scales_due(patient, now):
@@ -177,6 +173,8 @@ def patient_snapshot(patient, *, now=None):
     now = (now or phone_now()).astimezone(clock.WALL_TZ)
     data = {"as_of": clock.iso(now),
             "readings": [_reading(_rows(patient, (point,), now)[0]) for point in reading_points(patient, now)] or None}
+    for item in data["readings"] or ():
+        data.setdefault(item["point"].removeprefix("x_"), item)
     data.update(next_injection=bookings.next_injection(patient, now=now),
                 scales_due=_scales_due(patient, now) or None,
                 bookings=_appointments(patient, now.date()) or None,

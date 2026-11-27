@@ -115,8 +115,13 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
     Screening runs once per target patient (`patients`, default: every patient with a device). `facts` maps a
     patient id to an explicit fact list that replaces his ledger read (maintenance CLI and tests)."""
     targets = sorted(patients if patients is not None else screening.patients()) if operation != "translate" else []
+    if isinstance(facts, list) and facts:
+        if patients is None or len(targets) != 1:
+            raise ValueError("An explicit fact list requires one named patient")
+        facts = {targets[0]: facts}
     given = facts or {}
-    live_facts = not given and operation != "translate"
+    if not isinstance(given, dict) or any(k not in targets or not isinstance(v, list) for k, v in given.items()):
+        raise ValueError("Screening facts must map target patients to fact lists")
     facts_by = {patient: given[patient] if patient in given else screening.facts_for(patient) for patient in targets}
     facts_hash = screening.facts_digest(targets, facts_by)
 
@@ -125,8 +130,6 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
             return nullcontext()
         return _batch_lock(TRANSLATE if task == "title" else priority)
 
-    def still_current():
-        return not live_facts or screening.facts_digest(targets) == facts_hash
 
     stamp = clock.real.now()
     begin_registry = getattr(registry, "begin", None)
@@ -192,7 +195,7 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
             model_progress = checkpoint.setdefault("model", {}) if begin_registry is not None and not registry.deferred else None
             # Translation is shared by every patient; screening is per patient, each with its own resumable progress.
             passes = [(None, tuple(task for task in tasks if task == "title"))] + [
-                (patient, ("screen",)) for patient in targets if "screen" in tasks]
+                (patient, ("screen",)) for patient in targets if facts_by[patient] and "screen" in tasks]
             exhausted = False
             for patient, pass_tasks in passes:
                 if not pass_tasks:
@@ -200,7 +203,8 @@ async def run(store, *, registry=None, model=None, operation="refresh", slot=Non
                 progress = None if model_progress is None else model_progress.setdefault(patient or "-", {})
                 result = await screening.enrich(store, model, scope=scope, tasks=pass_tasks, patient=patient,
                                                 facts=facts_by.get(patient), lock_for=lock_for,
-                                                still_current=still_current, translation_priority=translation_priority,
+                                                still_current=lambda: patient is None or patient in given or
+                                                screening.facts_for(patient) == facts_by[patient], translation_priority=translation_priority,
                                                 budget=budget, progress=progress)
                 details = {key: result.pop(key) for key in ("errors", "error_counts", "error_samples", "retry_pending")}
                 errors.absorb(Errors(details))

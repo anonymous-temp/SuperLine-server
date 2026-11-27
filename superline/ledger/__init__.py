@@ -353,13 +353,16 @@ def _delta(conn, patient, point, value):
     return lambda: [{"point": point, "option": option, "delta": 1} for option in sorted(options)]
 
 
+LAB_MIRRORS = {"point_409": "x_glucose", "point_637": "x_leak_g"}
+
+
 def _lab_points(entries):
     extended = dict(entries)
-    if "x_glucose" in entries:
-        extended["point_409"] = entries["x_glucose"]
+    for mirror, original in LAB_MIRRORS.items():
+        if original in entries:
+            extended[mirror] = entries[original]
     if "x_leak_g" in entries:
         leak = entries["x_leak_g"]
-        extended["point_637"] = leak
         options = points.ALL["point_638"].options
         severity = 0 if leak < 2 else 1 if leak <= 10 else 2 if leak <= 50 else 3
         extended["point_638"] = options[severity]

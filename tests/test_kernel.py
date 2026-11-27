@@ -46,7 +46,7 @@ def test_points_and_levels():
     assert points.ALL["point_629"].check("乱写") == "invalid_value"
     assert points.continence_level(0, 1.0) == 0 and points.continence_level(2, None) == 2
     assert points.continence_level(1, 60) == 4 and points.continence_level(None, None) is None
-    assert ids.from_cohort("P043") == ids.ZHOU == "P000043"
+    assert ids.from_cohort("P043") == "P000043" == "P000043"
 
 
 @pytest.mark.parametrize("kind", ["memory", "frontier", "matching"])

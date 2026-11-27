@@ -490,13 +490,17 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
     snapshot = mirror.state(ctx.patient)["snapshot"]
     hidden = {line["line_id"].split("~", 1)[0]
               for line in memory_items.project(ctx.patient, snapshot, hidden=True) + snapshot.get("forgotten", [])} - visible
-    try:
-        found = await _platform(_adapter().recall(ctx.patient, query, limit))
+    found = None
+    if not active or (not syncing and not degraded):
+        try:
+            found = await _platform(_adapter().recall(ctx.patient, query, limit))
+        except (Unavailable, MemoryRejected):
+            pass
+    if found is None:
+        items, cloud_checked = [_out_line(line) for line in active if not line.get("pending")], False
+    else:
         items = [{"line_id": item["line_id"], "text": item["text"], "category": item["category"]}
                  for item in found if item.get("line_id") not in hidden]
-    except (Unavailable, MemoryRejected):
-        # Platform down: the whole local list goes back and the model reads it; nothing is ranked by words here.
-        items, cloud_checked = [_out_line(line) for line in active if not line.get("pending")], False
     items = [*items, *(line for line in pending if line["line_id"] not in {i["line_id"] for i in items})]
     cloud_checked = cloud_checked and not pending
     data = {"items": items, "count": len(items), "syncing": syncing}
