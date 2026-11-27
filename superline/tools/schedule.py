@@ -107,7 +107,7 @@ def today(patient, args):
     reminders, more = rows[:REMINDER_PAGE], len(rows) > REMINDER_PAGE
     now = clock.real.now()
     injection = bookings.next_injection(patient, now=now)
-    return {"data": {"date": now.date().isoformat(), "bookings": bookings.list_bookings(patient, status="booked")[:10],
+    return {"data": {"date": now.date().isoformat(), "bookings": bookings.list_bookings(patient, status="booked"),
                      "next_injection": injection["date"] if injection else None, "reminders": [dict(row) for row in reminders],
                      "next_reminder_cursor": offset + REMINDER_PAGE if more else None}}
 
