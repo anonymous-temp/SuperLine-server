@@ -3,6 +3,6 @@ starlette==0.46.2
 uvicorn==0.34.3
 websockets==15.0.1
 python-multipart==0.0.20
-faster-whisper==1.2.1
+sherpa-onnx==2.0.3
 rapidocr-onnxruntime==1.4.4
 opencc-python-reimplemented==0.1.7

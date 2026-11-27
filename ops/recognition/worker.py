@@ -7,11 +7,12 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
+from threading import Lock
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
-from faster_whisper import WhisperModel
+from sherpa_onnx import OfflineRecognizer
 from opencc import OpenCC
 from rapidocr_onnxruntime import RapidOCR
 
@@ -24,7 +25,15 @@ from vosk import KaldiRecognizer, Model, SetLogLevel
 
 SetLogLevel(-1)
 model = Model(os.environ["SUPERLINE_ASR_MODEL"])
-final_model = WhisperModel(os.environ["SUPERLINE_FINAL_ASR_MODEL"], device="cpu", compute_type="int8", cpu_threads=2)
+model_dir = Path(os.environ["SUPERLINE_FINAL_ASR_MODEL"])
+final_model = OfflineRecognizer.from_qwen3_asr(
+    conv_frontend=str(model_dir / "conv_frontend.onnx"),
+    encoder=str(model_dir / "encoder.int8.onnx"),
+    decoder=str(model_dir / "decoder.int8.onnx"),
+    tokenizer=str(model_dir / "tokenizer"),
+    num_threads=2, max_new_tokens=128, temperature=0.0,
+)
+decoder_lock = Lock()
 simplify = OpenCC("t2s")
 scanner = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
 speech_slots = asyncio.Semaphore(3)
@@ -41,8 +50,12 @@ def transcribe(pcm):
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
     if not samples.size or np.max(np.abs(samples)) < 0.0001:
         return ""
-    segments, _ = final_model.transcribe(samples, language="zh", beam_size=5, condition_on_previous_text=False)
-    return simplify.convert("".join(segment.text.strip() for segment in segments))
+    with decoder_lock:
+        stream = final_model.create_stream()
+        stream.set_option("language", "Chinese")
+        stream.accept_waveform(16000, samples)
+        final_model.decode_stream(stream)
+        return simplify.convert(stream.result.text.strip())
 
 
 async def speech(ws):

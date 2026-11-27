@@ -6,8 +6,7 @@ After=network.target
 DynamicUser=yes
 WorkingDirectory=/opt/superline-recognition
 Environment=SUPERLINE_ASR_MODEL=/opt/superline-recognition/vosk-model-small-cn-0.22
-Environment=SUPERLINE_FINAL_ASR_MODEL=/opt/superline-recognition/whisper-turbo
-Environment=HF_HUB_OFFLINE=1
+Environment=SUPERLINE_FINAL_ASR_MODEL=/opt/superline-recognition/qwen3-0.6b
 Environment=OMP_NUM_THREADS=1
 Environment=OPENBLAS_NUM_THREADS=1
 Environment=LC_ALL=C.UTF-8
