@@ -51,38 +51,54 @@ def sentences(text):
     return [part + "。" for part in text.split("。") if part]
 
 
+ACCEPT = json.dumps({"accepted": True})
+REJECT = json.dumps({"accepted": False, "reason": "The reader is treated as a study participant."})
+
+
 @pytest.mark.parametrize("text", READER_IN_STUDY)
 def test_rewrite_that_puts_the_reader_in_the_study_is_rejected(text):
-    sents, why = frontier.validate_rewrite(text)
-    assert sents is None and why == "reader placed in the study population"
-
-
-def test_rewrite_about_the_study_itself_and_the_similar_drug_relation_pass():
-    assert frontier.validate_rewrite(ABOUT_THE_STUDY)[0] == sentences(ABOUT_THE_STUDY)
-    assert frontier.validate_rewrite(SIMILAR, similar=True)[0] is not None
-    for relation in ("这说的是同类的药，不是你在用的那种。", "研究对象是做过手术的男性。", "这和你用的药不是一种。"):
-        assert not frontier.reader_in_study(relation)
-
-
-def test_rewrite_prompt_forbids_it_and_a_reader_rewrite_is_retried():
     frontier.upsert_items([ITEM])
     seen = []
-    frontier.set_llm_transport(scripted([READER_IN_STUDY[1], ABOUT_THE_STUDY], seen))
-    row = asyncio.run(frontier.rewrite(ITEM))
-    assert row["sentences"] == sentences(ABOUT_THE_STUDY)
-    system = seen[0][0]["content"]
-    assert "不要把读者说成研究里的人" in system and "像你这样的" in system
-    assert "用“你”，不用" not in system
-    assert "不把读者说成研究对象" in seen[1][-1]["content"]
-    assert len(seen) == 2
+    frontier.set_llm_transport(scripted([text, REJECT, text, REJECT], seen))
+    assert asyncio.run(frontier.rewrite(ITEM)) is None
+    review = json.loads(seen[1][1]["content"])
+    assert review["source_text"] == ITEM["summary"] and review["candidate"] == sentences(text)
+    assert "study participant" in seen[1][0]["content"]
+    assert not frontier._json_col(ITEM["item_id"], "rewrite_json")
 
 
-def test_a_cached_rewrite_with_the_reader_in_the_study_is_not_served_again():
+@pytest.mark.parametrize(("text", "similar"), [(ABOUT_THE_STUDY, False), (SIMILAR, True)])
+def test_review_receives_the_study_text_and_drug_relation(text, similar):
     frontier.upsert_items([ITEM])
-    frontier._save_col(ITEM["item_id"], "rewrite_json", {"sentences": sentences(READER_IN_STUDY[0]), "made_at": "2026-11-17T10:00:00+08:00"})
     seen = []
-    frontier.set_llm_transport(scripted([ABOUT_THE_STUDY], seen))
+    frontier.set_llm_transport(scripted([text, ACCEPT], seen))
+    assert asyncio.run(frontier.rewrite(ITEM, similar))["sentences"] == sentences(text)
+    assert json.loads(seen[1][1]["content"])["related_drug_only"] is similar
+
+
+def test_rewrite_retries_a_rejected_reader_summary_and_keeps_only_the_reviewed_one():
+    frontier.upsert_items([ITEM])
+    seen = []
+    frontier.set_llm_transport(scripted([READER_IN_STUDY[1], REJECT, ABOUT_THE_STUDY, ACCEPT], seen))
+    assert asyncio.run(frontier.rewrite(ITEM))["sentences"] == sentences(ABOUT_THE_STUDY)
+    assert len(seen) == 4
+
+
+def test_a_cached_rewrite_without_a_source_review_is_not_served_again():
+    frontier.upsert_items([ITEM])
+    frontier._save_col(ITEM["item_id"], "rewrite_json", {"sentences": sentences(READER_IN_STUDY[0])})
+    seen = []
+    frontier.set_llm_transport(scripted([ABOUT_THE_STUDY, ACCEPT], seen))
     row = asyncio.run(frontier.rewrite(ITEM))
-    assert len(seen) == 1 and row["sentences"] == sentences(ABOUT_THE_STUDY)
-    # The clean rewrite is then served from the cache.
-    assert asyncio.run(frontier.rewrite(ITEM)) == row and len(seen) == 1
+    assert len(seen) == 2 and row["sentences"] == sentences(ABOUT_THE_STUDY)
+    assert asyncio.run(frontier.rewrite(ITEM)) == row and len(seen) == 2
+
+
+def test_effect_size_follow_up_and_uncertainty_survive_cache_and_card():
+    text = "研究观察了80人，为期12个月。主要结局从18%降至12%，相差6个百分点。HR 0.75（95% CI 0.48–1.17）。区间较宽，真实差异仍不确定。"
+    item = {**ITEM, "summary": text}
+    frontier.upsert_items([item])
+    frontier.set_llm_transport(scripted([text, ACCEPT], []))
+    row = asyncio.run(frontier.rewrite(item))
+    assert frontier._card_item(item, row)["sentences"] == sentences(text)
+    assert asyncio.run(frontier.rewrite(item)) == row

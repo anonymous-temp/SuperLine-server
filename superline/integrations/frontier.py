@@ -549,46 +549,27 @@ last_reject = ""
 _SENT_SPLIT = re.compile(r"(?<=[。！？!?])")
 
 
-
-
-def _plain_sentences(sentences):
-    from ..medical.patient_copy import plain_text
-
-    return [plain_text(sentence).replace("类似的药", "同类的药") for sentence in sentences]
-
-
 def validate_rewrite(text: str, similar: bool = False) -> tuple[list[str] | None, str]:
-    """Return (three sentences, "") or (None, reason)."""
-    text = text.strip()
-    obj = _json_obj(text) if text[:1] in "[{" or "```" in text else None
-    if isinstance(obj, dict):
-        obj = obj.get("sentences") or obj.get("text")
-    if isinstance(obj, list):
-        sents = [str(s).strip() for s in obj]
+    """Decode the card text. Clinical meaning is checked against the source before it is stored."""
+    body = text.strip()
+    if body.startswith(("{", "[", "```")):
+        content = _json_obj(body)
+        body = content.get("sentences", content.get("text")) if isinstance(content, dict) else content
+    if isinstance(body, str):
+        parts = _SENT_SPLIT.split(body)
+    elif isinstance(body, list) and all(isinstance(value, str) for value in body):
+        parts = body
     else:
-        body = obj if isinstance(obj, str) else text
-        body = re.sub(r"(?m)^\s*(\d+[.、)]|[-•*])\s*", "", body)
-        body = re.sub(r"(?m)^\s*(来源|出处|改写如下|以下是改写)[:：].*$", "", body).replace("**", "")
-        sents = [s.strip() for s in _SENT_SPLIT.split(body.replace("\n", "")) if s.strip()]
-    if len(sents) != 3:
-        return None, f"need exactly 3 sentences, got {len(sents)}"
-    for s in sents:
-        if not re.search(r"[一-鿿]", s):
-            return None, "not Chinese"
-        if len(s) > 30 or len(s) < 6:
-            return None, "sentence length"
-        if not re.search(r"[。！？]$", s):
-            sents[sents.index(s)] = s + "。"
-        if _STAT.search(s):
-            return None, "statistical shorthand"
-        if "http" in s.lower():
-            return None, "link inside a sentence"
-    # Wording (advice, fillers, placing the reader in the study, the similar-drug sentence) is the prompt's job.
-    return _plain_sentences(sents), ""
+        return None, "invalid summary"
+    sentences = [part.strip() for part in parts if part.strip()]
+    if not sentences or not any(re.search(r"[一-鿿]", part) for part in sentences):
+        return None, "Chinese summary required"
+    if any(re.search(r"https?://", part, re.I) for part in sentences):
+        return None, "the source link belongs in the source field"
+    return sentences, ""
 
 
-SIMILAR_RULE = ("这条研究讲的是和他在用的药同一类、但不是他在用的药。三句话里必须有一句明确写出“这说的是同类的药，不是你在用的那种”，"
-                "不能让人以为这是他正在用的药。")
+SIMILAR_RULE = "说明研究药物与本人用药属于同类，以及两者的区别。"
 
 
 def _article_digest(item):
@@ -612,26 +593,25 @@ async def _review_summary(item, sentences, similar):
 def _rewrite_variant(cached, similar, item):
     slot = cached.get("similar") if similar else cached
     if isinstance(slot, dict) and slot.get("sentences") and slot.get("reviewed_source") == _article_digest(item):
-        sentences = [part for sentence in _plain_sentences(slot["sentences"]) for part in patient_news_sentences(sentence)]
-        if len(sentences) == 3:
-            return {**slot, "sentences": sentences}
+        if isinstance(slot["sentences"], list) and all(isinstance(part, str) and part.strip() for part in slot["sentences"]):
+            return slot
 
 
 async def rewrite(item: dict, similar: bool = False) -> dict | None:
-    """Three plain sentences, cached per item (and per variant); None when the model cannot produce a valid one."""
+    """A source-reviewed summary, cached per source and drug relationship."""
     cached = _json_col(item["item_id"], "rewrite_json")
     if hit := _rewrite_variant(cached, similar, item):
         return hit
-    base = [{"role": "system", "content": "用平实清楚的中文写三句，每句不超过 30 字，不用“你听我说”“你猜怎么着”“你记着”“你放心”这类口头禅，不用感叹号。说做了什么、发现什么、结果有多确定。"
-             "只讲研究本身：研究对象照原文说（比如“80 名做过手术的男性”），不要把读者说成研究里的人，不写“像你这样的”“你这类”“和你一样的”。"
-             "不用“该研究”“表明”“显著”“患者”“受试者”和统计缩写。不要给治疗建议或写链接。"
-             + (SIMILAR_RULE if similar else "") + "只输出这三句话。"},
-            {"role": "user", "content": f"标题：{item['title']}\n导读：{item.get('summary') or ''}\n来源：{item.get('source') or ''}"}]
+    base = [{"role": "system", "content": "为读者写清楚这项研究。按原文交代研究人群、研究设计、比较对象、主要结果和重要局限。"
+             "保留有助于理解结果的绝对数值、时间和不确定性，并用日常语言解释。只写来源给出的信息。"
+             "不要把读者说成研究里的人，也不要给个人治疗建议。输出中文摘要，出处由卡片另列。"
+             + (SIMILAR_RULE if similar else "")},
+            {"role": "user", "content": f"标题：{item['title']}\n来源文本：{item.get('summary') or item.get('abstract') or ''}\n来源：{item.get('source') or ''}"}]
     reason = ""
     for attempt in range(2):
         msgs = list(base)
         if attempt:
-            msgs.append({"role": "user", "content": f"上次不合格（{reason}）。请重写：正好三句，不含建议和禁用词，不把读者说成研究对象" + ("，其中一句要写明这说的是同类的药，不是你在用的那种。" if similar else "。")})
+            msgs.append({"role": "user", "content": f"请根据原文修正上一版摘要。核对意见：{reason}"})
         sents, reason = validate_rewrite(await llm_chat(msgs, 2000), similar)
         if sents and not await _review_summary(item, sents, similar):
             reason = "summary must be supported by the source and must not advise the reader"
@@ -990,7 +970,7 @@ def _card_facts(it: dict) -> dict:
 
 def _card_item(it: dict, rw: dict, sc: dict | None = None) -> dict:
     pub = _parse_dt(it.get("published_at"))
-    out = {"item_id": it["item_id"], "title": it["title"], "sentences": _plain_sentences(rw["sentences"]),
+    out = {"item_id": it["item_id"], "title": it["title"], "sentences": rw["sentences"],
            "source": {"name": it.get("source") or "", "url": it.get("url") or "", "date": pub.date().isoformat() if pub else None}}
     if sc:
         out["why"] = "；".join(sc["reasons"])

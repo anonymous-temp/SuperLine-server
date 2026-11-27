@@ -93,28 +93,27 @@ def test_interest_from_memory_raises_score(monkeypatch):
 
 @pytest.mark.parametrize("text,ok", [
     (GOOD, True),
-    ("只有一句话。", False),
-    ("一。二。三。四。", False),
-    ("研究纳入了前列腺癌患者。结果有改善。建议您服用这种药。", False),
-    ("研究纳入了前列腺癌患者。结果有改善，应该停药观察。证据较少。", False),
-    ("研究纳入了前列腺癌患者。结果来自\u660e\u65e5\u5c9b医院。证据较少。", False),
-    ("研究纳入了前列腺癌患者。详见 https://example.org/x。证据较少。", False),
+    ("", False),
+    ("A study with follow-up.", False),
+    ('{"sentences": [null]}', False),
+    ("只有一句话。", True),
+    ("一。二。三。四。", True),
+    ("详见 https://example.org/x。", False),
     ('{"sentences": ["研究纳入了前列腺癌患者。", "结果显示有改善。", "证据还比较少。"]}', True),
 ])
 def test_validate_rewrite(text, ok):
     sents, _ = frontier.validate_rewrite(text)
-    assert (sents is not None) == ok
-    if ok:
-        assert len(sents) == 3
+    assert bool(sents) == ok
 
 
 def test_rewrite_retries_once_then_skips_and_caches():
     item = seed_items()[0]
-    frontier.set_llm_transport(deepseek_transport(["建议您马上停药。"]))
+    frontier.set_llm_transport(deepseek_transport(["建议您马上停药。"], review=lambda candidate: False))
     assert run(frontier.rewrite(item)) is None
     assert frontier.llm_call_count() >= 2
     calls = []
-    frontier.set_llm_transport(deepseek_transport(["建议您马上停药。", GOOD], calls=calls))
+    frontier.set_llm_transport(deepseek_transport(["建议您马上停药。", GOOD], calls=calls,
+                                                  review=lambda candidate: "".join(candidate) == GOOD))
     rw = run(frontier.rewrite(item))
     assert rw and len(rw["sentences"]) == 3 and calls == ["rewrite", "rewrite"]
     calls.clear()
