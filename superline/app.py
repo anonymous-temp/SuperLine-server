@@ -46,7 +46,7 @@ def storage_health():
     except FileNotFoundError:
         db_bytes = 0
     timestamps = []
-    for backup in CONFIG.backups_dir.glob("superline-????????T??????Z.db"):
+    for backup in [*CONFIG.backups_dir.glob("superline-????????T??????Z.db"), *CONFIG.backups_dir.glob("superline-????????T??????Z.db.gz")]:
         try:
             timestamps.append(backup.stat().st_mtime)
         except FileNotFoundError:

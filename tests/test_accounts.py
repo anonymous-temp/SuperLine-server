@@ -1,4 +1,6 @@
+import gzip
 import os
+import shutil
 import re
 import secrets
 import sqlite3
@@ -182,8 +184,11 @@ def test_online_backup_retention_and_health(client, tmp_path, monkeypatch):
         source.commit()
         source.execute("UPDATE meta SET value='uncommitted' WHERE key='backup_probe'")
         subprocess.run([sys.executable, ROOT / "ops/backup.py", CONFIG.db_path, backup_dir], check=True)
-    snapshot, = backup_dir.glob("*.db")
-    assert snapshot != expired
+    assert not expired.exists()
+    packed, = backup_dir.glob("*.db.gz")
+    snapshot = tmp_path / "restored.db"
+    with gzip.open(packed, "rb") as src, snapshot.open("wb") as dst:
+        shutil.copyfileobj(src, dst)
     with closing(sqlite3.connect(snapshot)) as conn:
         assert conn.execute("SELECT value FROM meta WHERE key='backup_probe'").fetchone() == ("committed",)
     status = client.get("/healthz").json()

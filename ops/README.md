@@ -45,7 +45,8 @@ The lab supplies the bundled runtime asset from its build seed.
 
 Install the distro `logrotate` package if it is absent. Run `sudo ops/install.sh` on the lab, then check
 `systemctl list-timers superline-backup.timer`. The timer runs daily at 03:00 UTC. It uses SQLite's online backup API, checks
-the copy before publishing it, and expires snapshots older than seven days after a successful backup. The installer also
+the copy, publishes it gzip-compressed (`superline-<UTC>.db.gz`, about a quarter of the database) and expires snapshots older
+than `--keep-days` (default 7) after a successful backup. Restore with `gunzip -c <snapshot> > superline.db` while the service is stopped. The installer also
 enables daily rotation of the app audit log via the distro logrotate timer. Server stdout and stderr go to journald.
 
 `/healthz` reports `disk_free_bytes` on the database volume, `db_size_bytes` for the database file, and `last_backup_at`
