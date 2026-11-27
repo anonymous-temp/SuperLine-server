@@ -359,7 +359,7 @@ async def warm_memory():
     # Cache the roster on the SQLite connection's owning thread before peers warm it in a worker.
     population.detail_patient_ids()
     # Every patient whose memory this server has touched: finish an interrupted reset, else refresh the mirror.
-    for (patient,) in db.connect().execute("SELECT patient FROM memory_mirror ORDER BY patient").fetchall():
+    for patient in mirror.patients():
         if reset_status(patient)[0] == "pending":
             start_reset(patient)
         else:

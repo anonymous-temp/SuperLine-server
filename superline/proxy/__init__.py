@@ -28,9 +28,7 @@ transport = None
 
 
 def init():
-    conn = db.connect()
-    if "sim_time" not in {row["name"] for row in conn.execute("PRAGMA table_info(model_calls)")}:
-        conn.execute("ALTER TABLE model_calls ADD COLUMN sim_time TEXT")
+    db.connect()
 
 
 def _tokens(data):

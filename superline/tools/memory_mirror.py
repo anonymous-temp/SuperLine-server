@@ -18,6 +18,10 @@ def _table(conn):
     return conn
 
 
+def patients():
+    return [row[0] for row in _table(db.connect()).execute("SELECT patient FROM memory_mirror ORDER BY patient")]
+
+
 def state(patient, conn=None):
     conn = _table(conn or db.connect())
     row = conn.execute("SELECT * FROM memory_mirror WHERE patient=?", (patient,)).fetchone()
