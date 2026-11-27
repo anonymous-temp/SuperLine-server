@@ -6,7 +6,7 @@ After=network.target
 DynamicUser=yes
 WorkingDirectory=/opt/superline-recognition
 Environment=SUPERLINE_ASR_MODEL=/opt/superline-recognition/vosk-model-small-cn-0.22
-Environment=SUPERLINE_FINAL_ASR_MODEL=/opt/superline-recognition/whisper-small
+Environment=SUPERLINE_FINAL_ASR_MODEL=/opt/superline-recognition/whisper-turbo
 Environment=HF_HUB_OFFLINE=1
 Environment=OMP_NUM_THREADS=1
 Environment=OPENBLAS_NUM_THREADS=1
@@ -17,10 +17,10 @@ PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
 NoNewPrivileges=yes
-MemoryMax=2300M
+MemoryMax=3200M
 TasksMax=64
 LimitFSIZE=32M
-CPUQuota=150%
+CPUQuota=200%
 IPAddressDeny=any
 IPAddressAllow=localhost
 UMask=0077
