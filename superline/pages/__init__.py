@@ -362,12 +362,7 @@ async def foryou_data(request):
     try:
         news = frontier.foryou_view(patient)
         if not news:
-            # Cold start: show dated public source material under its own label until a personal match exists.
-            recent = sorted(frontier.stored_items(frontier.FEED_DAYS), key=lambda item: item["published_at"], reverse=True)
-            news = [{"item_id": item["item_id"], "title": item["title"], "source": item.get("source"),
-                     "date": item["published_at"][:10], "url": item.get("url"), "kind": "前沿动态",
-                     "sentences": [item["summary"]] if item.get("summary") else []}
-                    for item in recent if item.get("url")]
+            news = frontier.general_articles()
     except Exception:
         log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("新进展暂时打不开。")

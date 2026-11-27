@@ -1035,11 +1035,38 @@ async def _search_rewrite(item, prof, interests, key):
     return result
 
 
+def general_articles(items=None):
+    """Dated public feed items. These carry no assertion about a patient's suitability."""
+    rows = stored_items(FEED_DAYS) if items is None else items
+    return [{"item_id": it["item_id"], "title": it["title"], "source": it.get("source") or "",
+             "date": it["published_at"][:10], "url": it["url"], "kind": "前沿动态", "personalized": False,
+             "sentences": [it["summary"]] if it.get("summary") else []}
+            for it in sorted(rows, key=lambda it: it["published_at"], reverse=True) if it.get("url")]
+
+
+def news_tool_items(articles):
+    return [{**it, "source": {"name": it["source"], "date": it["date"], "url": it["url"]}} for it in articles]
+
+
 async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[list[dict], bool]:
     """Return ranked items and whether the search deadline omitted work."""
     deadline = asyncio.get_running_loop().time() + SEARCH_TIMEOUT
     prof = profile_for(patient)
     interests = _cached_interests(patient) or []
+    if not prof.get("facts") and not interests:
+        if not query:
+            return news_tool_items(general_articles()[:limit]), False
+        local = [it for it in stored_items(FEED_DAYS) if query.casefold() in _hay(it)]
+        try:
+            async with asyncio.timeout_at(deadline):
+                fetched = _in_window(await adapter().search(query, max(10, limit)), clock.real.now(), FEED_DAYS)
+                upsert_items(fetched)
+        except (TimeoutError, Unavailable):
+            if not local:
+                raise Unavailable("frontier search unavailable") from None
+            return news_tool_items(general_articles(local)[:limit]), True
+        rows = {it["item_id"]: it for it in [*local, *fetched]}
+        return news_tool_items(general_articles(rows.values())[:limit]), False
     key = _relevance_key(prof, interests)
     literal = query.casefold() if query else ""
     days = FEED_DAYS if query else 8
