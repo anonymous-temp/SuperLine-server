@@ -23,6 +23,7 @@ def _integration_mode(name: str) -> str:
 
 @dataclass
 class Config:
+    managed_model: str = field(default_factory=lambda: _env("SUPERLINE_MANAGED_MODEL", "deepseek-flash"))
     bind: str = field(default_factory=lambda: _env("SUPERLINE_BIND", "0.0.0.0"))
     port: int = field(default_factory=lambda: int(_env("SUPERLINE_PORT", "8791")))
     public_base: str = field(default_factory=lambda: _env("SUPERLINE_PUBLIC_BASE", "http://172.17.0.1:8791"))

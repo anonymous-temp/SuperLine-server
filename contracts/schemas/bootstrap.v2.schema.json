@@ -76,7 +76,7 @@
           "minLength": 1
         },
         "main": {
-          "const": "deepseek-flash"
+          "type": "string", "pattern": "^[A-Za-z0-9._:/-]{1,100}$"
         },
         "options": {
           "type": "array",

@@ -19,7 +19,7 @@ UPSTREAM = "https://api.deepseek.com/v1/chat/completions"
 MAX_BODY = 16 * 1024 * 1024
 # A prefill of a near-full window can take minutes before the first byte; the read timeout is per chunk.
 READ_TIMEOUT_S = 600
-MODEL = "deepseek-flash"
+MODEL = CONFIG.managed_model
 CONFIRM_TOKEN = re.compile(rb"cfm_[A-Za-z0-9_-]{32}")
 ERROR_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
 ERROR_BODY_MAX = 16 * 1024
