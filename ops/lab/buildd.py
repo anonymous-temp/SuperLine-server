@@ -3,7 +3,7 @@ dev box through an ssh tunnel). Workers POST a tar.gz of the app tree; the servi
 per-lane workspace (incremental), runs Gradle under a global lock, and returns status + log tail.
 It never installs anything on a device.
 
-  POST /build?lane=a1&task=compile|assemble   body: tar.gz of the repo (without build/, .gradle/, .git/)
+  POST /build?lane=a1&task=compile|assemble|release   body: tar.gz of the repo (without build/, .gradle/, .git/)
   GET  /apk?lane=a1                           the last assembled debug APK (for the commander)
   GET  /health
 """
@@ -18,6 +18,7 @@ ENV = dict(os.environ, JAVA_HOME="/opt/jdk17", ANDROID_HOME="/opt/android-sdk", 
            PATH="/opt/jdk17/bin:/opt/android-sdk/platform-tools:" + os.environ.get("PATH", ""))
 TASKS = {"compile": [":app:compileDebugKotlin", "-PdevInstall"], "assemble": [":app:assembleDebug", "-PdevInstall"],
          "test": [":core:testDebugUnitTest", "-PdevInstall"], "apptest": [":app:testDebugUnitTest", "-PdevInstall"],
+         "release": [":app:assembleRelease", "-PsuperlineOpenEnrollment=true"],
          "alltest": [":core:testDebugUnitTest", ":app:testDebugUnitTest", "-PdevInstall"]}
 import re as _re
 PROP_RE = _re.compile(r"^superline[A-Za-z]{1,40}=[A-Za-z0-9_.:/\-]{0,200}$")
@@ -105,7 +106,10 @@ class H(BaseHTTPRequestHandler):
                 f.write("sdk.dir=/opt/android-sdk\n")
             os.chmod(os.path.join(ws, "gradlew"), 0o755)
             t1 = time.time()
-            p = subprocess.run(["./gradlew", "--console=plain", "-q", "--warning-mode=none"] + TASKS[task] + ["-P" + x for x in props], cwd=ws, env=ENV,
+            env = dict(ENV)
+            if task == "release":
+                env["SUPERLINE_RELEASE_SIGNING_FILE"] = "/root/superline/secrets/release-signing.properties"
+            p = subprocess.run(["./gradlew", "--console=plain", "-q", "--warning-mode=none"] + TASKS[task] + ["-P" + x for x in props], cwd=ws, env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=5400)
             out = p.stdout.decode("utf-8", "replace")
         errors = [l for l in out.splitlines() if l.startswith("e: ") or "error:" in l.lower()][:80]

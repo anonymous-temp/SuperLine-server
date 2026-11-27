@@ -344,7 +344,18 @@ def start_reset(patient):
                 error = "服务端暂时无法完成清除"
             mirror.finish_reset(patient, error)
 
-    _task(_deleting, patient, delete)
+    return _task(_deleting, patient, delete)
+
+
+async def drain_patient_tasks(patient):
+    """Join queued writes and reads before the final account purge."""
+    tasks = [task for key, task in _saving.items() if key[0] == patient]
+    for registry in (_remembering, _confirming, _pulling):
+        tasks.extend(task for key, task in registry.items() if key[1] == patient)
+    if refresh := _refreshes.get(patient):
+        tasks.append(refresh[1])
+    await asyncio.gather(*tasks, return_exceptions=True)
+    _invalidate(patient)
 
 
 def retry_reset(patient):

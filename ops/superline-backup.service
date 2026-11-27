@@ -1,0 +1,9 @@
+[Unit]
+Description=Super-Line online SQLite backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /root/superline/ops/backup.py /root/superline/var/superline.db /root/superline/backups
+UMask=0077
+Nice=10
+TimeoutStartSec=20min

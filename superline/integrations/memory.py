@@ -660,6 +660,7 @@ class FakeAdapter:
 
     async def delete_subject(self, subject: str) -> None:
         self._need(subject)
+        self._seen.pop(subject, None)
         if self._persistent:
             db.connect().execute("DELETE FROM memory_cache WHERE patient=?", (subject,))
         else:

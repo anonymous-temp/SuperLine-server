@@ -87,10 +87,12 @@ def _log_future_records():
 
 def init():
     from ..app import register_shutdown, register_startup
+    from ..account_deletion import resume as resume_deletions
     from ..tools import memory, turn_queue
 
     register_shutdown(shutdown)
     register_startup(scheduler)
+    register_startup(resume_deletions)
     register_startup(memory.warm_memory)
     register_startup(turn_queue.run)
     uploads.init()
@@ -359,7 +361,7 @@ async def today(request):
 
 
 def routes():
-    from . import admin, snapshot
+    from . import account, admin, snapshot
 
     return [
         Route("/app/v1/bootstrap", bootstrap), Route("/app/v1/page-link", page_link),
@@ -367,5 +369,5 @@ def routes():
         Route("/app/v1/cards/{card_id}", card), Route("/app/v1/proposals/{proposal_id}", proposal),
         Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),
         Route("/app/v1/turns", turns, methods=["POST"]), Route("/app/v1/uploads", upload, methods=["POST"]),
-        Route("/app/v1/today", today), Route("/app/v1/snapshot", snapshot.get), *admin.routes(),
+        Route("/app/v1/today", today), Route("/app/v1/snapshot", snapshot.get), *account.routes(), *admin.routes(),
     ]

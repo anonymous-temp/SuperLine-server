@@ -1,0 +1,9 @@
+/root/superline/var/logs/superline.log {
+    daily
+    rotate 7
+    missingok
+    notifempty
+    compress
+    delaycompress
+    create 0600 root root
+}

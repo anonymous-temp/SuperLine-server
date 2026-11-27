@@ -60,6 +60,12 @@ def recent(n: int = 100) -> list[dict]:
     return list(_recent)[-n:]
 
 
+def forget_patient(patient: str) -> None:
+    for event in list(_recent):
+        if event.get("patient") == patient or (event.get("actor") or {}).get("id") == patient:
+            _recent.remove(event)
+
+
 def save(conn) -> None:
     conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('event_hwm', ?)", (str(_next_id),))
 

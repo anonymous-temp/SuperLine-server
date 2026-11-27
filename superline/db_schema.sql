@@ -79,3 +79,29 @@ CREATE TABLE IF NOT EXISTS installations (
 );
 
 CREATE TABLE IF NOT EXISTS page_key_rotations (owner TEXT PRIMARY KEY, salt TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS account_recovery (
+    patient TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS retired_installations (
+    digest TEXT PRIMARY KEY,
+    reason TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_deletions (
+    digest TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS account_limits (
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    expires INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY(kind,key)
+);
+CREATE INDEX IF NOT EXISTS account_limits_expiry ON account_limits(expires);
+
+CREATE TABLE IF NOT EXISTS account_recovery_receipts (
+    patient TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires INTEGER NOT NULL
+);
