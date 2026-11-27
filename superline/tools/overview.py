@@ -14,6 +14,9 @@ BOOKING_NAMES = {"lab": "抽血", "clinic": "复诊", "inject": "打针"}
 TRIAL_LABELS = {"eligible": "符合", "ineligible": "不符合", "uncertain": "还说不准"}
 DUE_WINDOW_DAYS = 7
 TREND_DAYS = 90
+# Field names consumed by the original mobile snapshot and trend clients.
+LEGACY_READINGS = {"pads": ("x_pads", "point_639"), "psa": ("x_tpsa",),
+                   "testosterone": ("x_testosterone",), "glucose": ("x_glucose", "point_409")}
 
 
 def phone_now():
@@ -173,8 +176,9 @@ def patient_snapshot(patient, *, now=None):
     now = (now or phone_now()).astimezone(clock.WALL_TZ)
     data = {"as_of": clock.iso(now),
             "readings": [_reading(_rows(patient, (point,), now)[0]) for point in reading_points(patient, now)] or None}
-    for item in data["readings"] or ():
-        data.setdefault(item["point"].removeprefix("x_"), item)
+    readings = data["readings"] or ()
+    for key, aliases in LEGACY_READINGS.items():
+        data[key] = next((item for item in readings if item["point"] in aliases), None)
     data.update(next_injection=bookings.next_injection(patient, now=now),
                 scales_due=_scales_due(patient, now) or None,
                 bookings=_appointments(patient, now.date()) or None,
@@ -210,6 +214,10 @@ def health_overview(patient, *, now=None):
     trends = {"readings": {item["point"]: [_reading(row) for row in _rows(patient, (item["point"],), now, limit=3, since=since)]
                            for item in snapshot["readings"] or ()} or None,
               "scales": _scale_trends(patient, now, since)}
+    series = trends["readings"] or {}
+    for key, aliases in LEGACY_READINGS.items():
+        values = [item for point in aliases for item in series.get(point, ())]
+        trends[key] = sorted(values, key=lambda item: item["date"], reverse=True)[:3] or None
     # Every symptom he reported in the window; whether one is a side effect is the model's reading, not a word list.
     trends["symptoms"] = [_reading(row, unit=False)
                           for row in ledger.patient_facts(patient, "x_symptom", since=since, now=now)] or None
