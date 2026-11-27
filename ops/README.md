@@ -28,10 +28,10 @@ A confirmed deletion disables normal access immediately. The client can retry th
 
 ## Lab release
 
-The first R19 release moves from lab debug signing to a stable release certificate. Android treats the certificate change
-as a new install identity. An R18 user can transfer using a code obtained with their existing installation credential.
-To expose the account screen to existing R18 users, build a migration APK using the original R18 package, debug key and
-private distribution grant on the lab before asking them to move to the public APK. The public build uses no shared token.
+The first R19 release uses a stable release certificate and installs as `com.superline.mobile`. The R18 lab APK uses
+`com.superline.mobile.dev`. Build an R18 migration APK with the original debug key and private distribution grant so
+existing users can open the account screen and copy a recovery code with their original credential. They can then open
+the public APK alongside it and use the recovery code to move their account. The public build uses no shared token.
 
 Install the reviewed `ops/lab/buildd.py` to `/root/superline/buildd.py` and restart `superline-buildd` when its queue is
 idle. Run `ops/lab/init_release_signing.sh` on the lab once. Back up the restricted signing key and its properties using

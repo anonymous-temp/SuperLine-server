@@ -125,7 +125,7 @@ def rotate(token):
 
 def recover(token, ip, code):
     now, key, source = int(time.time()), digest(token), digest(ip)
-    raw = code.replace("-", "").replace(" ", "").upper()
+    raw = code.strip().replace("-", "").replace(" ", "").upper()
     candidate = digest(raw)
     with db.tx() as conn:
         if (not OPEN.fullmatch(token) or

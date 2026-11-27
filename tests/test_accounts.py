@@ -136,12 +136,14 @@ def test_deletion_purges_patient_and_retries_platform_failure(client, monkeypatc
             conn.execute("INSERT INTO custom_children VALUES (?,?)", (owner, "private"))
     adapter = memory._adapter()
     removed = []
+    delete_subject_original = adapter.delete_subject
 
     async def delete_subject(owner):
         removed.append(owner)
         if len(removed) == 1:
             from superline.integrations.base import Unavailable
             raise Unavailable("try again")
+        await delete_subject_original(owner)
 
     monkeypatch.setattr(adapter, "delete_subject", delete_subject)
     assert client.post(DELETE, headers=deleted, json={"confirm": "true"}).status_code == 400
