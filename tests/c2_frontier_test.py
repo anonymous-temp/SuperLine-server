@@ -253,6 +253,7 @@ def test_poll_publishes_events_and_pushes(env, wall_clock, monkeypatch):
     from superline import auth
 
     monkeypatch.setattr(auth, "device_patients", lambda: [P])
+    monkeypatch.setattr(auth, "static_device_patients", lambda: {P})
     before = bus.recent(1)
     last_id = before[-1]["id"] if before else 0
     new = run(frontier.poll_once(force=True))
