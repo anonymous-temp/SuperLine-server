@@ -985,10 +985,15 @@
    "name": "news_search",
    "title": "查前沿进展",
    "group": "news",
-   "description": "查和他的病、他的药有关的新进展（已筛选并改写成大白话，带出处）。不是治疗建议。",
+   "description": "查询有日期和出处的前沿研究。查某个主题可选 public 读取来源摘要；询问与本人病情或用药的关系时选 personal，结合本人的记录核对。",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "scope": {
+      "type": "string",
+      "enum": ["public", "personal"],
+      "default": "personal"
+     },
      "query": {
       "type": "string",
       "maxLength": 120

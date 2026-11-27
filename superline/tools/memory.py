@@ -354,12 +354,12 @@ def retry_reset(patient):
 
 
 async def warm_memory():
-    from .. import population
+    from .. import auth, population
 
     # Cache the roster on the SQLite connection's owning thread before peers warm it in a worker.
     population.detail_patient_ids()
-    # Every patient whose memory this server has touched: finish an interrupted reset, else refresh the mirror.
-    for patient in mirror.patients():
+    # An existing device can have cloud memories before the first local mirror row exists.
+    for patient in sorted(set(mirror.patients()) | set(auth.device_patients())):
         if reset_status(patient)[0] == "pending":
             start_reset(patient)
         else:
@@ -511,10 +511,15 @@ def _squash(text: str) -> str:
     return "".join(ch for ch in unicodedata.normalize("NFKC", text or "").casefold() if ch.isalnum())
 
 
-def _resolve_lines(patient: str, line_id: str | None, text: str | None) -> list[dict]:
-    """Visible lines (pending ones included) matching the exact id, else the exact text. Which line a loose
-    description means is the model's choice from the list (`mem_list` / the candidates below), not a score here."""
-    lines = memory_items.project(patient, mirror.state(patient)["snapshot"])
+async def _mutation_lines(patient):
+    _, lines, _, _, _, checked = await _tool_snapshot(patient)
+    if not lines and not checked:
+        raise _unavailable()
+    return lines
+
+
+def _resolve_lines(lines, line_id: str | None, text: str | None) -> list[dict]:
+    """Exact targets only. The model chooses a paraphrased target from the caller's own candidates."""
     if line_id:
         return [line for line in lines if line["line_id"] == line_id]
     wanted = _squash(text or "")
@@ -535,15 +540,17 @@ async def mem_forget(ctx: ToolContext, args: dict) -> dict:
         raise ToolError("invalid_argument", "你想忘掉哪一件事？")
     target = None
     if text and not line_id:
-        found = _resolve_lines(ctx.patient, None, text)
+        lines = await _mutation_lines(ctx.patient)
+        found = _resolve_lines(lines, None, text)
         if len(found) == 1:
             target, line_id = found[0], found[0]["line_id"]
-        elif lines := memory_items.project(ctx.patient, mirror.state(ctx.patient)["snapshot"]):
+        elif lines:
             return _choose(found or lines, "忘掉")
         else:
             raise ToolError("not_found", "我还没记什么。")
     elif line_id:
-        target = next(iter(_resolve_lines(ctx.patient, line_id, None)), None)
+        lines = memory_items.project(ctx.patient, mirror.state(ctx.patient)["snapshot"])
+        target = next(iter(_resolve_lines(lines, line_id, None)), None)
     r = await forget_line(ctx.patient, line_id, text if target is None else None)
     shown = target["text"] if target else None
     return {"data": {"status": "forgotten", "line_id": r.get("line_id"), "restorable": bool(r.get("restorable", True)),
@@ -564,9 +571,9 @@ async def mem_update(ctx: ToolContext, args: dict) -> dict:
         raise ToolError("invalid_argument", "你想改哪一条？")
     if not new_text and not new_value:
         raise ToolError("invalid_argument", "要改成什么？")
-    found = _resolve_lines(ctx.patient, line_id, None if line_id else locator)
+    lines = await _mutation_lines(ctx.patient)
+    found = _resolve_lines(lines, line_id, None if line_id else locator)
     if len(found) != 1:
-        lines = memory_items.project(ctx.patient, mirror.state(ctx.patient)["snapshot"])
         if line_id or not lines:
             raise ToolError("not_found", "没找到你说的这条，我没记过。")
         return _choose(found or lines, "改")

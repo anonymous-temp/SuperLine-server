@@ -50,6 +50,20 @@ def model(monkeypatch, *, check_delay=0, rewrite_delay=0):
     return calls, lambda: peak
 
 
+async def test_public_search_reads_a_dated_source_without_opening_a_patient_profile(feed, monkeypatch):
+    item = feed["fr:a06"]
+    frontier.upsert_items([item])
+    def unexpected(*args):
+        pytest.fail("A cached public article needs neither a patient profile nor another service")
+    monkeypatch.setattr(frontier, "profile_for", unexpected)
+    monkeypatch.setattr(frontier, "adapter", unexpected)
+    result = await news.news_search(CTX, {"scope": "public", "query": item["title"], "limit": 1})
+    found, = result["data"]["items"]
+    assert found["source"]["url"] == item["url"]
+    assert found["source"]["date"] and found["personalized"] is False
+    assert result["data"]["timed_out"] is False
+
+
 async def test_news_topic_filter_before_model(feed, monkeypatch):
     continence = {**feed["fr:a03"], "title": "前列腺癌根治术后恢复", "summary": "恢复情况比较",
                   "topics": [], "tags": ["urinary-incontinence"]}

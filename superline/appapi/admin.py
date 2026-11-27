@@ -130,9 +130,9 @@ def _console(note="", *, status=200):
 </form></section>
 {confirm_panel}
 <section class="panel"><h2>重置就诊人的数据</h2>
-<p>清除这位就诊人的账本、随访、预约、提醒、上传文件和平台记忆；选了演示资料就再按它写入。平台记忆清除后无法恢复。</p>
+<p>清除这位就诊人的账本、随访、预约、提醒、上传文件和平台记忆；选了样例资料就再按它写入。平台记忆清除后无法恢复。</p>
 <form method="post" action="/admin/reset"><label>就诊人编号<input name="patient" required pattern="P[0-9]{6}"></label>
-<label>演示资料<select name="seed"><option value="">不写入</option>{seed_options}</select></label>
+<label>样例资料<select name="seed"><option value="">不写入</option>{seed_options}</select></label>
 <label>再输一次编号确认<input name="confirm" required></label>
 <button>重置</button></form></section>
 <section class="panel"><h2>模型用量</h2>{f"<ul>{used}</ul>" if used else "<p>暂无调用记录。</p>"}</section>""", status=status, operator=True)

@@ -1048,25 +1048,34 @@ def news_tool_items(articles):
     return [{**it, "source": {"name": it["source"], "date": it["date"], "url": it["url"]}} for it in articles]
 
 
+async def search_public(query, limit):
+    """Return source articles without consulting an account or generating a patient summary."""
+    items = stored_items(FEED_DAYS)
+    if not query:
+        return news_tool_items(general_articles(items)[:limit]), False
+    local = [it for it in items if query.casefold() in _hay(it)]
+    cards = general_articles(local)
+    if len(cards) >= limit:
+        return news_tool_items(cards[:limit]), False
+    try:
+        async with asyncio.timeout(SEARCH_TIMEOUT):
+            fetched = _in_window(await adapter().search(query, max(10, limit)), clock.real.now(), FEED_DAYS)
+            upsert_items(fetched)
+    except (TimeoutError, Unavailable):
+        if not cards:
+            raise Unavailable("frontier search unavailable") from None
+        return news_tool_items(cards), True
+    rows = {it["item_id"]: it for it in [*local, *fetched]}
+    return news_tool_items(general_articles(rows.values())[:limit]), False
+
+
 async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[list[dict], bool]:
     """Return ranked items and whether the search deadline omitted work."""
     deadline = asyncio.get_running_loop().time() + SEARCH_TIMEOUT
     prof = profile_for(patient)
     interests = _cached_interests(patient) or []
     if not prof.get("facts") and not interests:
-        if not query:
-            return news_tool_items(general_articles()[:limit]), False
-        local = [it for it in stored_items(FEED_DAYS) if query.casefold() in _hay(it)]
-        try:
-            async with asyncio.timeout_at(deadline):
-                fetched = _in_window(await adapter().search(query, max(10, limit)), clock.real.now(), FEED_DAYS)
-                upsert_items(fetched)
-        except (TimeoutError, Unavailable):
-            if not local:
-                raise Unavailable("frontier search unavailable") from None
-            return news_tool_items(general_articles(local)[:limit]), True
-        rows = {it["item_id"]: it for it in [*local, *fetched]}
-        return news_tool_items(general_articles(rows.values())[:limit]), False
+        return await search_public(query, limit)
     key = _relevance_key(prof, interests)
     literal = query.casefold() if query else ""
     days = FEED_DAYS if query else 8
