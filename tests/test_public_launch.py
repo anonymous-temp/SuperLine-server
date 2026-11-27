@@ -142,7 +142,8 @@ def test_public_site_uses_release_and_media_files(client, tmp_path, monkeypatch)
     ("terms", "用户协议", ("医生的诊断", "手机操作授权", "恢复码", "可用性")),
 ])
 def test_public_legal_pages_have_the_app_version(client, path, title, content):
-    assert client.get("/legal/version").json() == {"legal_version": "2026-11-27"}
+    policy = client.get("/legal/version").json()
+    assert policy["version"] == policy["legal_version"] == public_site.LEGAL_VERSION
     response = client.get(f"/legal/{path}")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
     assert all(phrase in response.text for phrase in (title, *content, "2026-11-27", "superline 团队", "设置 › 关于 › 意见反馈"))

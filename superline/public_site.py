@@ -64,7 +64,8 @@ async def version(request):
 
 
 async def legal_version(request):
-    return JSONResponse({"legal_version": LEGAL_VERSION}, headers={"Cache-Control": "no-cache"})
+    # Android 1.0.1 reads version; retain legal_version for existing API consumers.
+    return JSONResponse({"version": LEGAL_VERSION, "legal_version": LEGAL_VERSION}, headers={"Cache-Control": "no-cache"})
 
 
 async def download_qr(request):
