@@ -8,7 +8,12 @@ import tempfile
 import uuid
 from pathlib import Path
 from xml.etree import ElementTree
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
+
+import numpy as np
+from faster_whisper import WhisperModel
+from opencc import OpenCC
+from rapidocr_onnxruntime import RapidOCR
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -19,16 +24,36 @@ from vosk import KaldiRecognizer, Model, SetLogLevel
 
 SetLogLevel(-1)
 model = Model(os.environ["SUPERLINE_ASR_MODEL"])
+final_model = WhisperModel(os.environ["SUPERLINE_FINAL_ASR_MODEL"], device="cpu", compute_type="int8", cpu_threads=2)
+simplify = OpenCC("t2s")
+scanner = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+speech_slots = asyncio.Semaphore(3)
 prefix = "/inputbase/voice-input"
 ocr_slots = asyncio.Semaphore(2)
 MAX_TEXT = 150000
 
 
 async def health(request):
-    return JSONResponse({"ok": True, "provider": "superline-local", "realtime_provider": "vosk"})
+    return JSONResponse({"ok": True, "provider": "superline-local", "realtime_provider": "whisper-small"})
+
+
+def transcribe(pcm):
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+    if not samples.size or np.max(np.abs(samples)) < 0.0001:
+        return ""
+    segments, _ = final_model.transcribe(samples, language="zh", beam_size=5, condition_on_previous_text=False)
+    return simplify.convert("".join(segment.text.strip() for segment in segments))
 
 
 async def speech(ws):
+    if speech_slots.locked():
+        await ws.close()
+        return
+    async with speech_slots:
+        await recognize(ws)
+
+
+async def recognize(ws):
     await ws.accept()
     session = uuid.uuid4().hex
     async def emit(event, **fields):
@@ -40,6 +65,7 @@ async def speech(ws):
                 return
             recognizer = await run_in_threadpool(KaldiRecognizer, model, 16000)
             committed, last = "", ""
+            pcm = bytearray()
             await emit("session.created")
             await emit("status", status="recording")
             while True:
@@ -50,8 +76,15 @@ async def speech(ws):
                 if data is not None:
                     if len(data) % 2 or len(data) > 65536:
                         return
-                    if await run_in_threadpool(recognizer.AcceptWaveform, data):
-                        committed += json.loads(recognizer.Result())["text"].replace(" ", "")
+                    pcm.extend(data)
+                    boundary = await run_in_threadpool(recognizer.AcceptWaveform, data)
+                    if boundary or len(pcm) >= 25 * 32000:
+                        if boundary:
+                            recognizer.Result()
+                        else:
+                            recognizer.Reset()
+                        committed += await run_in_threadpool(transcribe, bytes(pcm))
+                        pcm.clear()
                         text = committed
                     else:
                         text = committed + json.loads(recognizer.PartialResult())["partial"].replace(" ", "")
@@ -61,8 +94,8 @@ async def speech(ws):
                     continue
                 event = json.loads(frame["text"]).get("type")
                 if event == "stop":
-                    result = await run_in_threadpool(recognizer.FinalResult)
-                    await emit("insert.done", text=committed + json.loads(result)["text"].replace(" ", ""))
+                    text = await run_in_threadpool(transcribe, bytes(pcm))
+                    await emit("insert.done", text=committed + text)
                 return
     except (WebSocketDisconnect, TimeoutError, ValueError, AttributeError):
         pass
@@ -78,20 +111,36 @@ def command(*args):
     return result.stdout.decode("utf-8", errors="replace")
 
 
+def scan(page):
+    words, _ = scanner(str(page))
+    lines = []
+    for box, text, _ in sorted(words or [], key=lambda w: (min(pt[1] for pt in w[0]), min(pt[0] for pt in w[0]))):
+        top, bottom = min(pt[1] for pt in box), max(pt[1] for pt in box)
+        centre = (top + bottom) / 2
+        if not lines or abs(centre - lines[-1][0]) > max(1, min(bottom - top, lines[-1][1]) / 2):
+            lines.append((centre, bottom - top, []))
+        lines[-1][2].append((min(pt[0] for pt in box), text))
+    return "\n".join(" ".join(text for _, text in sorted(words)) for _, _, words in lines)
+
+
 def pdf_pages(src):
     info = command("pdfinfo", str(src))
     match = re.search(r"^Pages:\s+(\d+)$", info, re.MULTILINE)
     if not match or not 1 <= int(match[1]) <= 30:
         raise ValueError("page limit")
-    text = command("pdftotext", "-layout", str(src), "-").split("\f")
+    text_file = src.parent / "text"
+    command("pdftotext", "-layout", str(src), str(text_file))
+    if text_file.stat().st_size > MAX_TEXT * 4:
+        raise ValueError("text limit")
+    text = text_file.read_text().split("\f")
     result = []
     for index in range(int(match[1])):
         page = text[index].strip() if index < len(text) else ""
         if not page:
             output = src.parent / "page"
-            command("pdftoppm", "-f", str(index + 1), "-l", str(index + 1), "-scale-to", "2300",
-                    "-singlefile", "-gray", str(src), str(output))
-            page = command("tesseract", str(output) + ".pgm", "stdout", "-l", "chi_sim+eng").strip()
+            command("pdftoppm", "-f", str(index + 1), "-l", str(index + 1), "-scale-to", "1700",
+                    "-singlefile", "-png", str(src), str(output))
+            page = scan(output.with_suffix(".png"))
         result.append(page)
         if sum(map(len, result)) > MAX_TEXT:
             raise ValueError("text limit")
@@ -133,7 +182,7 @@ async def extract(request):
             if not text.strip() or len(text) > MAX_TEXT:
                 raise ValueError("text size")
             return JSONResponse({"text": text, "pages": len(pages)})
-        except (ValueError, OSError, subprocess.SubprocessError, ElementTree.ParseError, KeyError):
+        except (ValueError, OSError, subprocess.SubprocessError, ElementTree.ParseError, KeyError, BadZipFile):
             return JSONResponse({"error": "unreadable"}, status_code=422)
 
 

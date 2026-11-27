@@ -6,6 +6,9 @@ After=network.target
 DynamicUser=yes
 WorkingDirectory=/opt/superline-recognition
 Environment=SUPERLINE_ASR_MODEL=/opt/superline-recognition/vosk-model-small-cn-0.22
+Environment=SUPERLINE_FINAL_ASR_MODEL=/opt/superline-recognition/whisper-small
+Environment=HF_HUB_OFFLINE=1
+Environment=OMP_NUM_THREADS=1
 Environment=OMP_THREAD_LIMIT=1
 Environment=OPENBLAS_NUM_THREADS=1
 Environment=LC_ALL=C.UTF-8
@@ -15,7 +18,7 @@ PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
 NoNewPrivileges=yes
-MemoryMax=1500M
+MemoryMax=2300M
 TasksMax=64
 LimitFSIZE=32M
 CPUQuota=150%
