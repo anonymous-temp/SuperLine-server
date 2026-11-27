@@ -16,12 +16,13 @@ test('forecast grows partial weekly paths and settles into the streamed quantile
   globalThis.requestAnimationFrame = () => 1;
   globalThis.cancelAnimationFrame = () => {};
   const chart = new ForecastChart({ getContext: () => context, getBoundingClientRect: () => ({ width: 300, height: 220 }) });
-  chart.setMeta({ weeks: 4, start: { week: 12, pads: 2 } });
+  chart.setMeta({ weeks: 4, start: { week: 12, value: 2 }, disease: { outcome: { zh: 'CEA', unit: 'ng/mL' }, goal: { kind: 'keep' } } });
   chart.addPaths([[2, 1.4, 1.2, null, null]], 100);
   assert.equal(chart.draw(500), true);
   assert.equal(chart.totalPaths, 1);
+  assert.equal(strokes.some(({ colour }) => colour === '#4f998c'), false);
   assert.equal(chart.hasValues, true);
-  assert.equal(labels.includes('每天垫数（估计）'), true);
+  assert.equal(labels.includes('CEA · ng/mL（估计）'), true);
   assert.equal(strokes.find(({ colour }) => colour === '#76b8ff').segment.length, 2);
   chart.addPaths([[2, 1.2, 0.9, 0.8, 0.6]], 500);
   chart.setSummary({ quantiles: {

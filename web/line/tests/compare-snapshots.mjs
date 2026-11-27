@@ -28,8 +28,10 @@ function compareSnapshots({ before, batches, after, portrait, card }) {
   }
   for (const point of points) assert.deepEqual(panel.current[point], portrait.current[point]);
   const status = personStatus(card);
-  assert.equal(Number.isFinite(status.weeks), true);
-  assert.equal(status.pads, card.state.points.x_pads ?? card.state.points.point_639);
+  assert.equal(status.weeks, card.forecast_metrics?.weeks ?? '未记录');
+  if (card.forecast_metrics?.outcome != null) {
+    assert.equal(status.outcome, [card.forecast_metrics.outcome, card.disease.outcome.unit].join(' '));
+  }
   assert.equal(Array.isArray(personSections(card).trials), true);
   console.log('Wire aggregates, panels and person card match server responses');
 }

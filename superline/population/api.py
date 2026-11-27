@@ -304,19 +304,26 @@ async def patient_card(request):
     if not found:
         return response({"error": "未找到患者"}, 404)
     person = current.state_of(patient)
-    spec = wm.disease_of(patient)
+    spec, inputs = wm.inputs_for(patient, wm.model_time(patient))
     person["groups"] = layout.patient_groups(current, patient)
     rows = current.conn.execute(
-        "SELECT old, new, sim_time FROM transitions WHERE patient=? AND field='level' ORDER BY rowid", (patient,),
+        "SELECT old, new, sim_time FROM transitions WHERE patient=? AND field=? ORDER BY rowid",
+        (patient, spec.state_field if spec else None),
     )
     history = []
     for previous, new, when in rows:
         old, level = json.loads(previous), json.loads(new)
         history.append({"sim_time": when, "from": old if old >= 0 else None, "to": level if level >= 0 else None})
     facts = latest_facts(current, patient, index) if index is not None else latest_facts_ledger(patient)
+    start = inputs.start if inputs is not None else {}
+    metrics = {"state": start.get("level") if inputs is not None and inputs.known else None,
+               "weeks": round(inputs.week, 1) if inputs is not None and inputs.week is not None else None,
+               "outcome": start.get("value")}
+    drugs = next((fact["value"] for fact in facts if fact["point"] == "point_2"), person["points"].get("point_2", []))
     data = {"patient": patient, "state": person, "disease": spec.public if spec else None, "level_history": history,
+            "forecast_metrics": metrics,
             "latest_facts": facts, "doctor": _doctor(current, patient, index),
-            "regimen": {"group": person["regimen"], "drugs": person["points"].get("point_2", [])},
+            "regimen": {"group": person["regimen"], "drugs": drugs},
             "beacons": current.beacons(index) if index is not None else [],
             **await patient_sections(current, patient, index, orbit=False)}
     return response(data)

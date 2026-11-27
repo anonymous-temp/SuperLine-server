@@ -97,7 +97,8 @@ class Spec:
             "states": [{"id": s["id"], "zh": s["zh"]} for s in self.states],
             "outcome": {key: self.outcome[key] for key in ("id", "zh", "unit", "display") if key in self.outcome}
             | ({"upper_normal": self.outcome["upper_normal"]} if "upper_normal" in self.outcome else {}),
-            "goal": {key: self.goal[key] for key in ("id", "kind", "zh", "achieved", "pending", "headline")},
+            "goal": {key: self.goal[key] for key in ("id", "kind", "zh", "achieved", "pending", "headline", "threshold")
+                     if key in self.goal},
             "time_on": {"zh": self.raw["time_on"]["zh"]},
             "horizon": self.horizon,
             "forks": self.forks(),

@@ -71,7 +71,8 @@ export class ForecastChart {
     const right = width - 13 * ratio;
     const top = 22 * ratio;
     const bottom = height - 27 * ratio;
-    const weeks = this.meta?.weeks ?? 16;
+    if (!this.meta) return false;
+    const weeks = this.meta.weeks;
     const start = this.meta?.start?.week ?? 0;
     const maximum = this.maximum * 1.08;
     const x = (week) => left + week / weeks * (right - left);
@@ -95,11 +96,13 @@ export class ForecastChart {
     ctx.textAlign = 'left';
     ctx.fillText(`第 ${start} 周`, left, height - 8 * ratio);
     ctx.fillStyle = '#d8bd7e';
-    ctx.fillText('每天垫数（估计）', left, 12 * ratio);
+    const { outcome, goal } = this.meta.disease || {};
+    const axis = [outcome?.zh, outcome?.unit].filter(Boolean).join(' · ');
+    ctx.fillText(axis ? `${axis}（估计）` : '估计值', left, 12 * ratio);
 
     const fade = this.fadeAt == null ? 0 : Math.max(0, Math.min(1, (time - this.fadeAt) / FADE_MS));
     if (this.hasValues) {
-      this.drawGoal(left, right, y(1));
+      if (Number.isFinite(goal?.threshold)) this.drawGoal(left, right, y(goal.threshold));
       if (fade > 0) this.drawBand(x, y, start, fade);
       if (fade < 1) this.drawPaths(x, y, time, 1 - fade);
     }

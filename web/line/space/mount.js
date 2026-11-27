@@ -136,6 +136,7 @@ export function mountSpace(container, source, options = {}) {
   let forecast;
   let currentGroup;
   let person;
+  let samplePatient;
   let peers = [];
   let orbitRefresh;
   let activeView = 'overview';
@@ -286,7 +287,7 @@ export function mountSpace(container, source, options = {}) {
     const candidates = new Set();
     const stride = Math.max(1, Math.floor(rows.ids.length / 8));
     for (let i = Math.floor(stride / 2); i < rows.ids.length && candidates.size < 8; i += stride) candidates.add(i);
-    const preferred = person?.patient ?? options.tourPatient;
+    const preferred = person?.patient ?? options.tourPatient ?? samplePatient;
     const preferredIndex = preferred ? rows.ids.indexOf(Number(preferred.slice(1))) : -1;
     if (preferredIndex !== -1) {
       candidates.delete(preferredIndex);
@@ -509,6 +510,7 @@ export function mountSpace(container, source, options = {}) {
     try {
       const snapshot = await source.snapshot(signal);
       if (signal.aborted) return;
+      samplePatient = snapshot.tour_patient;
       motion.reset(snapshot);
       map.resetBeaconFlags();
       subscribe(snapshot.seq);
@@ -528,6 +530,7 @@ export function mountSpace(container, source, options = {}) {
     try {
       const snapshot = await source.snapshot(signal);
       if (signal.aborted) return false;
+      samplePatient = snapshot.tour_patient;
       motion.reset(snapshot);
       if (!(await loadMap(grouping, signal))) return false;
       subscribe(snapshot.seq);
@@ -887,6 +890,8 @@ export function mountSpace(container, source, options = {}) {
     let completed = true;
     try {
       if (!(await ready) || paused || requestSignal.aborted) return false;
+      const focus = person?.patient ?? options.tourPatient ?? samplePatient;
+      if (!focus) return false;
       controls.enabled = false;
       await runTour(async (stop) => {
         if (requestSignal.aborted) return;
@@ -894,8 +899,7 @@ export function mountSpace(container, source, options = {}) {
         emit('tour', { stop, running: true });
         if (stop === 'overview' || stop === 'return') completed = await showOverview(requestSignal);
         if (stop === 'cluster') {
-          if (!options.tourPatient) return;
-          card = await findPerson(options.tourPatient, requestSignal);
+          card = await findPerson(focus, requestSignal);
           carried = card && await showCluster(groupFor(map.layout, card.state), requestSignal);
           completed = Boolean(carried);
         }

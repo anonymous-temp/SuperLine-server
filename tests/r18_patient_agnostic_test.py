@@ -60,6 +60,11 @@ def test_operator_reseeds_any_patient_from_a_seed_file(client, s1_home):
     snap = client.get("/app/v1/snapshot", headers=DEV_A).json()
     points = [item["point"] for item in snap["readings"]]
     assert "x_cea" in points and "x_tpsa" not in points and snap["scales_due"] is None
+    card = client.get(f"/api/v1/patients/{A}", headers=OPERATOR).json()
+    assert card["disease"]["outcome"]["unit"] == "ng/mL" and card["disease"]["horizon"]["default"] == 52
+    assert card["forecast_metrics"]["outcome"] == 4.6
+    assert card["forecast_metrics"]["weeks"] is not None
+    assert "threshold" not in card["disease"]["goal"]
     dates = [item["date"] for item in snap["readings"]]
     assert dates == sorted(dates, reverse=True)
     newest = clock.real.today() - timedelta(days=30)

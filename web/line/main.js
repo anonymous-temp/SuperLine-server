@@ -47,9 +47,11 @@ const flatCanvas = new FlatCanvas({
   capture,
 });
 const number = new Intl.NumberFormat('zh-CN');
-const ZHOU = 'P000043';
+const requestedPatient = pageUrl.searchParams.get('patient');
+const tourPatient = () => panels.selected || (/^P\d{6}$/.test(requestedPatient) ? requestedPatient : null)
+  || store.state.tourPatient;
 const TOUR_CAPTIONS = {
-  patient: '定位周叔', card: '周叔的人物卡', forecast: '推演路径重新展开',
+  patient: '定位个案', card: '查看个案资料', forecast: '推演路径重新展开',
   frontier: '最近的前沿', trial: '试验初筛',
 };
 
@@ -153,7 +155,7 @@ async function spatialView() {
   stopTour();
   spaceMount.hidden = false;
   spaceMount.style.visibility = 'hidden';
-  const mounted = await mountSpatialView(spaceMount, source, { mode, capture });
+  const mounted = await mountSpatialView(spaceMount, source, { mode, capture, tourPatient: tourPatient() });
   const ready = await mounted?.ready;
   spaceMount.style.visibility = '';
   switching = false;
@@ -203,6 +205,7 @@ async function startFlatTour() {
   tourButton.classList.add('active');
   tourButton.setAttribute('aria-pressed', 'true');
   tourCue.hidden = false;
+  const patient = tourPatient();
   try {
     await runFlatTour(async (stop) => {
       tourStop = stop;
@@ -210,9 +213,9 @@ async function startFlatTour() {
       if (stop === 'patient') {
         panels.selectTrial(null);
         panels.showOverview();
-        flatCanvas.select(ZHOU);
+        if (patient) flatCanvas.select(patient);
       }
-      if (stop === 'card') await panels.showPerson(ZHOU);
+      if (stop === 'card' && patient) await panels.showPerson(patient);
       if (stop === 'forecast') panels.restartForecast();
       if (stop === 'frontier' || stop === 'trial') {
         flatCanvas.frontierHighlighted = stop === 'frontier';

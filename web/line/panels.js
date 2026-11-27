@@ -44,17 +44,14 @@ export function overviewValues(state) {
 }
 
 export function personStatus(card) {
-  const state = card.state || {};
-  const days = state.surgery_at && card.today ? (Date.parse(card.today) - Date.parse(state.surgery_at)) / 86400000 : null;
-  const weeks = state.weeks_since_surgery ?? (Number.isFinite(days) ? Math.max(0, Math.floor(days / 7))
-    : state.months_since_surgery != null ? Math.floor(state.months_since_surgery * 30.4375 / 7) : null);
-  const drugs = Array.isArray(card.regimen?.drugs) ? card.regimen.drugs.join('、') : card.regimen?.drugs;
+  const disease = card.disease;
+  const metrics = card.forecast_metrics || {};
+  const drugs = card.regimen?.drugs;
   return {
-    level: LEVELS[state.level] ?? '未评估',
-    weeks: weeks ?? '未知',
-    pads: state.points?.x_pads ?? state.points?.point_639 ?? state.pads ?? '未知',
-    regimen: [typeof card.regimen === 'string' ? card.regimen : card.regimen?.group || state.regimen, drugs]
-      .filter(Boolean).join(' · ') || '暂无用药方案',
+    level: disease?.states?.[metrics.state]?.zh ?? '未评估',
+    weeks: metrics.weeks ?? '未记录',
+    outcome: metrics.outcome == null ? '未记录' : [metrics.outcome, disease?.outcome?.unit].filter(Boolean).join(' '),
+    regimen: (Array.isArray(drugs) ? drugs.join('、') : drugs) || '暂无用药记录',
   };
 }
 
@@ -71,18 +68,6 @@ export function frontierItem(item) {
 
 export function trialItem(item, selected) {
   return `<button class="news-item" type="button" data-trial="${escapeHtml(item.trial_id)}" aria-pressed="${item.trial_id === selected}"><strong>${escapeHtml(item.title)}</strong><small>初筛符合 ${numberFormat.format(item.eligible)} 位 · 待核对 ${numberFormat.format(item.uncertain)} 位</small></button>`;
-}
-
-function visibleEvent(text) {
-  return text?.replaceAll('周叔', 'P000043') || '';
-}
-
-function goalText(goal, weeks) {
-  if (goal?.median == null) {
-    return goal?.never_within_horizon == null ? '资料不足，无法估计达标时间' : `估计 ${weeks} 周内达到目标的比例不足一半`;
-  }
-  const range = goal.p25 != null && goal.p75 != null ? ` · 四分位区间 ${goal.p25}–${goal.p75} 周（估计）` : '';
-  return `达标中位时间 ${goal.median} 周（估计）${range}`;
 }
 
 export class Panels {
@@ -341,7 +326,7 @@ export class Panels {
   }
 
   renderEvents() {
-    document.getElementById('event-list').innerHTML = this.store.state.recentEvents.slice(0, 18).map((event) => `<article class="event-item">${escapeHtml(visibleEvent(event.text))}<time>${escapeHtml(shortTime(event.sim_time))}</time></article>`).join('') || '<div class="empty-state">等待事件流入</div>';
+    document.getElementById('event-list').innerHTML = this.store.state.recentEvents.slice(0, 18).map((event) => `<article class="event-item">${escapeHtml(event.text)}<time>${escapeHtml(shortTime(event.sim_time))}</time></article>`).join('') || '<div class="empty-state">等待事件流入</div>';
   }
 
   async changeClock(change) {
@@ -365,13 +350,13 @@ export class Panels {
     this.chart = null;
     const request = new AbortController();
     this.forecastAbort = request;
-    this.person.innerHTML = `<div class="person-header"><button type="button" id="back-overview">返回现状</button><strong>${escapeHtml(patient === 'P000043' ? '周叔 ' : '')}${escapeHtml(patient)}</strong></div><div class="empty-state">正在读取人物卡</div>`;
+    this.person.innerHTML = `<div class="person-header"><button type="button" id="back-overview">返回现状</button><strong>${escapeHtml(patient)}</strong></div><div class="empty-state">正在读取人物卡</div>`;
     document.getElementById('back-overview').addEventListener('click', () => this.showOverview());
     try {
       const card = await this.track(this.options.fetchPatient(patient, { signal: request.signal }));
       if (request.signal.aborted) return;
       this.renderPerson(card);
-      void this.track(this.startForecast(patient, request));
+      if (this.chart) void this.track(this.startForecast(patient, request));
     } catch {
       if (!request.signal.aborted) this.person.querySelector('.empty-state').textContent = '人物卡暂时不可用，请返回后重新选择';
     }
@@ -398,16 +383,24 @@ export class Panels {
     const { memory, pushes, trials, trialCounts, unavailable } = personSections(card);
     const empty = (key, fallback) => `<li>${unavailable.has(key) ? '服务暂时无法提供此项' : fallback}</li>`;
     const prescreen = trialCounts ? `<p class="section-note">初筛适合 ${numberFormat.format(trialCounts.eligible ?? 0)} 项 · 待核对 ${numberFormat.format(trialCounts.uncertain ?? 0)} 项 · 不适合 ${numberFormat.format(trialCounts.ineligible ?? 0)} 项</p>` : '';
+    const disease = card.disease;
+    const statusRows = disease ? [
+      [disease.short.zh + '状态', status.level],
+      [disease.time_on.zh, status.weeks],
+      [disease.outcome.zh, status.outcome],
+    ] : [];
+    const forecast = disease ? `<section class="panel-section"><div class="section-heading"><h2>往后 ${escapeHtml(disease.horizon.default)} 周推演</h2><span class="forecast-note">模型估计</span></div><div class="forecast-frame"><canvas id="forecast-canvas" aria-label="${escapeHtml(disease.outcome.zh)}推演"></canvas></div><p id="forecast-progress" class="section-note">正在接收推演路径</p><p id="forecast-summary" class="forecast-summary"></p></section>`
+      : '<p class="section-note">尚未配置适用的病程模型。</p>';
     this.person.innerHTML = `
-      <div class="person-header"><button type="button" id="back-overview">返回现状</button><strong>${escapeHtml(card.patient === 'P000043' ? '周叔 ' : '')}${escapeHtml(card.patient)}</strong></div>
-      <section class="panel-section"><div class="section-heading"><h2>当前状态</h2><span class="live-mark">个人</span></div><div class="person-status"><div><span>尿控档位</span><strong>${escapeHtml(status.level)}</strong></div><div><span>术后周数</span><strong>${escapeHtml(status.weeks)}</strong></div><div><span>每天尿垫</span><strong>${escapeHtml(status.pads)}</strong></div></div><p class="section-note">${escapeHtml(card.doctor?.dept || '')} · ${escapeHtml(card.doctor?.title || '')} ${escapeHtml(card.doctor?.id || '')}<br>${escapeHtml(status.regimen)}</p></section>
-      <section class="panel-section"><div class="section-heading"><h2>往后 16 周推演</h2><span class="forecast-note">估计</span></div><div class="forecast-frame"><canvas id="forecast-canvas" aria-label="每周尿垫用量推演，估计"></canvas></div><p id="forecast-progress" class="section-note">正在接收推演路径</p><p id="forecast-summary" class="forecast-summary"></p></section>
+      <div class="person-header"><button type="button" id="back-overview">返回现状</button><strong>${escapeHtml(card.patient)}</strong></div>
+      <section class="panel-section"><div class="section-heading"><h2>当前状态</h2><span class="live-mark">个人</span></div><div class="person-status">${statusRows.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><p class="section-note">${escapeHtml(card.doctor?.dept || '')} · ${escapeHtml(card.doctor?.title || '')} ${escapeHtml(card.doctor?.id || '')}<br>${escapeHtml(status.regimen)}</p></section>
+      ${forecast}
       <section class="panel-section"><div class="section-heading"><h2>病程</h2><span class="section-note">最近事实</span></div><ul class="card-list">${facts.map((fact) => `<li><strong>${escapeHtml(fact.name || fact.point)}：${escapeHtml(fact.value)}${escapeHtml(fact.unit || '')}</strong><small>${escapeHtml(fact.observed_at?.replace('T', ' ').slice(0, 16))}${fact.source_label ? ` · ${escapeHtml(fact.source_label)}` : ''}</small></li>`).join('') || '<li>暂无病程事实</li>'}</ul></section>
       <section class="panel-section"><div class="section-heading"><h2>记忆</h2></div><ul class="card-list">${memory.map((line) => `<li>${escapeHtml(line.status === 'forgotten' ? '已撤回' : line.text || line.text_preview)}<br><small>${escapeHtml(line.date || line.created_at || '')}</small></li>`).join('') || empty('memory', '暂无记忆')}</ul></section>
       <section class="panel-section"><div class="section-heading"><h2>推送</h2></div><ul class="card-list">${pushes.map((item) => `<li><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.source?.name || (typeof item.source === 'string' ? item.source : ''))}</small></li>`).join('') || empty('pushes', '暂无推送')}</ul></section>
       <section class="panel-section"><div class="section-heading"><h2>试验</h2></div>${prescreen}<ul class="card-list">${trials.map((item) => `<li><strong>${escapeHtml(item.title || item.trial_id)}</strong><small>${escapeHtml(item.historical ? `${item.finished_at?.slice(0, 10) || ''} 历史核对 · ${VERDICTS[item.verdict] || '已完成'}` : VERDICTS[item.verdict] || '等待逐条核对')}</small></li>`).join('') || empty('trials', '暂无逐项核对记录')}</ul></section>`;
     document.getElementById('back-overview').addEventListener('click', () => this.showOverview());
-    this.chart = new ForecastChart(document.getElementById('forecast-canvas'), this.capture);
+    this.chart = disease ? new ForecastChart(document.getElementById('forecast-canvas'), this.capture) : null;
   }
 
   async startForecast(patient, request) {
@@ -416,7 +409,7 @@ export class Panels {
     const summary = document.getElementById('forecast-summary');
     let complete = false;
     try {
-      await streamPredict({ patient, weeks: 16, n: 1000, scenario: null }, (line) => {
+      await streamPredict({ patient, n: 1000, scenario: null }, (line) => {
         if (request.signal.aborted) return;
         if (line.type === 'meta') chart.setMeta(line);
         if (line.type === 'paths') {
@@ -425,10 +418,10 @@ export class Panels {
         }
         if (line.type === 'summary') {
           chart.setSummary(line);
-          summary.textContent = goalText(line.goal?.weeks_to_goal, chart.meta?.weeks ?? 16);
+          summary.textContent = line.goal?.headline?.text || '资料不足，无法估计此目标';
           const input = chart.meta?.start?.lab_input;
           if (input?.source_label) {
-            summary.textContent += ` 漏尿量：${input.observed_at.slice(0, 10)} · ${input.source_label}。`;
+            summary.textContent += ` 依据：${input.observed_at.slice(0, 10)} · ${input.source_label}。`;
           }
         }
         if (line.type === 'end') {

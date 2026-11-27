@@ -394,10 +394,8 @@ export class FlatCanvas {
     if (this.selectedTrial) this.drawTrial();
     this.drawRings(time);
     this.drawBeacons(time);
-    const zhouIndex = this.patientIndex[43] ?? EMPTY;
     const selectedIndex = this.patientIndex[Number(this.selected?.slice(1))] ?? EMPTY;
-    if (zhouIndex !== EMPTY) this.drawMarker(zhouIndex, '#ffd78a', time, selectedIndex === zhouIndex);
-    if (selectedIndex !== EMPTY && selectedIndex !== zhouIndex) this.drawMarker(selectedIndex, '#f4f9ff', time, true);
+    if (selectedIndex !== EMPTY) this.drawMarker(selectedIndex, '#ffd78a', time, true);
   }
 
   drawBeams(time) {
@@ -503,15 +501,12 @@ export class FlatCanvas {
       const alignRight = x > this.width * 0.75;
       context.textAlign = alignRight ? 'right' : 'left';
       context.fillStyle = colour;
-      context.fillText(id === 'P000043' ? '周叔 P000043' : id, x + (alignRight ? -10 : 10) * this.pixelRatio, y - 8 * this.pixelRatio);
+      context.fillText(id, x + (alignRight ? -10 : 10) * this.pixelRatio, y - 8 * this.pixelRatio);
     }
   }
 
   pickPatient(x, y) {
     if (!this.head || !this.patients.count) return null;
-    const zhou = this.patientIndex[43] ?? EMPTY;
-    if (zhou !== EMPTY && Math.hypot(x - this.screenX(this.patients.positions[zhou * 3]),
-      y - this.screenY(this.patients.positions[zhou * 3 + 1])) <= 8 * this.pixelRatio) return 'P000043';
     const radius = Math.ceil(8 * this.pixelRatio);
     let best = radius ** 2;
     let chosen = EMPTY;

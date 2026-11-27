@@ -614,5 +614,7 @@ class Population:
             **{key: portrait[key] for key in ("counts", "field_counts", "current")},
             "levels": self.level_counts(), "groups": list(self.group_counts), "totals": self.stream.totals(),
             "beacons": self.beacons(),
+            "tour_patient": next((patient for patient in self.detail_patient_ids
+                                  if (index := self.index_or_none(patient)) is not None and not self.arrays["live"][index]), None),
             "recent_events": bus.recent(100),
         }

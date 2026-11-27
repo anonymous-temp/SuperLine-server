@@ -59,6 +59,7 @@ export class LineStore extends EventEmitter {
     const recentEvents = [...(snapshot.recent_events || [])].sort((a, b) => b.id - a.id).slice(0, 100);
     this.beaconMap = new Map((snapshot.beacons || []).map((item) => [beaconKey(item), item]));
     this.state = {
+      tourPatient: snapshot.tour_patient ?? null,
       seq: snapshot.seq ?? 0, simTime: snapshot.sim_time || '', rate: snapshot.rate ?? 1, day,
       levels: levelsOf(snapshot.levels), totals: { ...EMPTY_TOTALS, ...snapshot.totals },
       portrait, counts, fieldCounts, current: structuredClone(snapshot.current || {}), flows: [],
