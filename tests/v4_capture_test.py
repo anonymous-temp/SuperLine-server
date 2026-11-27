@@ -48,7 +48,7 @@ def test_invalid_args_keep_operator_token_out_of_errors(extra, capsys):
 def test_ffmpeg_reads_pngs_from_stdin_and_writes_h264():
     assert ffmpeg_command(30, "video.mp4") == [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-framerate", "30",
-        "-c:v", "png", "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+        "-c:v", "png", "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16",
         "-movflags", "+faststart", "video.mp4",
     ]
 
@@ -88,7 +88,7 @@ class FakePage:
         self.log.append(("click", x, y))
 
     def screenshot(self, **kwargs):
-        assert kwargs == {"type": "png", "scale": "css"}
+        assert kwargs == {"type": "png", "scale": "device"}
         self.log.append("screenshot")
         return f"png-{self.frames}".encode()
 

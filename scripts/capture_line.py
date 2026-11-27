@@ -107,6 +107,8 @@ def parse_args(argv=None):
     parser.add_argument("--operator-token-file", type=Path, help="操作员令牌文件")
     parser.add_argument("--size", default="1280x720", help="输出宽度与高度，均为偶数")
     parser.add_argument("--fps", default=30, type=int, help="输出帧率，默认为 30")
+    parser.add_argument("--scale", default=1, type=int, choices=(1, 2, 3),
+                        help="像素密度：页面按 输出尺寸÷倍数 排版、按倍数出图（例如 --size 3840x2160 --scale 2 即 1920 版式的 4K 画面）")
     duration = parser.add_mutually_exclusive_group(required=True)
     duration.add_argument("--seconds", type=float, help="录制时长，单位为秒")
     duration.add_argument("--tour", action="store_true", help="从启动一键巡游录到结束")
@@ -121,6 +123,8 @@ def parse_args(argv=None):
         args.size = tuple(int(side) for side in size.groups())
         if any(side < 2 or side % 2 for side in args.size):
             raise CaptureError("--size 的宽高均须为正偶数。")
+        if any(side % (2 * args.scale) for side in args.size):
+            raise CaptureError("--size 的宽高须能被 2×--scale 整除。")
         if args.fps < 1:
             raise CaptureError("--fps 须为正整数。")
         if args.seconds is not None and (args.seconds <= 0 or not math.isfinite(args.seconds * args.fps)):
@@ -142,7 +146,7 @@ def parse_args(argv=None):
 def ffmpeg_command(fps, output):
     return [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps),
-        "-c:v", "png", "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+        "-c:v", "png", "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16",
         "-movflags", "+faststart", str(output),
     ]
 
@@ -187,7 +191,7 @@ def capture_frames(page, args, write_frame):
             perform_action(page, args.actions[action_index])
             action_index += 1
         timed_call(page, "window.__lineCapture.step(arg)", duration)
-        write_frame(page.screenshot(type="png", scale="css"))
+        write_frame(page.screenshot(type="png", scale="device"))
         frame_count += 1
         if status_key:
             state = page.evaluate("() => window.__lineCapture.state()")
@@ -220,7 +224,8 @@ def record(args):
             ])
             try:
                 width, height = args.size
-                page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+                page = browser.new_page(viewport={"width": width // args.scale, "height": height // args.scale},
+                                        device_scale_factor=args.scale)
                 page.goto(args.url, wait_until="domcontentloaded")
                 try:
                     encoder = subprocess.Popen(ffmpeg_command(args.fps, staging), stdin=subprocess.PIPE)
