@@ -179,3 +179,25 @@ def test_private_apk_binds_distinct_installations_to_empty_slots(client, s1_home
         assert check_page_token(url.split("?t=")[1]) == owner
     assert client.get("/app/v1/bootstrap", headers=handset()).status_code == 401
     assert client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer " + grant}).status_code == 401
+
+
+def test_two_equal_lab_measurements_keep_both_analytes(client):
+    from superline.tools.overview import patient_snapshot
+    with db.tx() as conn:
+        ledger.store_batch(conn, [], A, {"x_cea": 4.0, "x_glucose": 4.0}, clock.real.today().isoformat(),
+                           "lab", source_ref="shared-lab-report")
+    keys = {r["point"] for r in patient_snapshot(A)["readings"]}
+    assert {"x_cea", "x_glucose"} <= keys
+    assert "point_409" not in keys
+
+
+async def test_old_news_summary_requires_source_review(monkeypatch):
+    from superline.integrations import frontier
+    item = {"title": "Study title", "summary": "A feasibility study measured enrolment."}
+    old = {"sentences": ["旧摘要之一。", "旧摘要之二。", "旧摘要之三。"]}
+    assert frontier._rewrite_variant(old, False, item) is None
+
+    async def reject(messages, max_tokens):
+        return '{"accepted":false,"reason":"personal treatment advice"}'
+    monkeypatch.setattr(frontier, "llm_chat", reject)
+    assert not await frontier._review_summary(item, ["治疗建议"], False)

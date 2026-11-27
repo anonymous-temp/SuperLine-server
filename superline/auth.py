@@ -117,7 +117,11 @@ def check_page_token(token: str | None) -> str | None:
         if int(exp) < time.time():
             return None
         want = hmac.new(_page_key(), patient + b"|" + exp, hashlib.sha256).digest()[:18]
-        return patient.decode() if hmac.compare_digest(sig, want) else None
+        if hmac.compare_digest(sig, want):
+            owner = patient.decode()
+            if owner in device_patients():
+                return owner
+        return None
     except Exception:
         return None
 
