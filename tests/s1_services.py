@@ -158,9 +158,9 @@ def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
 
 
 def test_booking_from_hospital_then_reports_cards_and_visits(client, wall_clock):
-    assert "线上就诊服务" in client.get("/hospital/").text
-    assert "陈立群" in client.get("/hospital/departments").text
-    assert "停诊" in client.get("/hospital/notices").text
+    assert "线上就诊服务" in client.get("/hospital/", headers=DEVICE).text
+    assert "陈立群" in client.get("/hospital/departments", headers=DEVICE).text
+    assert "停诊" in client.get("/hospital/notices", headers=DEVICE).text
     assert client.get("/static/hospital/hospital.css").is_success
     assert client.get("/hospital/reports").status_code == 401
     from superline import profile

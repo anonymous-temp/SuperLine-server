@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from superline import db, profile, seeds
-from tests.s1_support import OTHER, PATIENT, call, client, s1_home  # noqa: F401
+from tests.s1_support import DEVICE, OTHER, PATIENT, call, client, s1_home  # noqa: F401
 
 
 def test_seeded_followup_uses_oncology_in_constraints_rollout_and_confirmation(client):
@@ -39,9 +39,9 @@ def test_no_team_returns_choices_without_holding_any_slot(client):
     ]})
     assert not denied["ok"] and denied["error"]["clinic_choices"] == choices
     assert db.connect().execute("SELECT count(*) FROM proposals").fetchone()[0] == 0
-    page = client.get("/hospital/book/clinic")
+    page = client.get("/hospital/book/clinic", headers=DEVICE)
     assert "想约哪个科室" in page.text and "沈慧敏" in page.text
-    departments = client.get("/hospital/departments").text
+    departments = client.get("/hospital/departments", headers=DEVICE).text
     assert "沈慧敏 主任医师" in departments and "影像科" in departments
 
 

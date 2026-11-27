@@ -14,7 +14,7 @@ from weakref import WeakValueDictionary
 
 from starlette.responses import JSONResponse, Response
 
-from .. import clock, db, ids, ledger
+from .. import clock, db, ids, ledger, profile
 from ..appapi.audit import AuditRoute as Route
 from ..appapi import activity, audit, confirmations
 from ..appapi.auth import PRIVATE, device_required
@@ -27,10 +27,17 @@ CATALOGUE = json.loads((ROOT / "contracts/tools.json").read_text(encoding="utf-8
 SCHEMAS = {tool["name"]: tool for tool in CATALOGUE}
 HANDLERS = {}
 ATOMIC = {"ledger_add", "ledger_correct", "report_import", "checkin", "scale_submit",
-          "booking_propose", "booking_submit", "reminder_set"}
+          "booking_propose", "booking_submit", "reminder_set", "appointment_record"}
+HOSPITAL_FEATURE = "simulated_hospital"
 VERSIONS = ("2025-03-26", "2025-06-18")
 MAX_REQUEST = 2 * 1024 * 1024
 RESULT_FIELDS = {"ok", "data", "say", "card", "cards", "warnings", "duplicate", "error", "as_of"}
+
+
+def catalogue(patient):
+    if patient and profile.simulated_hospital(patient):
+        return CATALOGUE
+    return [tool for tool in CATALOGUE if tool.get("feature") != HOSPITAL_FEATURE]
 
 
 def register(name, handler):
@@ -204,6 +211,8 @@ async def call_tool(request, params):
         spec = SCHEMAS.get(name)
         if spec is None:
             raise ledger.RuleError("not_found", "找不到这项工具")
+        if spec.get("feature") == HOSPITAL_FEATURE:
+            schedule.bookings.require_access(request.state.patient)
         schema = spec["inputSchema"]
         args = {key: value for key, value in raw.items() if key in schema["properties"] and key != "reason"}
         if "reason" in schema["properties"] and isinstance(reason, str):
@@ -310,7 +319,7 @@ async def mcp(request):
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": CATALOGUE}
+        result = {"tools": catalogue(request.state.patient)}
     elif method == "tools/call":
         result = await call_tool(request, params)
     else:

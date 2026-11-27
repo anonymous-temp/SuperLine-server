@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from .. import clock, db, ledger, profile
 from ..appapi.date_context import weekday
 from ..hospital import bookings, capacity, care_team
+from . import appointments
 from .memory import local_habits
 
 
@@ -131,11 +132,13 @@ def today(patient, args):
     reminders, more = rows[:REMINDER_PAGE], len(rows) > REMINDER_PAGE
     now = clock.real.now()
     injection = bookings.next_injection(patient, now=now)
-    return {"data": {"date": now.date().isoformat(), "bookings": bookings.list_bookings(patient, status="booked"),
+    simulated = bookings.list_bookings(patient, status="booked") if profile.simulated_hospital(patient) else []
+    return {"data": {"date": now.date().isoformat(), "bookings": simulated,
+                     "appointments": appointments.upcoming(patient, now.date()),
                      "next_injection": injection["date"] if injection else None, "reminders": [dict(row) for row in reminders],
                      "next_reminder_cursor": offset + REMINDER_PAGE if more else None}}
 
 
 HANDLERS = {"sched_constraints": constraints, "sched_rollout": rollout,
             "booking_propose": bookings.propose, "booking_submit": bookings.submit,
-            "reminder_set": reminder, "today": today}
+            "reminder_set": reminder, "appointment_record": appointments.record, "today": today}

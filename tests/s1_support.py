@@ -3,6 +3,7 @@ import json
 import pytest
 from starlette.testclient import TestClient
 
+from superline import profile
 from superline.app import create_app
 from superline.config import CONFIG
 
@@ -21,6 +22,8 @@ def s1_home(tmp_path, monkeypatch):
     monkeypatch.setattr(CONFIG, "home", tmp_path)
     monkeypatch.setattr(CONFIG, "secrets_dir", credentials)
     monkeypatch.setattr(CONFIG, "start", "2026-11-18T08:00:00+08:00")
+    for patient in (PATIENT, "P000044"):
+        profile.put(patient, "simulated_hospital", True, "test")
     return tmp_path
 
 

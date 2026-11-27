@@ -105,3 +105,44 @@ CREATE TABLE IF NOT EXISTS account_recovery_receipts (
     code_hash TEXT NOT NULL,
     expires INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS patient_profile (
+    patient TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, source TEXT NOT NULL, updated_at TEXT NOT NULL,
+    PRIMARY KEY (patient, key));
+
+CREATE TABLE IF NOT EXISTS external_appointments (
+  id INTEGER PRIMARY KEY,
+  patient TEXT NOT NULL,
+  date TEXT NOT NULL,
+  time TEXT NOT NULL,
+  place TEXT NOT NULL,
+  department TEXT NOT NULL,
+  doctor TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  reminder_id INTEGER NOT NULL REFERENCES reminders(id),
+  UNIQUE (patient,date,time,place,department,doctor,purpose)
+);
+
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY,
+  patient TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  contact TEXT,
+  app_version TEXT NOT NULL,
+  android_version TEXT
+);
+CREATE INDEX IF NOT EXISTS feedback_patient_time ON feedback(patient,created_at);
+
+CREATE TABLE IF NOT EXISTS model_budget_global (
+  day TEXT PRIMARY KEY,
+  used INTEGER NOT NULL DEFAULT 0,
+  reserved INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS model_budget_accounts (
+  day TEXT NOT NULL,
+  patient TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  reserved INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day,patient)
+);

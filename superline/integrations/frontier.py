@@ -451,17 +451,20 @@ def _json_obj(text: str):
 
 CHECK_SYSTEM = (
     "你是医学资讯筛选员，要替这一位读者把关。只回答一个问题：这条资讯对这位读者本人有没有用？"
-    "判断只看他健康记录里的病情、正在用的药、所处的阶段和他说过关心的事。"
-    "同一类别但不是他正在用的药，只有当资讯的结论确实可能影响他这一类治疗时才算有关；"
+    "判断只用健康记录中的病情、用药、阶段和本人提过的关注事项。"
+    "资讯涉及同类药物而非当前用药时，只有研究结论确实可能影响这一类治疗才算相关；"
     "只是别的药、别的病种、别的分期、动物或细胞实验等基础研究、没有实际研究内容的消息、或一般性科普，一律回答 false。拿不准就回答 false。"
     "只输出一行 JSON，不要任何其他文字，不要思考过程："
-    "{\"yes\": true或false, \"similar\": 资讯讲的是同类别但不是他正在用的药则为true否则false, "
+    "{\"yes\": true或false, \"similar\": 资讯涉及同类药物且并非当前用药则为true否则false, "
     "\"topic\": \"不超过 8 字的中文话题名，比如某类药、复查、康复、饮食\", "
-    "\"why\": \"不超过 30 字的中文理由，用你来称呼读者，说明和读者本人的关系\"}。")
+    "\"why\": \"不超过 30 字的中文理由，这句话直接写给正在阅读的人，用‘你’或‘你的’说明与本人有什么关系\"}。")
+
+
+CHECK_PROMPT_DIGEST = hashlib.sha256(CHECK_SYSTEM.encode()).hexdigest()[:12]
 
 
 def _relevance_key(prof, interests):
-    return f"{prof['patient']}:{profile_hash(prof, interests)}"
+    return f"{prof['patient']}:{profile_hash(prof, interests)}:{CHECK_PROMPT_DIGEST}"
 
 
 def _describe(prof: dict, interests: list[str]) -> str:
@@ -782,8 +785,8 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
             return []
         card = _make_card(patient, "一条新进展", data)
         speak = "看到一条跟你有关的新进展：" + rw["sentences"][0]
-        hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用两三句大白话告诉他，说明出处（" + (it.get("source") or "") +
-                "），不要给用药或治疗建议；他问细节时可以用 news_search 再查。")
+        hint = ("这是一条已经改写好的公开研究进展，不是治疗建议。用“你”直接称呼，用两三句大白话说明出处（" + (it.get("source") or "") +
+                "），不要给用药或治疗建议；问到细节时可以用 news_search 再查。")
         _post_message(patient, speak, hint, card, conn)
         conn.execute("INSERT OR REPLACE INTO frontier_pushes(patient, item_id, pushed_at, feedback) VALUES (?,?,?,NULL)", (patient, it["item_id"], clock.real.iso(n)))
         conn.execute("INSERT OR REPLACE INTO frontier_push_meta(patient, item_id, card_id, topic, score, why, sentences_json) VALUES (?,?,?,?,?,?,?)",

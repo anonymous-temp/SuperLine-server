@@ -7,7 +7,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from python_multipart.exceptions import MultipartParseError
 
-from .. import clock, db, ids, ledger
+from .. import clock, db, ids, ledger, profile
 from ..config import CONFIG
 from ..hospital import bookings, reports
 from ..integrations.base import Unavailable
@@ -35,7 +35,7 @@ async def read_json(request):
 def problem(exc, status=None):
     if status is None:
         status = {"not_found": 404, "confirm_invalid": 403, "confirm_expired": 403,
-                  "confirm_required": 403, "unavailable": 503}.get(exc.error["code"], 400)
+                  "confirm_required": 403, "feature_unavailable": 403, "unavailable": 503}.get(exc.error["code"], 400)
     return respond({"error": exc.error}, status)
 
 
@@ -120,9 +120,7 @@ async def bootstrap(request):
     refresh_memory(patient)
     stamp = clock.real.now()
     base = CONFIG.public_base_for(request)
-    from .. import profile
-
-    fields = bootstrap_fields(base)
+    fields = bootstrap_fields(base, patient)
     persona = persona_for(patient)
     record = profile.get(patient)
     fields["medical_layer"] = {**fields["medical_layer"], "persona": persona}
@@ -196,6 +194,7 @@ async def card(request):
 @device_required
 async def proposal(request):
     try:
+        bookings.require_access(request.state.patient)
         data = bookings.proposal(request.state.patient, request.path_params["proposal_id"])
     except ledger.RuleError as exc:
         return problem(exc)
@@ -230,6 +229,8 @@ async def confirm(request):
             if "request_id" in data and data["request_id"] is None:
                 raise ledger.RuleError("invalid_argument", "请求编号格式有误")
             return respond(uploads.decide(patient, ref, decision, data.get("request_id")))
+        if kind == "proposal":
+            bookings.require_access(patient)
         confirmations.reference(kind, ref)
         if kind == "trial":
             from ..integrations.trials_catalogue import get
@@ -361,7 +362,7 @@ async def today(request):
 
 
 def routes():
-    from . import account, admin, snapshot
+    from . import account, admin, feedback, snapshot
 
     return [
         Route("/app/v1/bootstrap", bootstrap), Route("/app/v1/page-link", page_link),
@@ -369,5 +370,5 @@ def routes():
         Route("/app/v1/cards/{card_id}", card), Route("/app/v1/proposals/{proposal_id}", proposal),
         Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),
         Route("/app/v1/turns", turns, methods=["POST"]), Route("/app/v1/uploads", upload, methods=["POST"]),
-        Route("/app/v1/today", today), Route("/app/v1/snapshot", snapshot.get), *account.routes(), *admin.routes(),
+        Route("/app/v1/today", today), Route("/app/v1/snapshot", snapshot.get), *account.routes(), *admin.routes(), *feedback.routes(),
     ]

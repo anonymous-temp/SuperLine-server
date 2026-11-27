@@ -3,12 +3,13 @@ import hashlib
 import secrets
 import time
 from datetime import timedelta
+from functools import wraps
 from html import escape
 from urllib.parse import urlencode
 
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from .. import clock, db, ledger, profile
+from .. import auth, clock, db, ledger, profile
 from ..appapi.audit import AuditRoute as Route
 from ..appapi.auth import PRIVATE
 from . import bookings, capacity, care_team, reports
@@ -20,10 +21,10 @@ def init():
     bookings.init()
 
 
-def page(title, body, *, status=200, operator=False):
-    brand = "Super-Line" if operator else escape(capacity.HOSPITAL_NAME)
-    root = "/admin/" if operator else "/hospital/"
-    nav = "" if operator else '<a href="/hospital/mine">我的</a>'
+def page(title, body, *, status=200, operator=False, login=False):
+    brand = "Super-Line" if operator or login else escape(capacity.HOSPITAL_NAME)
+    root = "/" if login else "/admin/" if operator else "/hospital/"
+    nav = "" if operator or login else '<a href="/hospital/mine">我的</a>'
     foot = "运维服务" if operator else "就诊服务"
     return HTMLResponse(f"""<!doctype html>
 <html lang="zh-CN">
@@ -40,11 +41,14 @@ def page(title, body, *, status=200, operator=False):
 
 
 def _patient(request):
+    if header := request.headers.get("authorization"):
+        patient = auth.device_patient(header)
+        return patient if patient and profile.simulated_hospital(patient) else None
     token = request.cookies.get("sl_hospital")
     if token and len(token) < 100:
         row = db.connect().execute("SELECT patient FROM hospital_sessions WHERE token_hash=? AND expires_wall>?",
                                    (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
-        if row:
+        if row and profile.simulated_hospital(row[0]):
             return row[0]
     return None
 
@@ -56,9 +60,20 @@ def _login_form(message="", status=401):
 <label>就诊卡号<input name="card" inputmode="numeric" autocomplete="off" required maxlength="20"></label>
 <label>姓名<input name="name" autocomplete="name" required maxlength="30"></label>
 <button>进入我的页面</button>
-</form>""", status=status)
+</form>""", status=status, login=True)
 
 
+def hospital_access(endpoint):
+    @wraps(endpoint)
+    async def authenticated(request):
+        if _patient(request) or (not request.headers.get("authorization") and auth.operator_ok(request)):
+            return await endpoint(request)
+        # The login shell does not disclose the directory or give access to any appointment.
+        return _login_form()
+    return authenticated
+
+
+@hospital_access
 async def home(request):
     tiles = "".join(f'<a class="tile" href="/hospital/book/{key}">{escape(spec.get("booking_label", spec["label"]))}预约</a>'
                     for key, spec in capacity.SERVICES.items())
@@ -71,6 +86,7 @@ async def home(request):
 <nav class="links" aria-label="医院信息"><a href="/hospital/departments">科室和医生</a><a href="/hospital/notices">停诊通知</a></nav>""")
 
 
+@hospital_access
 async def departments(request):
     panels = []
     for key, spec in capacity.DEPARTMENTS.items():
@@ -82,6 +98,7 @@ async def departments(request):
     return page("科室和医生", "".join(panels))
 
 
+@hospital_access
 async def notices(request):
     active = [notice for (day, _), notice in capacity.CLOSURES.items() if day >= clock.real.today().isoformat()]
     body = "".join(f"<li>{escape(notice)}</li>" for notice in active)
@@ -89,11 +106,13 @@ async def notices(request):
 
 
 async def login(request):
+    if request.headers.get("authorization") and not _patient(request):
+        return _login_form()
     async with request.form(max_fields=4, max_files=0) as form:
         card, name = form.get("card", ""), form.get("name", "")
     # Each patient's card number and name are a profile record (seed data); no patient is built in.
     patient = profile.hospital_patient(card, name)
-    if patient is None:
+    if patient is None or (request.headers.get("authorization") and patient != _patient(request)):
         return _login_form("就诊卡号或姓名不符，请核对后重试。")
     token = secrets.token_urlsafe(32)
     expires = time.time() + SESSION_TTL
@@ -107,6 +126,7 @@ async def login(request):
     return response
 
 
+@hospital_access
 async def book(request):
     service = request.path_params["service"]
     if service not in capacity.SERVICES:

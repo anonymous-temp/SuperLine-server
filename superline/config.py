@@ -47,6 +47,12 @@ class Config:
     recovery_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_RECOVERY_PER_IP_HOUR", "20")))
     recovery_per_code_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_RECOVERY_PER_CODE_HOUR", "5")))
 
+    feedback_per_account_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_FEEDBACK_PER_ACCOUNT_HOUR", "5")))
+    feedback_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_FEEDBACK_PER_IP_HOUR", "30")))
+    model_account_daily_tokens: int = field(default_factory=lambda: int(_env("SUPERLINE_MODEL_ACCOUNT_DAILY_TOKENS", "3000000")))
+    model_global_daily_tokens: int = field(default_factory=lambda: int(_env("SUPERLINE_MODEL_GLOBAL_DAILY_TOKENS", "300000000")))
+    release_manifest: Path = field(default_factory=lambda: Path(_env("SUPERLINE_RELEASE_MANIFEST", str(ROOT / "data" / "release.json"))))
+
     @property
     def backups_dir(self) -> Path:
         return Path(_env("SUPERLINE_BACKUPS_DIR", str(self.home.parent / "backups")))

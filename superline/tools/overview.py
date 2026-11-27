@@ -6,7 +6,7 @@ from ..appapi.date_context import WEEKDAYS, date_table
 from ..hospital import bookings
 from ..integrations import trials_catalogue
 from ..integrations.memory import opening_from_groups
-from . import care, memory_items, memory_mirror
+from . import appointments, care, memory_items, memory_mirror
 
 SCALE_NAMES = {"ICIQ": "ICIQ-SF", "EPIC26": "EPIC-26", "SSRS": "SSRS", "PFMT": "PFMT"}
 SCALE_TREND_POINTS = {"ICIQ": "point_631", "EPIC26": "point_643", "SSRS": "point_683", "PFMT": "point_716"}
@@ -67,13 +67,18 @@ def reading_points(patient, now):
 
 
 def _appointments(patient, today):
+    external = [{**row, "service": row["purpose"], "source": "external"}
+                for row in appointments.upcoming(patient, today)]
+    if not profile.simulated_hospital(patient):
+        return external
     rows = db.connect().execute(
         """SELECT service,dept,date,time FROM bookings
             WHERE patient=? AND status='booked' AND date>=?
             ORDER BY date,time,id""", (patient, today.isoformat()),
     ).fetchall()
-    return [{"service": bookings.booking_label(row), "date": row["date"], "time": row["time"], "source": "booking"}
-            for row in rows]
+    simulated = [{"service": bookings.booking_label(row), "date": row["date"], "time": row["time"], "source": "booking"}
+                 for row in rows]
+    return sorted(simulated + external, key=lambda row: (row["date"], row["time"]))
 
 
 def _scales(patient, now):
@@ -155,7 +160,8 @@ def _summary(data):
         last = f"上次填 {item['last_done']}" if item["last_done"] else "暂无填写记录"
         phrases.append(f"{item['name']} 问卷 {when}（{last}）")
     for item in data["bookings"] or ():
-        phrases.append(f"已约{item['service']} {item['date']} {item['time']}")
+        place = f" {item['place']}" if item.get("place") else ""
+        phrases.append(f"已约{item['service']} {item['date']} {item['time']}{place}")
     for item in data["trial_checks"] or ():
         phrases.append(f"{item['date']} {item['trial_id']} {item['label'] or '已核对'}")
     if memory := data["memory"]:

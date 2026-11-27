@@ -17,7 +17,7 @@ def client(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(config.CONFIG, "secret", lambda name: TOKEN if name == "operator.token" else None)
         patch.setattr(config.CONFIG, "home", tmp_path_factory.mktemp("space-home"))
-        with TestClient(app.create_app()) as test_client:
+        with TestClient(app.create_app(), cookies={"sl_op": TOKEN}) as test_client:
             yield test_client
 
 

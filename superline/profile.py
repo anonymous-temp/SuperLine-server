@@ -12,22 +12,13 @@ import json
 
 from . import clock, db, ids, points
 
-KEYS = {"forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login", "care_team"}
+KEYS = {"forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login", "care_team", "simulated_hospital"}
 SCALE_IDS = ("ICIQ", "EPIC26", "SSRS", "PFMT")
 ACTION_KINDS = {"camera", "fill", "send"}
-SCHEMA = """CREATE TABLE IF NOT EXISTS patient_profile (
-    patient TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, source TEXT NOT NULL, updated_at TEXT NOT NULL,
-    PRIMARY KEY (patient, key))"""
 
 
 class ProfileError(ValueError):
     pass
-
-
-def _conn(conn=None):
-    conn = conn or db.connect()
-    conn.execute(SCHEMA)
-    return conn
 
 
 def _check(key, value):
@@ -64,6 +55,10 @@ def _check(key, value):
         if value != [] and not points.valid_care_team(value):
             raise ProfileError("care_team needs entries with department and optional doctor")
         return value
+    if key == "simulated_hospital":
+        if type(value) is not bool:
+            raise ProfileError("simulated_hospital must be a boolean")
+        return value
     if key == "hospital_login":
         if (not isinstance(value, dict) or not isinstance(value.get("card"), str) or not isinstance(value.get("name"), str)
                 or not value["card"].strip() or not value["name"].strip() or len(value["card"]) > 20 or len(value["name"]) > 30):
@@ -75,7 +70,7 @@ def _check(key, value):
 
 
 def get(patient: str, conn=None) -> dict:
-    rows = _conn(conn).execute("SELECT key, value_json FROM patient_profile WHERE patient=?", (patient,))
+    rows = (conn or db.connect()).execute("SELECT key, value_json FROM patient_profile WHERE patient=?", (patient,))
     return {row["key"]: json.loads(row["value_json"]) for row in rows}
 
 
@@ -87,7 +82,7 @@ def put(patient: str, key: str, value, source: str, conn=None) -> None:
     if not ids.PATIENT_RE.fullmatch(patient or ""):
         raise ProfileError("bad patient id")
     checked = _check(key, value)
-    _conn(conn).execute(
+    (conn or db.connect()).execute(
         """INSERT INTO patient_profile(patient,key,value_json,source,updated_at) VALUES (?,?,?,?,?)
            ON CONFLICT(patient,key) DO UPDATE SET value_json=excluded.value_json, source=excluded.source,
            updated_at=excluded.updated_at""",
@@ -95,20 +90,26 @@ def put(patient: str, key: str, value, source: str, conn=None) -> None:
 
 
 def drop(patient: str, key: str, conn=None) -> None:
-    _conn(conn).execute("DELETE FROM patient_profile WHERE patient=? AND key=?", (patient, key))
+    (conn or db.connect()).execute("DELETE FROM patient_profile WHERE patient=? AND key=?", (patient, key))
+
+
+def simulated_hospital(patient: str) -> bool:
+    return db.connect().execute(
+        "SELECT 1 FROM patient_profile WHERE patient=? AND key='simulated_hospital' AND value_json='true'", (patient,),
+    ).fetchone() is not None
 
 
 def hospital_patient(card: str, name: str) -> str | None:
     """The patient whose simulated-hospital login (profile record) matches this card number and name."""
     card, name = "".join((card or "").split()), (name or "").strip()
-    rows = _conn().execute("SELECT patient, value_json FROM patient_profile WHERE key='hospital_login'").fetchall()
+    rows = db.connect().execute("SELECT patient, value_json FROM patient_profile WHERE key='hospital_login'").fetchall()
     found = []
     for row in rows:
         login = json.loads(row["value_json"])
         if hmac.compare_digest(login["card"].encode(), card.encode()) & hmac.compare_digest(
                 login["name"].encode(), name.encode()):
             found.append(row["patient"])
-    return found[0] if len(found) == 1 else None
+    return found[0] if len(found) == 1 and simulated_hospital(found[0]) else None
 
 
 def address_as(patient: str) -> str | None:

@@ -23,7 +23,7 @@ from .appapi.auth import PRIVATE, operator_required
 from .config import CONFIG, ROOT
 
 log = logging.getLogger("superline")
-PACKAGES = ["ledger", "tools", "hospital", "appapi", "proxy", "pages", "population", "wm", "integrations"]
+PACKAGES = ["ledger", "tools", "hospital", "appapi", "proxy", "pages", "population", "wm", "integrations", "public_site"]
 _startup: list = []
 _shutdown: list = []
 
@@ -64,16 +64,12 @@ async def healthz(request):
 
 
 class ProtectedAssets(StaticFiles):
-    def __init__(self, directory, patient_pages=False):
-        super().__init__(directory=directory)
-        self.patient_pages = patient_pages
-
     async def get_response(self, path, scope):
-        request = Request(scope)
-        allowed = auth.page_patient(request) if self.patient_pages else auth.operator_ok(request)
-        if not allowed:
-            return JSONResponse({"error": "需要访问权限"}, 401)
-        return await super().get_response(path, scope)
+        if not auth.operator_ok(Request(scope)):
+            return JSONResponse({"error": "需要访问权限"}, 401, headers=PRIVATE)
+        response = await super().get_response(path, scope)
+        response.headers.update(PRIVATE)
+        return response
 
 
 @operator_required
@@ -95,12 +91,11 @@ def collect_routes() -> list:
         if fn:
             routes.extend(fn())
     web = ROOT / "web"
-    for sub in ("hospital", "m", "line", "vendor"):
+    for sub in ("hospital", "m", "line", "vendor", "site"):
         if (web / sub).is_dir():
-            # Static assets (HTML shells, CSS, JS, vendored libraries) carry no patient data and are public;
-            # every data API stays behind its token. Page cookies are path-scoped to /m, so protecting
-            # /static/m would break the pages.
-            assets = StaticFiles(directory=web / sub)
+            # Patient pages and operator tools share the hospital stylesheet.
+            asset_class = ProtectedAssets if sub in {"line", "vendor"} else StaticFiles
+            assets = asset_class(directory=web / sub)
             routes.append(Mount(f"/static/{sub}", app=assets, name=f"static-{sub}"))
     return routes
 

@@ -52,3 +52,47 @@ enables daily rotation of the app audit log via the distro logrotate timer. Serv
 `/healthz` reports `disk_free_bytes` on the database volume, `db_size_bytes` for the database file, and `last_backup_at`
 in UTC. It reports a null timestamp until the first successful snapshot. Check space for seven days of snapshots and the
 next in-progress copy before enabling the timer. Historical copies and audit logs age out on their retention schedules.
+
+## Public launch and subsequent APK releases
+
+Install the checkout with its pinned dependencies, including Segno for the local QR encoder. Configure
+`SUPERLINE_PUBLIC_BASE` and, when needed, `SUPERLINE_PUBLIC_BASES` for the public HTTPS origin and any
+separately allowed internal origin. Keep the application listener reachable only through the intended proxy
+or tunnel. Forward the public host and scheme and the verified client address from nginx. Configure Uvicorn's
+`FORWARDED_ALLOW_IPS` for the actual trusted peer on the application host, and verify distinct public client
+addresses before opening enrollment. Do not trust arbitrary incoming forwarding headers.
+
+- Serve the signed APK from nginx's `/download/` location before handing other routes to the app.
+  Configure `application/vnd.android.package-archive`. Use the same HTTPS origin as the product page.
+- Put `super-line.mp4` and `super-line-poster.jpg` in the running checkout's `web/site/`. The landing page
+  shows a placeholder until the video is present.
+- Copy and fill `data/release.json` with the exact APK version name and code, oldest supported code, published
+  path such as `/download/Super-Line-1.0.1.apk` (or its absolute URL on an allowed origin), `sha256sum`,
+  byte count, release notes and offset-aware publication timestamp. Write the file atomically. Set
+  `SUPERLINE_RELEASE_MANIFEST` to keep that file in persistent storage across checkout switches.
+  `legal_version` must match `/legal/version`. Until the manifest is complete, `/app/v1/version`
+  returns `503 release_unavailable` and the public download button is absent.
+- Back up SQLite before deployment. Startup creates the appointment, feedback and budget tables
+  automatically. Review existing intended test accounts and add the boolean `simulated_hospital`
+  profile row only to those accounts, without reseeding existing records. The `lung-demo` seed grants it
+  automatically for new seeded profiles. To preserve existing records, the operator can use a local,
+  parameterized call to `profile.put(patient, "simulated_hospital", True, "operator")` after verifying
+  the account. Unentitled accounts' prior simulated bookings no longer reserve capacity or generate reports.
+- For the production data paths documented in the privacy policy, configure the platform adapters and
+  credentials for EviMed and DeepSeek. Set `SUPERLINE_DOCS_BASE` and `SUPERLINE_VOICE_BASE` to their intended
+  HTTPS services. Install and verify the daily seven-day backup rotation on the application host.
+
+| Environment variable | Default |
+| --- | ---: |
+| `SUPERLINE_MODEL_ACCOUNT_DAILY_TOKENS` | 3000000 |
+| `SUPERLINE_MODEL_GLOBAL_DAILY_TOKENS` | 300000000 |
+| `SUPERLINE_FEEDBACK_PER_ACCOUNT_HOUR` | 5 |
+| `SUPERLINE_FEEDBACK_PER_IP_HOUR` | 30 |
+
+The model quota counts input and output, including cached input, in UTC calendar days.
+`GET /api/v1/usage` adds `today_budget` with per-account and global usage and in-flight reservations.
+A request that cannot fit in the remaining allowance receives HTTP 429. The proxy reserves conservatively
+before dispatch and reconciles with the reported usage. If a call may have incurred charges without a usage
+receipt, including interruption or a restart, the reservation is charged. Feedback uses fixed UTC hours.
+The operator can review the latest submissions at `/admin/feedback`. Account deletion removes patient-owned
+appointments, feedback and usage rows. The global counter remains aggregate for the full day.

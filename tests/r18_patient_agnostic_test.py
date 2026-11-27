@@ -25,7 +25,7 @@ def _devices(s1_home):
 def _read_tools():
     return [("ledger_query", {}), ("ledger_timeline", {}), ("patient_snapshot", {}), ("health_overview", {}),
             ("today", {}), ("mem_open", {}), ("mem_list", {}), ("mem_recall", {"query": MARK}),
-            ("news_for_me", {}), ("trial_match_result", {}), ("scale_due", {}), ("sched_constraints", {}),
+            ("news_for_me", {}), ("trial_match_result", {}), ("scale_due", {}),
             ("trial_prescreen", {})]
 
 
@@ -95,6 +95,8 @@ def test_two_patients_never_see_each_other(client, s1_home, monkeypatch):
 
     _devices(s1_home)
     install_upstreams(monkeypatch)
+    for patient in (A, B):
+        profile.put(patient, "simulated_hospital", True, "test")
     writes = [
         ("ledger_add", {"point": "x_note", "value": f"{MARK} 备注", "request_id": "iso-ledger-0001"}),
         ("ledger_add", {"point": "x_cea", "value": 12.5, "request_id": "iso-ledger-0002"}),
@@ -129,6 +131,8 @@ def test_two_patients_never_see_each_other(client, s1_home, monkeypatch):
 def test_hospital_login_rejects_credentials_shared_by_two_patients(client, s1_home):
     _devices(s1_home)
     credentials = {"card": "9307 1174", "name": "何宁"}
+    for patient in (A, B):
+        profile.put(patient, "simulated_hospital", True, "test")
     profile.put(A, "hospital_login", credentials, "test")
     assert profile.hospital_patient(credentials["card"], credentials["name"]) == A
     profile.put(B, "hospital_login", credentials, "test")

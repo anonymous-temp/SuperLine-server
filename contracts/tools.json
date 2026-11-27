@@ -9,7 +9,7 @@
    "name": "ledger_add",
    "title": "记一条",
    "group": "ledger",
-   "description": "把一条病程事实记进账本（化验值、用药、症状、备注等）。只记他说的或单据上的，不要猜。数值类先用 ledger_query 看看是否已经记过，并核对写入结果的日期。",
+   "description": "把一条病程事实记进账本（化验值、用药、症状、备注等）。只记本人提供的内容或单据上的信息，不要猜。数值类先用 ledger_query 看看是否已经记过，并核对写入结果的日期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -23,12 +23,12 @@
      "observed_at": {
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-      "description": "他说哪天就填哪天；没说就是今天"
+      "description": "有明确的日期就按原话填写；没说就是今天"
      },
      "source_text": {
       "type": "string",
       "maxLength": 200,
-      "description": "他的原话或单据上的那一行"
+      "description": "本人提供的原话或单据上的那一行"
      },
      "request_id": {
       "type": "string",
@@ -54,7 +54,7 @@
    "name": "ledger_query",
    "title": "查账本",
    "group": "ledger",
-   "description": "查他某个点位或某一组的记录，按时间倒序，带日期和出处。回答任何数字前都要现查，不要沿用之前对话里的数。",
+   "description": "按点位或分组查询本人记录，按时间倒序，带日期和出处。回答任何数字前都要现查，不要沿用之前对话里的数。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -105,7 +105,7 @@
      "observed_at": {
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-      "description": "要改日期时填他说的那天；没改日期则保留原日期"
+      "description": "要改日期时填写本人给出的日期；没改日期则保留原日期"
      },
      "reason": {
       "type": "string",
@@ -134,7 +134,7 @@
    "name": "ledger_timeline",
    "title": "读时间线",
    "group": "ledger",
-   "description": "读他一段时间内的病程时间线（记录、预约、消息），最新的在前。",
+   "description": "读取指定时间内的个人病程时间线（记录、预约、消息），最新的在前。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -164,14 +164,14 @@
    "name": "report_import",
    "title": "整份报告入账",
    "group": "ledger",
-   "description": "把从医院 App 或医院网页里读到的一整份检验报告记进病程：每项按单子原样填名称、结果、单位、参考范围和箭头。记得了的入账，返回一张跟他以前数值比的对比卡；记不了的项目会列出原因。同一份报告重复提交不会重复记。",
+   "description": "把从医院 App 或医院网页里读到的一整份检验报告记进病程：每项按单子原样填名称、结果、单位、参考范围和箭头。记得了的入账，返回一张对照个人历史数值的对比卡；记不了的项目会列出原因。同一份报告重复提交不会重复记。",
    "inputSchema": {
     "type": "object",
     "properties": {
      "hospital": {
       "type": "string",
       "maxLength": 30,
-      "description": "医院名，如 临江医院"
+      "description": "报告所列的医院名称"
      },
      "report_date": {
       "type": "string",
@@ -291,9 +291,9 @@
   },
   {
    "name": "patient_snapshot",
-   "title": "患者状态快照",
+   "title": "健康状态快照",
    "group": "care",
-   "description": "现查状态快照：他有记录的各项数值（每项最近一次，按日期从新到旧）、下一针、到期问卷、已约检查、试验核对和记忆要点。按记录日期转述，缺失字段为 null。本轮上下文已带状态快照时，只有用户要求刷新或快照缺项才调用。",
+   "description": "现查状态快照：已有记录的各项数值（每项最近一次，按日期从新到旧）、下一针、到期问卷、已约检查、试验核对和记忆要点。按记录日期转述，缺失字段为 null。本轮上下文已带状态快照时，只有用户要求刷新或快照缺项才调用。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -301,7 +301,7 @@
     "additionalProperties": true
    },
    "annotations": {
-    "title": "患者状态快照",
+    "title": "健康状态快照",
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true
@@ -329,7 +329,7 @@
    "name": "checkin",
    "title": "打卡",
    "group": "care",
-   "description": "记录他说的那一天已提供的打卡值或不适。同一天重复打卡会返回已记过。结果会说明记录日期和到期的问卷。直接调用，不用先查账本。",
+   "description": "按本人给出的日期记录已经提供的打卡值或不适。同一天重复打卡会返回已记过。结果会说明记录日期和到期的问卷。直接调用，不用先查账本。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -355,7 +355,7 @@
      "observed_at": {
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-      "description": "他说哪天就填哪天；没说就是今天"
+      "description": "有明确的日期就按原话填写；没说就是今天"
      },
      "source_text": {
       "type": "string",
@@ -419,7 +419,7 @@
      "observed_at": {
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-      "description": "他说哪天就填哪天；没说就是今天"
+      "description": "有明确的日期就按原话填写；没说就是今天"
      },
      "request_id": {
       "type": "string",
@@ -496,7 +496,7 @@
    "name": "baseline",
    "title": "个人基线",
    "group": "care",
-   "description": "他自己某项指标平常的水平（中位数和波动范围），用来和新值比。",
+   "description": "本人某项指标平常的水平（中位数和波动范围），用来和新值比。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -518,7 +518,7 @@
    "name": "peers_compare",
    "title": "和同伴比",
    "group": "care",
-   "description": "和情况相近的人比：他们怎么恢复的，他现在在其中什么位置。",
+   "description": "查看相似人群的恢复情况和本人在其中的位置。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -538,7 +538,7 @@
    "name": "symptom_triage",
    "title": "症状分诊",
    "group": "care",
-   "description": "按规则判断一个症状：在家观察、打电话给科室、还是马上去医院。由你从他的描述里判断有哪些危险信号（red_flags）、体温多少、是轻了好了还是一直不好；不下诊断。",
+   "description": "按规则判断一个症状：在家观察、打电话给科室、还是马上去医院。根据当前对话描述判断有哪些危险信号（red_flags）、体温多少、是轻了好了还是一直不好；不下诊断。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -563,11 +563,11 @@
         "heavy_bleeding"
        ]
       },
-      "description": "他描述里确实有的危险信号（他说“没有”的不算）：尿里有血、完全尿不出、剧烈腹痛、打针处流脓或越来越红肿、喘不上气/胸痛/意识不清、出血止不住；没有就给空数组"
+      "description": "当前描述中确实出现的危险信号（明确说“没有”的不算）：尿里有血、完全尿不出、剧烈腹痛、打针处流脓或越来越红肿、喘不上气/胸痛/意识不清、出血止不住；没有就给空数组"
      },
      "temperature_c": {
       "type": "number",
-      "description": "他说的体温（摄氏度），没说就不填"
+      "description": "本人报告的体温（摄氏度），没说就不填"
      },
      "course": {
       "type": "string",
@@ -593,6 +593,7 @@
   },
   {
    "name": "sched_constraints",
+   "feature": "simulated_hospital",
    "title": "排期约束",
    "group": "schedule",
    "description": "取排期要遵守的规矩：打针周期、抽血要空腹、门诊时间、当天是否开放，以及已记录的到院偏好（没有就为空，不要自己假设）。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
@@ -634,6 +635,7 @@
   },
   {
    "name": "sched_rollout",
+   "feature": "simulated_hospital",
    "title": "排期推演",
    "group": "schedule",
    "description": "给某天要办的几件事推演几条走法（每条模拟 1000 次），比较在院时间和来回趟数，推荐一条。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
@@ -678,9 +680,10 @@
   },
   {
    "name": "booking_propose",
+   "feature": "simulated_hospital",
    "title": "提出预约",
    "group": "schedule",
-   "description": "在临江医院保留时段并生成待确认的预约方案，回执含 proposal_id 和确认卡。只有他在 Super-Line 里点确认后才提交。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
+   "description": "在临江医院保留时段并生成待确认的预约方案，回执含 proposal_id 和确认卡。只有本人在 Super-Line 里点确认后才提交。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -744,9 +747,10 @@
   },
   {
    "name": "booking_submit",
+   "feature": "simulated_hospital",
    "title": "提交预约",
    "group": "schedule",
-   "description": "提交一个已经由他确认过的预约方案。没有确认凭证会被拒绝；不要自己编造凭证。成功回执含 proposal_id、booking_ids 和 submitted 状态。",
+   "description": "提交一个已经由本人确认过的预约方案。没有确认凭证会被拒绝；不要自己编造凭证。成功回执含 proposal_id、booking_ids 和 submitted 状态。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -781,7 +785,7 @@
    "name": "reminder_set",
    "title": "设提醒",
    "group": "schedule",
-   "description": "设一个提醒，到点由 Super-Line 提醒他。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。回执含 id、at、text 和实际创建时间 created_at。",
+   "description": "设置到点由 Super-Line 发送的提醒。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。回执含 id、at、text 和实际创建时间 created_at。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -834,7 +838,7 @@
    "name": "mem_open",
    "title": "开场情况",
    "group": "memory",
-   "description": "取回他的常驻情况：怎么称呼、关于他、他的习惯和偏好、正在办的事。本轮上下文的状态快照已带记忆要点；需要完整记忆或他问起时再调用。",
+   "description": "读取个人记忆：称呼、个人情况、习惯和偏好、正在办的事。本轮上下文的状态快照已带记忆要点；需要完整记忆或本人主动问起时再调用。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -850,7 +854,7 @@
    "name": "mem_remember",
    "title": "记住",
    "group": "memory",
-   "description": "他明确要你记住的一件事（习惯、偏好、家里情况、称呼）。分类由你按 category 填；他说了希望怎么称呼时一并填 address_as。病程数据（化验、用药、症状）用账本工具记。回执的 save_stage 区分正在保存、服务端接收待同步和平台确认可读；无法保存时如实说明。",
+   "description": "保存本人明确要求记住的一件事（习惯、偏好、家里情况、称呼）。分类由你按 category 填；本人给出希望使用的称呼时一并填 address_as。病程数据（化验、用药、症状）用账本工具记。回执的 save_stage 区分正在保存、服务端接收待同步和平台确认可读；无法保存时如实说明。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -865,7 +869,7 @@
        "habit",
        "doing"
       ],
-      "description": "你判断这件事属于哪一类：about 关于他本人和家里，habit 习惯和偏好，doing 他在办的事"
+      "description": "你判断这件事属于哪一类：about 本人和家庭情况，habit 习惯和偏好，doing 正在办的事"
      },
      "source_text": {
       "type": "string",
@@ -879,7 +883,7 @@
      "address_as": {
       "type": "string",
       "maxLength": 20,
-      "description": "他说希望你怎么称呼他时，填这个称呼（比如“老林”）；以后的开场和问候都这样叫"
+      "description": "本人指定称呼时，填写希望在开场和问候时使用的称呼"
      }
     },
     "required": [
@@ -899,7 +903,7 @@
    "name": "mem_recall",
    "title": "回想",
    "group": "memory",
-   "description": "他问以前记过什么、某件事有没有记下时，从记忆里查找（由记忆平台检索；平台连不上时返回全部记忆由你看）。回执说明是本机记录还是已与云端核对。",
+   "description": "问起以前记过什么、某件事有没有记下时，从记忆里查找（由记忆平台检索；平台连不上时返回全部记忆由你看）。回执说明是本机记录还是已与云端核对。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -927,7 +931,7 @@
    "name": "mem_forget",
    "title": "忘掉",
    "group": "memory",
-   "description": "忘掉一条记忆（可以恢复）。最好用 mem_list 或 mem_recall 给的 line_id；只给原话且不能逐字对上时不会忘，会返回 status=choose 和全部 candidates，由你挑出 line_id 或问他是哪条。",
+   "description": "忘掉一条记忆（可以恢复）。最好用 mem_list 或 mem_recall 给的 line_id；只给原话且不能逐字对上时不会忘，会返回 status=choose 和全部 candidates，由你挑出 line_id 或询问具体是哪一条。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -981,7 +985,7 @@
      "new_value": {
       "type": "string",
       "maxLength": 100,
-      "description": "他要改成的值，比如“周三上午”"
+      "description": "本人要求改成的值，比如“周三上午”"
      },
      "new_text": {
       "type": "string",
@@ -991,7 +995,7 @@
      "source_text": {
       "type": "string",
       "maxLength": 200,
-      "description": "他这句话的原话"
+      "description": "本人提供的原话"
      },
      "request_id": {
       "type": "string",
@@ -1063,9 +1067,9 @@
   },
   {
    "name": "news_for_me",
-   "title": "取给他的推送",
+   "title": "查看个人推送",
    "group": "news",
-   "description": "取和他有关的近期进展（近 30 天、按相关度排序；每天最多主动推一条），每条一句结论加出处和日期。",
+   "description": "查看与个人近况相关的研究进展（近 30 天、按相关度排序；每天最多主动推一条），每条一句结论加出处和日期。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -1073,7 +1077,7 @@
     "additionalProperties": true
    },
    "annotations": {
-    "title": "取给他的推送",
+    "title": "查看个人推送",
     "readOnlyHint": true
    }
   },
@@ -1081,7 +1085,7 @@
    "name": "news_feedback",
    "title": "推送反馈",
    "group": "news",
-   "description": "记下他对推送的意见：少推点、这类不看、这条有用。",
+   "description": "记录本人对推送的意见：少推点、这类不看、这条有用。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1119,7 +1123,7 @@
    "name": "trial_prescreen",
    "title": "试验初筛",
    "group": "trials",
-   "description": "按结构化条件初筛他可能适合的临床试验，列出还不确定、需要补什么。只是初筛，不代表能入组。结果分页：next_cursor 不为 null 时还有下一页。",
+   "description": "按结构化条件初筛可能适合本人的临床试验，列出还不确定、需要补什么。只是初筛，不代表能入组。结果分页：next_cursor 不为 null 时还有下一页。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1146,7 +1150,7 @@
    "name": "trial_match_start",
    "title": "发起逐条核对",
    "group": "trials",
-   "description": "为指定试验查找或发起逐条核对。已有当前有效结果时直接返回 already_current 和结果卡；开始新核对需本人在卡上同意。只有他坚持要重新核对才传 force: true。",
+   "description": "为指定试验查找或发起逐条核对。已有当前有效结果时直接返回 already_current 和结果卡；开始新核对需本人在卡上同意。只有本人坚持要重新核对才传 force: true。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1184,7 +1188,7 @@
    "name": "trial_match_result",
    "title": "取核对结果",
    "group": "trials",
-   "description": "取逐条核对的进度和结果：符合、不符合、不确定，每条的依据。问“核对到哪了”时不带 trial_id 调用一次，会列出他全部核对任务；带 trial_id 只看这一项。最终由研究医生判断。",
+   "description": "取逐条核对的进度和结果：符合、不符合、不确定，每条的依据。问“核对到哪了”时不带 trial_id 调用一次，会列出当前账号里的全部核对任务；带 trial_id 只看这一项。最终由研究医生判断。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1318,10 +1322,66 @@
    }
   },
   {
+   "name": "appointment_record",
+   "title": "记录院外预约",
+   "group": "schedule",
+   "description": "在用户的医院 App 或小程序用手机任务完成预约后，或用户告知已约好时，按确认结果记录就诊日期、时间、地点、科室、医生和目的，并设提醒。只填核实的信息，未知科室和医生可省略。记录不产生挂号或占号。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+     },
+     "time": {
+      "type": "string",
+      "pattern": "^[0-9]{2}:[0-9]{2}$"
+     },
+     "place": {
+      "type": "string",
+      "maxLength": 160
+     },
+     "department": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "doctor": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "purpose": {
+      "type": "string",
+      "maxLength": 160
+     },
+     "reminder_at": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "提醒时间，ISO 8601 带时区。省略则提前一小时，不足一小时则立即提醒。"
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{8,80}$"
+     }
+    },
+    "required": [
+     "date",
+     "time",
+     "place",
+     "purpose",
+     "request_id"
+    ],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "记录院外预约",
+    "readOnlyHint": false
+   }
+  },
+  {
    "name": "today",
    "title": "今天",
    "group": "clock",
-   "description": "服务端的日期和时间，以及他接下来要办的事。本轮上下文已写明服务端日期时不必调用。",
+   "description": "服务端的日期和时间，以及接下来的安排。本轮上下文已写明服务端日期时不必调用。",
    "inputSchema": {
     "type": "object",
     "properties": {

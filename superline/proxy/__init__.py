@@ -5,13 +5,14 @@ import re
 import time
 
 import httpx
-from starlette.responses import Response, StreamingResponse
+from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from .. import clock, db
 from ..appapi.audit import AuditRoute as Route
 from ..appapi import audit
 from ..appapi.auth import PRIVATE, device_required, operator_required, respond
 from ..config import CONFIG
+from . import budget
 
 UPSTREAM = "https://api.deepseek.com/v1/chat/completions"
 # DeepSeek's window is 1,000,000 tokens. A full window of Chinese text JSON-escaped by the client (\uXXXX, six bytes
@@ -28,7 +29,7 @@ transport = None
 
 
 def init():
-    db.connect()
+    budget.init()
 
 
 def _tokens(data):
@@ -173,77 +174,104 @@ async def chat(request):
         key = None
     if not key:
         return _error("现在取不到模型服务", 503)
+    requested = budget.completion_cap(data)
+    reservation = budget.reserve(request.state.patient, budget.estimate(data, len(payload)), requested)
+    if reservation is None:
+        return JSONResponse({"error": {"code": "daily_budget_exhausted",
+                                       "message": "今天的使用额度已用完，明天会自动恢复。"}}, 429, headers=PRIVATE)
+    if reservation.output_cap < requested and (data.get("max_tokens") is None or data["max_tokens"] == requested):
+        data["max_tokens"] = reservation.output_cap
+        payload = CONFIRM_TOKEN.sub(b"[redacted]", json.dumps(data, ensure_ascii=False, allow_nan=False).encode())
+    return await _forward(payload, key, stream, reservation)
+
+
+def _settle(reservation, model, started, status, usage, may_have_billed, **error_fields):
+    prompt, completion, _ = _tokens(usage)
+    reservation.settle(prompt, completion, may_have_billed=may_have_billed)
+    _record(model, started, status, usage, **error_fields)
+
+
+async def _forward(payload, key, stream, reservation):
     started = time.monotonic()
     client = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(READ_TIMEOUT_S, connect=10))
+    usage_data, status, error_fields = None, 502, {}
+    upstream = None
+    may_have_billed = handed_off = False
     try:
         outbound = client.build_request("POST", UPSTREAM, content=payload,
                                         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
                                                  "Accept": "text/event-stream" if stream else "application/json"})
+        may_have_billed = True
         upstream = await client.send(outbound, stream=True)
-    except httpx.HTTPError:
-        await client.aclose()
-        _record(MODEL, started, 502, None)
-        return _error("现在取不到模型服务", 502)
-    except BaseException:
-        await client.aclose()
-        raise
-    if upstream.status_code >= 400:
         status = upstream.status_code
-        error_fields = {}
-        try:
+        may_have_billed = upstream.is_success or status >= 500
+        if status >= 400:
             error_fields = await _error_fields(upstream, key)
-        finally:
-            try:
-                await upstream.aclose()
-            finally:
-                await client.aclose()
-                _record(MODEL, started, status, None, **error_fields)
-        message = "现在取不到模型服务，请稍后再试"
-        if status == 429:
-            message = "模型服务请求过多，请稍后再试"
-        response = _error(message, status)
-        retry_after = upstream.headers.get("Retry-After", "")
-        if re.fullmatch(r"[0-9]{1,8}", retry_after):
-            response.headers["Retry-After"] = retry_after
-        return response
-    headers = _proxy_headers(upstream)
-    if stream and upstream.is_success:
-        return StreamingResponse(_relay(client, upstream, started), upstream.status_code, headers=headers)
-    usage_data, status = None, upstream.status_code
-    try:
+            message = "模型服务请求过多，请稍后再试" if status == 429 else "现在取不到模型服务，请稍后再试"
+            response = _error(message, status)
+            retry_after = upstream.headers.get("Retry-After", "")
+            if re.fullmatch(r"[0-9]{1,8}", retry_after):
+                response.headers["Retry-After"] = retry_after
+            return response
+        headers = _proxy_headers(upstream)
+        if stream and upstream.is_success:
+            response = ModelStream(client, upstream, started, reservation, headers)
+            handed_off = True
+            return response
         result = await upstream.aread()
         if upstream.is_success:
             try:
                 parsed = json.loads(result)
                 if isinstance(parsed, dict):
                     usage_data = parsed.get("usage")
-            except (ValueError, UnicodeError):
+            except (ValueError, RecursionError):
                 pass
         return Response(result, status, headers=headers)
     except httpx.HTTPError:
         status = 502
         return _error("现在取不到模型服务", 502)
     finally:
-        try:
-            await client.aclose()
-        finally:
-            _record(MODEL, started, status, usage_data)
+        if not handed_off:
+            try:
+                await _close(client, upstream)
+            finally:
+                _settle(reservation, MODEL, started, status, usage_data, may_have_billed, **error_fields)
 
 
-async def _relay(client, upstream, started):
-    parser = SSEUsage()
-    status = upstream.status_code
+async def _close(client, upstream):
     try:
-        async for chunk in upstream.aiter_bytes():
-            parser.feed(chunk)
-            yield chunk
-    except httpx.HTTPError:
-        status = 502
+        if upstream is not None:
+            await upstream.aclose()
     finally:
+        await client.aclose()
+
+
+class ModelStream(StreamingResponse):
+    def __init__(self, client, upstream, started, reservation, headers):
+        self.client = client
+        self.upstream = upstream
+        self.started = started
+        self.reservation = reservation
+        self.parser = SSEUsage()
+        self.upstream_status = upstream.status_code
+        super().__init__(self._relay(), upstream.status_code, headers=headers)
+
+    async def _relay(self):
         try:
-            await client.aclose()
+            async for chunk in self.upstream.aiter_bytes():
+                self.parser.feed(chunk)
+                yield chunk
+        except httpx.HTTPError:
+            self.upstream_status = 502
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
         finally:
-            _record(MODEL, started, status, parser.finish())
+            try:
+                await _close(self.client, self.upstream)
+            finally:
+                _settle(self.reservation, MODEL, self.started, self.upstream_status, self.parser.finish(), True)
 
 
 def usage():
@@ -256,7 +284,7 @@ def usage():
 
 @operator_required
 async def usage_route(request):
-    return respond({"usage": usage()})
+    return respond({"usage": usage(), "today_budget": budget.today()})
 
 
 def routes():

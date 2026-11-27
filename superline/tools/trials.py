@@ -423,7 +423,7 @@ def notify_done(job: dict) -> None:
     else:
         reason = matching.failure_message((res.get("error") or {}).get("code"))
         speak = f"《{title}》{reason}"
-        hint = "试验逐条核对失败。用 trial_match_result 看一眼状态，用一句话说明没完成、不是他的问题，问他要不要再试一次；不要编造结果。"
+        hint = "试验逐条核对失败。用 trial_match_result 看一眼状态，用“你”直接说明核对没完成，无需归责，再问是否愿意重试；不要编造结果。"
         _post(patient, speak, hint, None)
 
 

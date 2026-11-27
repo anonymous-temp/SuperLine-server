@@ -106,7 +106,7 @@ def _state(patient, args):
     estimate = wm.state({"patient": patient}, now=now)
     from .overview import reading_points
     latest = {key: ledger.patient_facts(patient, key, now=now, limit=1)[0] for key in reading_points(patient, now)}
-    upcoming = bookings.list_bookings(patient, status="booked")
+    upcoming = bookings.list_bookings(patient, status="booked") if profile.simulated_hospital(patient) else []
     injection = bookings.next_injection(patient)
     return {
         "data": {"state_est": {**estimate, "estimate": True}, "level_est": estimate.get("level"),

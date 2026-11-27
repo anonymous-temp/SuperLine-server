@@ -1,6 +1,7 @@
 {
  "note": "Fabricated demo patient (lung adenocarcinoma on targeted therapy). Dates are days before the day of seeding.",
  "profile": {
+  "simulated_hospital": true,
   "address_as": "林叔",
   "quick_actions": [
    {

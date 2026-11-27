@@ -26,13 +26,13 @@ def _skills():
     return items
 
 
-def _tool_groups():
-    from ..tools import CATALOGUE
+def _tool_groups(patient):
+    from ..tools import catalogue
 
     aliases = {"ledger": "records", "care": "records", "schedule": "booking"}
     groups = {}
     overview = ["patient_snapshot", "health_overview"]
-    for tool in CATALOGUE:
+    for tool in catalogue(patient):
         if tool["name"] not in overview:
             group = aliases.get(tool["group"], tool["group"])
             groups.setdefault(group, []).append(tool["name"])
@@ -40,7 +40,7 @@ def _tool_groups():
     return groups
 
 
-def bootstrap_fields(base):
+def bootstrap_fields(base, patient=None):
     from ..appapi.auth import PAGES
     from ..appapi.uploads import ACCEPT
 
@@ -54,7 +54,7 @@ def bootstrap_fields(base):
     return {
         "version": 2,
         "medical_layer": {
-            "enabled": enabled, "persona": PERSONA, "skills": _skills(), "tool_groups": _tool_groups(),
+            "enabled": enabled, "persona": PERSONA, "skills": _skills(), "tool_groups": _tool_groups(patient),
             "quick_actions": QUICK_ACTIONS, "pages": [{"id": page, "title": title} for page, title in PAGES.items()],
             "push": {"news_daily_max": 1, "quiet_hours": ["22:00", "07:30"]},
             "snapshot_url": base + "/app/v1/snapshot",

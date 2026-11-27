@@ -23,7 +23,7 @@
 ```json
 {"id": 77, "created_at": "2026-11-20T08:30:00+08:00", "kind": "lab_result",
  "speak": "化验结果出来了：两项和上次不一样。",
- "prompt_hint": "化验结果已入账（fact 5601–5609）。用 ledger_query 和 baseline 现查后，用两三句话告诉他哪项不一样、和他自己上次比差多少，不下诊断。",
+ "prompt_hint": "化验结果已入账（fact 5601–5609）。用 ledger_query 和 baseline 现查后，用“你”直接说明哪项不一样、和上次比差多少，不下诊断。",
  "card": "card_9f0e1d2c3b4a", "priority": "normal"}
 ```
 

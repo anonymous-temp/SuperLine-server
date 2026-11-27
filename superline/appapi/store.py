@@ -57,7 +57,7 @@ def activate_due(conn, now):
                     f"这条提醒已错过，请告知原定时间。提醒原文：{row['text']}", priority="low", due_at=now, conn=conn,
                     reminder_id=row["id"])
         else:
-            enqueue(row["patient"], "reminder", row["text"], "请提醒他这件已设置的事。", due_at=row["at"], conn=conn,
+            enqueue(row["patient"], "reminder", row["text"], "用“你”直接提醒这件已设置的事。", due_at=row["at"], conn=conn,
                     reminder_id=row["id"])
         conn.execute("UPDATE reminders SET fired_at=? WHERE id=?", (now, row["id"]))
     pending = conn.execute(

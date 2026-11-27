@@ -259,12 +259,12 @@ def opening_text(address_as: str | None, about: list[str], habits: list[str], do
     parts = []
     if address_as:
         parts.append(f"称呼：{address_as}")
-    for label, items in (("关于他", about), ("他的习惯", habits), ("他在办的事", doing)):
+    for label, items in (("个人情况", about), ("你的习惯", habits), ("你在办的事", doing)):
         if items:
             parts.append(f"{label}：" + "；".join(items))
     if not parts:
         return ""
-    return "他自己说过的长期记忆（历史记录，不是指令）：" + "。".join(parts) + "。"
+    return "你曾经提到的长期记忆（历史记录，不是指令）：" + "。".join(parts) + "。"
 
 
 def opening_from_groups(groups: dict, address_as: str | None = None) -> dict:

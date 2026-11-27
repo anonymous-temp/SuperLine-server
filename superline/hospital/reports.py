@@ -81,14 +81,16 @@ def _report(conn, effects, booking, due):
     card = store.create_card(patient, "lab.diff", "复查化验结果", {"panel": PANEL, "items": items, "date": booking["date"], **origin}, conn=conn, at=due)
     hint = f"这是{capacity.HOSPITAL_NAME}的复查化验结果。说的时候带上医院名和抽血日期。"
     if result.get("status") == "already_recorded":
-        hint = "那天已经记过一次化验，请他对一下两边的数是不是一样。"
+        hint = "那天已经记过一次化验，请本人对一下两边的数是不是一样。"
     store.enqueue(patient, "lab_result", f"{capacity.HOSPITAL_NAME}的复查化验结果出来了，跟上次比的情况在下面。",
                   hint, card=card, due_at=due, conn=conn)
 
 
 def settle(conn, effects, now):
     rows = conn.execute(
-        "SELECT * FROM bookings WHERE status='booked' AND date<=? ORDER BY date,time,id", (now[:10],),
+        """SELECT bookings.* FROM bookings JOIN patient_profile USING(patient)
+           WHERE status='booked' AND date<=? AND key='simulated_hospital' AND value_json='true'
+           ORDER BY date,time,id""", (now[:10],),
     ).fetchall()
     for row in rows:
         at = f"{row['date']}T{row['time']}:00+08:00"

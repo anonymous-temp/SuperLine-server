@@ -52,17 +52,18 @@ def test_roster_and_population_count(client):
 
 def test_access_on_every_mounted_route(client):
     """Exercise every registered method before sending it any patient information."""
-    public = {"/healthz", "/hospital/", "/hospital/departments", "/hospital/notices", "/hospital/book/lab",
-              "/static/hospital/hospital.css"}
+    public = {"/healthz", "/", "/legal/privacy", "/legal/terms", "/legal/version"}
     for route in client.app.routes:
         if isinstance(route, Mount):
-            continue  # static assets are public by design (no patient data); see superline/app.py
+            continue  # Asset mounts are exercised by the page integration tests.
         else:
             path = re.sub(r"\{[^}]+\}", "1", route.path).replace("/book/1", "/book/lab")
             methods = route.methods - {"HEAD"}
         for method in methods:
             response = client.request(method, path, follow_redirects=False)
             expected = 200 if path in public else 401
+            if path in {"/app/v1/version", "/download-qr.svg"}:
+                expected = 503
             assert response.status_code == expected, (method, path, response.status_code)
 
     entry = client.get("/line/?k=operator-test-token&mode=2d", follow_redirects=False)

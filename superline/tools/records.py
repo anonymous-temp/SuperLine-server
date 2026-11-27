@@ -1,7 +1,7 @@
 """Ledger tools, read-only previews of uploaded reports, and whole reports read from a hospital's own app."""
 from datetime import date
 
-from .. import clock, ledger, points
+from .. import clock, ledger, points, profile
 from ..appapi import lab_items, store, uploads
 
 FLAGS = {"↑": "↑", "↓": "↓", "H": "↑", "L": "↓", "高": "↑", "低": "↓", "偏高": "↑", "偏低": "↓"}
@@ -114,7 +114,9 @@ def import_report(patient, args):
         raise ledger.RuleError("invalid_argument", "报告日期在今天之后")
     hospital = args["hospital"].strip()[:30] or "医院"
     title = args.get("title", "").strip()[:60] or "检验报告"
-    source_kind = "sim_hospital" if hospital == ledger.SOURCE_LABELS["sim_hospital"] else "lab"
+    source_kind = "sim_hospital" if (
+        hospital == ledger.SOURCE_LABELS["sim_hospital"] and profile.simulated_hospital(patient)
+    ) else "lab"
 
     def operation(conn, effects):
         care = args.get("care_team")

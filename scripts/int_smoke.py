@@ -159,7 +159,9 @@ async def run(home):
                       SUPERLINE_MEMORY="fake", SUPERLINE_FRONTIER="fake", SUPERLINE_MATCHING="fake",
                       SUPERLINE_POP_N="20000", SUPERLINE_DOC_N="15000", SUPERLINE_DETAIL_N="1000",
                       SUPERLINE_ENGINE="1", SUPERLINE_SEED="20261118", SUPERLINE_START="2026-11-18T08:00:00+08:00")
+    from superline import profile
     from superline.app import create_app
+    profile.put(PATIENT, "simulated_hospital", True, "smoke")
     from superline.integrations import frontier
     sys.path.insert(0, str(ROOT))
     from tests.c2_frontier_test_support import deepseek_transport

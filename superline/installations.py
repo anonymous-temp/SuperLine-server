@@ -63,7 +63,7 @@ def _allocate(conn, existing_patients):
     return None
 
 
-def _count(conn, kind, key, now, period, *, take=False):
+def rate_count(conn, kind, key, now, period, *, take=False):
     window = now // period
     conn.execute("DELETE FROM account_limits WHERE expires<=?", (now,))
     if take:
@@ -77,7 +77,7 @@ def _count(conn, kind, key, now, period, *, take=False):
 
 
 def _deny(conn, reason, now, status, retry_after=None):
-    _count(conn, "denied", reason, now, 86400, take=True)
+    rate_count(conn, "denied", reason, now, 86400, take=True)
     return {"reason": reason, "retry_after": retry_after}, status
 
 
@@ -101,16 +101,16 @@ def enroll(token, ip, existing_patients):
         if not CONFIG.enrollment_enabled:
             return _deny(conn, "enrollment_disabled", now, 503)
         source = digest(ip)
-        if _count(conn, "enroll_ip", source, now, 3600) >= CONFIG.enrollment_per_ip_hour:
+        if rate_count(conn, "enroll_ip", source, now, 3600) >= CONFIG.enrollment_per_ip_hour:
             return _deny(conn, "enrollment_ip_hour", now, 429, 3600 - now % 3600)
-        if _count(conn, "enroll_global", "", now, 86400) >= CONFIG.enrollment_per_day:
+        if rate_count(conn, "enroll_global", "", now, 86400) >= CONFIG.enrollment_per_day:
             return _deny(conn, "enrollment_day", now, 429, 86400 - now % 86400)
         patient = _allocate(conn, existing_patients)
         if not patient:
             return _deny(conn, "enrollment_capacity", now, 503)
         conn.execute("INSERT INTO installations(digest,owner) VALUES (?,?)", (key, patient))
-        _count(conn, "enroll_ip", source, now, 3600, take=True)
-        _count(conn, "enroll_global", "", now, 86400, take=True)
+        rate_count(conn, "enroll_ip", source, now, 3600, take=True)
+        rate_count(conn, "enroll_global", "", now, 86400, take=True)
         return {"patient_id": patient, "recovery_code": _rotate(conn, patient)}, 201
 
 
@@ -139,14 +139,14 @@ def recover(token, ip, code):
             if receipt and resolve(token) and hmac.compare_digest(candidate, receipt["code_hash"]):
                 return {"patient_id": bound["owner"]}, 200
             return {"reason": "installation_bound"}, 409
-        if _count(conn, "recover_ip", source, now, 3600) >= CONFIG.recovery_per_ip_hour:
+        if rate_count(conn, "recover_ip", source, now, 3600) >= CONFIG.recovery_per_ip_hour:
             return _deny(conn, "recovery_ip_hour", now, 429, 3600 - now % 3600)
-        _count(conn, "recover_ip", source, now, 3600, take=True)
+        rate_count(conn, "recover_ip", source, now, 3600, take=True)
         if not CODE.fullmatch(raw):
             return {"reason": "invalid_recovery_code"}, 401
-        if _count(conn, "recover_code", candidate, now, 3600) >= CONFIG.recovery_per_code_hour:
+        if rate_count(conn, "recover_code", candidate, now, 3600) >= CONFIG.recovery_per_code_hour:
             return _deny(conn, "recovery_code_hour", now, 429, 3600 - now % 3600)
-        _count(conn, "recover_code", candidate, now, 3600, take=True)
+        rate_count(conn, "recover_code", candidate, now, 3600, take=True)
         row = conn.execute(
             """SELECT r.patient,r.code_hash,i.digest FROM account_recovery r
                JOIN installations i ON i.owner=r.patient

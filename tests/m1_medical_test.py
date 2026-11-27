@@ -37,10 +37,10 @@ def test_tool_groups_cover_catalogue_once():
     groups = bootstrap_fields(BASE)["medical_layer"]["tool_groups"]
     tools = json.loads((ROOT / "contracts/tools.json").read_text())["tools"]
     names = [name for items in groups.values() for name in items]
-    assert set(names) == {t["name"] for t in tools} | {"patient_snapshot", "health_overview"}
+    assert set(names) == {t["name"] for t in tools if "feature" not in t} | {"patient_snapshot", "health_overview"}
     assert len(names) == len(set(names))
     assert set(groups["overview"]) >= {"patient_snapshot", "health_overview"}
-    assert "booking_propose" in groups["booking"] and "ledger_query" in groups["records"]
+    assert "appointment_record" in groups["booking"] and "ledger_query" in groups["records"]
     assert "kb_label" in groups["knowledge"]
 
 

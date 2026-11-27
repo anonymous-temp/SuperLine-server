@@ -30,12 +30,14 @@ def reserved_slots(conn, day, now):
     # Read both states in one snapshot so a concurrent submission is counted once.
     rows = conn.execute(
         """SELECT service, time, dept AS doctor
-             FROM bookings WHERE date=? AND status='booked'
+             FROM bookings JOIN patient_profile USING(patient)
+            WHERE date=? AND status='booked' AND key='simulated_hospital' AND value_json='true'
            UNION ALL
            SELECT json_extract(item.value, '$.service'), json_extract(item.value, '$.time'),
                   json_extract(item.value, '$.doctor')
-             FROM proposals, json_each(proposals.items_json) AS item
-            WHERE status='held' AND expires_at>? AND json_extract(item.value, '$.date')=?""",
+             FROM proposals JOIN patient_profile USING(patient), json_each(proposals.items_json) AS item
+            WHERE patient_profile.key='simulated_hospital' AND value_json='true' AND status='held' AND expires_at>?
+                AND json_extract(item.value, '$.date')=?""",
         (day, clock.real.iso(now), day),
     )
     return Counter((row["service"], day, row["time"], row["doctor"] if capacity.is_clinic(row["service"]) else None)
@@ -147,7 +149,14 @@ def _booking_title(items, placed):
     return f"约好了 · {label}" if placed else f"约{label} · 等你点同意"
 
 
+def require_access(patient):
+    if not profile.simulated_hospital(patient):
+        raise ledger.RuleError("feature_unavailable",
+                               "请在你就诊医院的 App 或小程序预约，约好后可以在这里记录。")
+
+
 def propose(patient, args):
+    require_access(patient)
     def operation(conn, effects):
         requested = args["items"]
         if not 1 <= len(requested) <= 6:
@@ -195,6 +204,7 @@ def propose(patient, args):
 
 
 def submit(patient, args):
+    require_access(patient)
     def operation(conn, effects):
         ref = args["proposal_id"]
         confirmations.consume(patient, "proposal", ref, args.get("confirm_token"), conn=conn)
@@ -273,12 +283,13 @@ def list_proposals(patient):
 def next_injection(patient, *, now=None):
     """Return a confirmed appointment or the due date calculated from the last recorded injection."""
     now = now or clock.real.now()
-    booked = db.connect().execute(
-        """SELECT date FROM bookings WHERE patient=? AND status='booked' AND service='inject' AND date>=?
-            ORDER BY date,time,id LIMIT 1""", (patient, now.date().isoformat()),
-    ).fetchone()
-    if booked:
-        return {"drug": None, "date": booked["date"], "source": "booking"}
+    if profile.simulated_hospital(patient):
+        booked = db.connect().execute(
+            """SELECT date FROM bookings WHERE patient=? AND status='booked' AND service='inject' AND date>=?
+                ORDER BY date,time,id LIMIT 1""", (patient, now.date().isoformat()),
+        ).fetchone()
+        if booked:
+            return {"drug": None, "date": booked["date"], "source": "booking"}
     # The injection interval is the patient's own care-plan record (profile `injection`); without one, no due date.
     schedule = profile.value(patient, "injection")
     if not schedule:

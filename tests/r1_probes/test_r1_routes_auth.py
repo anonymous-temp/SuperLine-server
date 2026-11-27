@@ -13,7 +13,7 @@ from tests.s1_support import DEVICE, OPERATOR, OTHER, PATIENT, call, client, s1_
 
 WRONG_DEVICE = {"Authorization": "Bearer not-a-device"}
 WRONG_OPERATOR = {"Cookie": "sl_op=wrong-operator-token"}
-PUBLIC = {"/healthz", "/hospital/", "/hospital/departments", "/hospital/notices", "/hospital/book/lab"}
+PUBLIC = {"/healthz", "/", "/legal/privacy", "/legal/terms", "/legal/version"}
 
 
 def page_token(client, headers=DEVICE, page="trajectory"):
@@ -67,7 +67,7 @@ def test_r1_auth_every_route_rejects_wrong_credentials(client):
     forged page token; device tokens do not open operator routes and the operator cookie does not open device routes."""
     failures = []
     for method, template, path in _routes(client.app):
-        if path in PUBLIC:
+        if path in PUBLIC or path in {"/app/v1/version", "/download-qr.svg"}:
             continue
         for label, kwargs in (
             ("anonymous", {}), ("wrong-device", {"headers": WRONG_DEVICE}), ("wrong-operator", {"headers": WRONG_OPERATOR}),

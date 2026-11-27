@@ -8,7 +8,7 @@ from html import escape
 
 from .. import clock, db, ids, ledger, seeds
 from ..config import CONFIG
-from ..hospital import page
+from ..hospital import bookings, page
 from ..tools import memory, trials
 from . import confirmations, problem, read_json
 from .audit import AuditRoute as Route
@@ -99,8 +99,11 @@ def _mint(data):
     patient = data.get("patient")
     if not isinstance(patient, str) or not ids.PATIENT_RE.fullmatch(patient):
         raise ledger.RuleError("invalid_argument", "就诊人编号有误")
+    kind = data.get("kind")
+    if kind == "proposal":
+        bookings.require_access(patient)
     with db.tx() as conn:
-        return confirmations.mint(conn, patient, data.get("kind"), data.get("ref"))
+        return confirmations.mint(conn, patient, kind, data.get("ref"))
 
 
 def _operator_confirm_enabled():
@@ -123,6 +126,7 @@ def _console(note="", *, status=200):
 <label>项目编号<input name="ref" required></label><button>签发凭证</button></form></section>""" if _operator_confirm_enabled() else ""
     seed_options = "".join(f'<option value="{escape(name)}">{escape(name)}</option>' for name in seeds.names())
     return page("Super-Line 运维台", f"""{message}
+<p><a href="/admin/feedback">意见反馈</a> · <a href="/api/v1/usage">模型用量</a></p>
 <section class="panel"><h2>时间机</h2><p>当前时间 {clock.iso()} · {clock.rate():g} 倍速</p>
 <form method="post" action="/admin/clock">
 <label>前进天数<input name="advance_days" type="number" min="0.0001" step="any"></label>
