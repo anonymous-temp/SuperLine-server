@@ -123,6 +123,11 @@ def test_snapshot_and_overview_read_dated_local_sources(client, monkeypatch):
                                           "created_at": "2026-11-14T10:00:00+08:00"})
     memory_mirror.change(PATIENT, line={"line_id": "mem:s890", "text": "喜欢散步", "category": "habit",
                                           "created_at": "2026-11-15T10:00:00+08:00"})
+    from superline import profile
+
+    profile.put(PATIENT, "address_as", "何叔", "test")
+    profile.put(PATIENT, "injection", {"every_days": 84, "drug": "曲普瑞林"}, "test")
+    ledger.add_fact(PATIENT, "x_injection", "曲普瑞林", "2026-08-27", "seed")
     assert client.get("/app/v1/snapshot").status_code == 401
     status = client.get("/app/v1/snapshot", headers=DEVICE).json()
     assert status["as_of"] == clock.iso(now) and status["today"] == "2026-11-18"
@@ -131,9 +136,9 @@ def test_snapshot_and_overview_read_dated_local_sources(client, monkeypatch):
     assert status["psa"]["unit"] == "ng/mL" and status["testosterone"]["date"] == "2026-11-13"
     assert status["bookings"][0]["date"] == "2026-11-19"
     assert status["trial_checks"][0]["date"] == "2026-11-16"
-    assert status["memory"]["address_as"] == "周叔"
+    assert status["memory"]["address_as"] == "何叔"
     assert status["memory"]["habits"][0]["date"] == "2026-11-15"
-    assert len(status["text"]) <= 600
+    assert all(row["date"] in status["text"] for row in status["readings"])
     assert call(client, "reminder_set", {"at": "2026-11-19T06:00:00+08:00",
                                        "text": "验血", "request_id": "s89-reminder"})["ok"]
     snapshot = call(client, "patient_snapshot")
@@ -143,7 +148,7 @@ def test_snapshot_and_overview_read_dated_local_sources(client, monkeypatch):
     assert data["snapshot"]["pads"] == status["pads"]
     assert [point["value"] for point in data["trends"]["pads"][:2]] == [2, 3]
     assert [point["value"] for point in data["trends"]["scales"]["ICIQ"][:2]] == [4, 6]
-    assert data["trends"]["side_effects"][0]["source"] == "checkin"
+    assert data["trends"]["symptoms"][0]["source"] == "checkin"
     assert data["due"]["bookings"] and data["due"]["next_injection"]
     assert data["due"]["reminders"][0]["source"] == "reminder"
     catalogue = rpc(client, "tools/list").json()["result"]["tools"]
@@ -153,7 +158,7 @@ def test_snapshot_and_overview_read_dated_local_sources(client, monkeypatch):
     empty = overview.patient_snapshot("P000999")
     for field in ("pads", "psa", "testosterone", "next_injection", "bookings", "trial_checks", "memory"):
         assert empty[field] is None
-    assert all(row["due"] is None for row in empty["scales_due"])
+    assert empty["scales_due"] is None
 
 
 def test_lab_expiry_and_multi_day_natural_conflict_are_atomic(client, monkeypatch):

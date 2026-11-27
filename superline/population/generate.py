@@ -150,9 +150,8 @@ def refresh_traits(arrays, index):
     arrays["metastatic"][index] = np.where(positive, 1, np.where(negative, 0, -1))
     surgery_no = has_option(arrays, "point_162", "否", index=index)
     radical = np.zeros_like(surgery_no, dtype=bool)
-    for value in CHOICES["point_182"].options:
-        if "前列腺" in value and ("根治" in value or "切除" in value and "激光" not in value):
-            radical |= has_option(arrays, "point_182", value, index=index)
+    for code in points.LEGACY_TRIAL_CODES["prostatectomy_procedures"]:
+        radical |= has_option(arrays, "point_182", code, index=index)
     arrays["prostatectomy"][index] = np.where(radical, 1, np.where(surgery_no, 0, -1))
     diabetes = arrays["point_567"][index]
     diagnosed = (has_option(arrays, "point_141", "糖尿病", index=index) |

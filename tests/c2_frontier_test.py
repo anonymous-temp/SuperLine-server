@@ -63,25 +63,20 @@ def test_fake_has_fifteen_fixtures_under_example_org():
     assert all("example.org" in i["url"] for i in items)
 
 
-def test_score_ranks_his_items_first_and_drops_irrelevant():
-    items = seed_items()
-    prof = frontier.profile_for(P)
-    assert "rezvilutamide" in prof["drugs"] and "triptorelin" in prof["drugs"] and prof["continence"]
-    sc = {i["item_id"]: frontier.score_item(i, prof, []) for i in items}
-    top = sorted(sc, key=lambda k: sc[k]["score"], reverse=True)[:4]
-    assert set(top) == {"fr:a01", "fr:a02", "fr:a03", "fr:a04"} or {"fr:a01", "fr:a02", "fr:a03"} <= set(top)
-    assert all(not sc[k]["relevant"] for k in sc if k.startswith("fr:b"))
-    assert not sc["fr:a08"]["relevant"]  # advanced mCRPC is not his stage
-    assert sc["fr:a01"]["reasons"]
+def test_relevance_checks_receive_patient_facts_without_inferring_categories():
+    profile = frontier.profile_for(P)
+    facts = frontier._describe(profile, [])
+    assert "瑞维鲁胺" in facts and "曲普瑞林" in facts
+    assert frontier.profile_for("P400001")["facts"] == []
 
 
-def test_interest_from_memory_raises_score(monkeypatch):
+def test_interest_from_memory_preserves_original_lines(monkeypatch):
     class Mem:
         async def recall(self, subject, query, limit=8):
             return [{"text": "他关心饮食和营养"}]
     import superline.integrations as integ
     monkeypatch.setattr(integ, "get_memory", lambda: Mem())
-    assert run(frontier.interests_of(P)) == ["饮食"]
+    assert run(frontier.interests_of(P)) == ["他关心饮食和营养"]
     frontier._interest_cache.clear()
 
     class Down:
@@ -214,17 +209,17 @@ def test_not_this_kind_blocks_topic(wall_clock):
     topic = frontier.record_feedback(P, "not_this_kind", first["item_id"])["topic"]
     assert topic
     wall_clock.set("2026-11-19T09:00:00+08:00")
-    for _ in range(3):
-        for push in run(frontier.push_cycle(P)):
-            assert frontier.topic_of(frontier.get_item(push["item_id"])) != topic
-        wall_clock.set(clock.real.iso(clock.real.now() + timedelta(hours=4)))
+    assert frontier.blocked_topics(P) == {"康复"}
+    assert frontier.blocked_topics("P400001") == set()
+    assert run(frontier.push_cycle(P)) == []
 
 
 def test_handlers(env, wall_clock):
     seed_items()
     wall_clock.set("2026-11-18T09:00:00+08:00")
     r = run(news.news_for_me(Ctx(), {}))
-    assert r["data"]["items"] == [] and "今天没有" in r["say"]
+    assert r["data"]["items"] and "个人推送" in r["say"]
+    assert all(not item["personalized"] and item["source"]["url"] for item in r["data"]["items"])
     run(frontier.push_cycle(P))
     r = run(news.news_for_me(Ctx(), {}))
     assert len(r["data"]["items"]) == 1 and r["card"] and len(r["data"]["items"][0]["sentences"]) == 3
@@ -252,13 +247,17 @@ def test_search_unavailable_is_an_error(monkeypatch):
     assert e.value.code == "unavailable"
 
 
-def test_poll_publishes_events_and_pushes(env, wall_clock):
+def test_poll_publishes_events_and_pushes(env, wall_clock, monkeypatch):
     from superline import population
     wall_clock.set("2026-11-18T09:00:00+08:00")
-    before = len(bus.recent(500))
+    from superline import auth
+
+    monkeypatch.setattr(auth, "device_patients", lambda: [P])
+    before = bus.recent(1)
+    last_id = before[-1]["id"] if before else 0
     new = run(frontier.poll_once(force=True))
     assert len(new) == 15
-    ev = [e for e in bus.recent(500)[before:] if e["kind"] == "frontier.publish"]
+    ev = [e for e in bus.recent(500) if e["id"] > last_id and e["kind"] == "frontier.publish"]
     assert ev and all(e["data"]["relevant"] > 0 for e in ev)
     by_id = {e["data"]["item_id"]: e["data"] for e in ev}
     assert "fr:b01" not in by_id  # irrelevant to the population too
@@ -299,20 +298,19 @@ def test_platform_login_once_headers_dedupe_and_relogin():
         p = request.url.params
         if p.get("tag") == "prostatic-neoplasms":
             return httpx.Response(200, json={"data": {"items": [_card(1), _card(2)]}})
-        if p.get("tag") == "urinary-incontinence":
+        if p.get("tag") == "lung-neoplasms":
             return httpx.Response(200, json={"data": {"items": [_card(2), _card(3, url="https://example.org/p/1")]}})
-        return httpx.Response(200, json={"data": {"items": [_card(4)]}})
+        return httpx.Response(200, json={"data": {"items": [_card(1), _card(4)]}})
 
     a = _platform(handler)
     items = run(a.recent(None, 100))
     logins = [l for l in log if l[1] == "/api/auth/login"]
     assert len(logins) == 1
     gets = [l[2] for l in log if l[1] == "/api/frontier/items"]
-    assert len(gets) == 6 and all(g["view"] == "all" and g["window"] == "30d" and g["by"] == "published" for g in gets)
-    assert {g.get("tag") for g in gets} >= {"prostatic-neoplasms", "urinary-incontinence"}
-    assert any(g.get("specialty") == "urology" for g in gets)
-    assert {g.get("q") for g in gets if g.get("q")} == {"盆底", "雄激素剥夺", "前列腺癌术后"}
-    assert [i["item_id"] for i in items] == ["fr:id" + "%012d" % n for n in (1, 2, 4)]  # duplicate id and duplicate url dropped
+    assert len(gets) == 3 and all(g["view"] == "all" and g["window"] == "30d" and g["by"] == "published" for g in gets)
+    assert {g.get("tag") for g in gets} == {None, "prostatic-neoplasms", "lung-neoplasms"}
+    assert all("specialty" not in g and "q" not in g for g in gets)
+    assert [i["item_id"] for i in items] == ["fr:id" + "%012d" % n for n in (1, 4, 2)]  # duplicate id and duplicate url dropped
     assert items[0]["source"] == "示例期刊" and "前列腺癌" in items[0]["topics"] and items[0]["published_at"].endswith("+08:00")
     run(a.recent(None, 100))
     assert len([l for l in log if l[1] == "/api/auth/login"]) == 1  # session reused
@@ -344,40 +342,36 @@ def test_platform_detail_returns_abstract():
 
 
 def test_check_prompt_is_about_this_patient_and_similar_drug_items_say_so():
-    items = {i["item_id"]: i for i in seed_items()}
+    seed_items()
     prof = frontier.profile_for(P)
-    apa = {"item_id": "fr:apa", "title": "阿帕他胺用于高危非转移性前列腺癌的随访结果", "summary": "阿帕他胺组无转移生存更长。",
-           "source": "某杂志", "url": "https://example.org/apa", "published_at": "2026-11-17T00:00:00+08:00", "topics": ["前列腺癌"]}
+    apa = {"item_id": "fr:apa", "title": "阿帕他胺治疗的随访结果", "summary": "阿帕他胺组无转移生存更长。",
+           "source": "某杂志", "url": "https://example.org/apa", "published_at": "2026-11-17T00:00:00+08:00"}
     frontier.upsert_items([apa])
-    assert frontier.similar_drug(apa, prof)                  # same class, not his drug
-    assert not frontier.similar_drug(items["fr:a01"], prof)  # names his own drug
     seen = []
+    related = "研究用药与本人用药属于同类。试验期间只使用了阿帕他胺。"
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         system, user = body["messages"][0]["content"], body["messages"][-1]["content"]
         seen.append((system, user))
-        if "JSON" in system:
-            out = json.dumps({"yes": True, "similar": False, "why": "同类药"}, ensure_ascii=False)
-        elif "同类的药，不是你在用的那种" in system:
-            out = "研究的是一种同类的药。这说的是同类的药，不是你在用的药。证据还需要更多研究确认。"
+        if system.startswith("Review the candidate"):
+            out = '{"accepted":true}'
+        elif "JSON" in system:
+            out = '{"yes":true,"similar":true,"topic":"药物"}'
+        elif frontier.SIMILAR_RULE in system:
+            out = related
         else:
             out = GOOD
         return httpx.Response(200, json={"choices": [{"message": {"content": out}}]})
+
     frontier.set_llm_transport(httpx.MockTransport(handler))
     verdict = run(frontier.llm_check(apa, prof, []))
     check_system, check_user = seen[0]
-    for word in ("这位患者本人", "正在用的具体药物", "术后辅助治疗期", "控尿恢复", "拿不准就回答 false"):
-        assert word in check_system
+    assert "正在用的药" in check_system and "拿不准就回答 false" in check_system
     assert "瑞维鲁胺" in check_user and "曲普瑞林" in check_user
-    assert verdict["yes"] and verdict["similar"]             # flagged by the drug lists even if the model did not
-    n = len(seen)
-    assert run(frontier.llm_check(apa, prof, []))["similar"] and len(seen) == n   # cached
+    assert verdict["yes"] and verdict["similar"] and verdict["topic"] == "药物"
+    assert run(frontier.llm_check(apa, prof, [])) == verdict and len(seen) == 1
     rw = run(frontier.rewrite(apa, verdict["similar"]))
-    assert any("同类" in s and "不是你" in s for s in rw["sentences"])
-    assert run(frontier.rewrite(apa, True)) == rw and len(seen) == n + 1          # cached per variant
-    plain = run(frontier.rewrite(apa))
-    assert plain["sentences"] == [s for s in GOOD.replace("。", "。|").split("|") if s]
-    # a rewrite that forgets to say so is rejected
-    sents, why = frontier.validate_rewrite(GOOD, similar=True)
-    assert sents is None and "similar" in why
+    assert "".join(rw["sentences"]) == related
+    assert run(frontier.rewrite(apa, True)) == rw and len(seen) == 3
+    assert "".join(run(frontier.rewrite(apa))["sentences"]) == GOOD and len(seen) == 5

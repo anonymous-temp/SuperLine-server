@@ -380,6 +380,7 @@ export class Panels {
   renderPerson(card) {
     const status = personStatus(card);
     const facts = (card.latest_facts || []).slice(0, 16);
+    const doctor = [card.doctor?.dept, card.doctor?.title, card.doctor?.name || card.doctor?.id].filter(Boolean).join(' · ');
     const { memory, pushes, trials, trialCounts, unavailable } = personSections(card);
     const empty = (key, fallback) => `<li>${unavailable.has(key) ? '服务暂时无法提供此项' : fallback}</li>`;
     const prescreen = trialCounts ? `<p class="section-note">初筛适合 ${numberFormat.format(trialCounts.eligible ?? 0)} 项 · 待核对 ${numberFormat.format(trialCounts.uncertain ?? 0)} 项 · 不适合 ${numberFormat.format(trialCounts.ineligible ?? 0)} 项</p>` : '';
@@ -389,11 +390,11 @@ export class Panels {
       [disease.time_on.zh, status.weeks],
       [disease.outcome.zh, status.outcome],
     ] : [];
-    const forecast = disease ? `<section class="panel-section"><div class="section-heading"><h2>往后 ${escapeHtml(disease.horizon.default)} 周推演</h2><span class="forecast-note">模型估计</span></div><div class="forecast-frame"><canvas id="forecast-canvas" aria-label="${escapeHtml(disease.outcome.zh)}推演"></canvas></div><p id="forecast-progress" class="section-note">正在接收推演路径</p><p id="forecast-summary" class="forecast-summary"></p></section>`
+    const forecast = disease ? `<section class="panel-section"><div class="section-heading"><h2>往后 ${escapeHtml(disease.horizon.default)} 周推演</h2></div><div class="forecast-frame"><canvas id="forecast-canvas" aria-label="${escapeHtml(disease.outcome.zh)}推演"></canvas></div><p id="forecast-progress" class="section-note">正在接收推演路径</p><p id="forecast-summary" class="forecast-summary"></p></section>`
       : '<p class="section-note">尚未配置适用的病程模型。</p>';
     this.person.innerHTML = `
       <div class="person-header"><button type="button" id="back-overview">返回现状</button><strong>${escapeHtml(card.patient)}</strong></div>
-      <section class="panel-section"><div class="section-heading"><h2>当前状态</h2><span class="live-mark">个人</span></div><div class="person-status">${statusRows.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><p class="section-note">${escapeHtml(card.doctor?.dept || '')} · ${escapeHtml(card.doctor?.title || '')} ${escapeHtml(card.doctor?.id || '')}<br>${escapeHtml(status.regimen)}</p></section>
+      <section class="panel-section"><div class="section-heading"><h2>当前状态</h2><span class="live-mark">个人</span></div><div class="person-status">${statusRows.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><p class="section-note">${doctor ? escapeHtml(doctor) + '<br>' : ''}${escapeHtml(status.regimen)}</p></section>
       ${forecast}
       <section class="panel-section"><div class="section-heading"><h2>病程</h2><span class="section-note">最近事实</span></div><ul class="card-list">${facts.map((fact) => `<li><strong>${escapeHtml(fact.name || fact.point)}：${escapeHtml(fact.value)}${escapeHtml(fact.unit || '')}</strong><small>${escapeHtml(fact.observed_at?.replace('T', ' ').slice(0, 16))}${fact.source_label ? ` · ${escapeHtml(fact.source_label)}` : ''}</small></li>`).join('') || '<li>暂无病程事实</li>'}</ul></section>
       <section class="panel-section"><div class="section-heading"><h2>记忆</h2></div><ul class="card-list">${memory.map((line) => `<li>${escapeHtml(line.status === 'forgotten' ? '已撤回' : line.text || line.text_preview)}<br><small>${escapeHtml(line.date || line.created_at || '')}</small></li>`).join('') || empty('memory', '暂无记忆')}</ul></section>
@@ -414,11 +415,11 @@ export class Panels {
         if (line.type === 'meta') chart.setMeta(line);
         if (line.type === 'paths') {
           chart.addPaths(line.paths);
-          progress.textContent = `已接收 ${numberFormat.format(chart.totalPaths)} 条路径 · 估计`;
+          progress.textContent = `已接收 ${numberFormat.format(chart.totalPaths)} 条路径`;
         }
         if (line.type === 'summary') {
           chart.setSummary(line);
-          summary.textContent = line.goal?.headline?.text || '资料不足，无法估计此目标';
+          summary.textContent = line.goal?.headline?.text || '资料不足，无法判断能否达到目标';
           const input = chart.meta?.start?.lab_input;
           if (input?.source_label) {
             summary.textContent += ` 依据：${input.observed_at.slice(0, 10)} · ${input.source_label}。`;
@@ -426,7 +427,7 @@ export class Panels {
         }
         if (line.type === 'end') {
           complete = true;
-          progress.textContent = chart.hasValues ? `推演完成 · ${numberFormat.format(chart.totalPaths)} 条路径 · 估计` : '暂无可估计的推演路径';
+          progress.textContent = chart.hasValues ? `推演完成 · ${numberFormat.format(chart.totalPaths)} 条路径` : '暂无推演路径';
         }
       }, { signal: request.signal });
       if (!complete && !request.signal.aborted) progress.textContent = '推演连接中断，请重新选择患者';

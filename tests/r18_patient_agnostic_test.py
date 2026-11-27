@@ -43,6 +43,15 @@ def test_a_patient_with_no_data_outside_the_cohort_uses_every_read_path(client, 
         result = call(client, name, args, headers=DEV_NEW)
         assert result["ok"] or result["error"]["code"] in ("not_found",), (name, result)
     assert client.get("/app/v1/inbox?wait=0", headers=DEV_NEW).status_code == 200
+    today = call(client, "today", headers=DEV_NEW)
+    assert today["data"]["bookings"] == []
+    state = client.post("/wm/v1/state", headers=OPERATOR, json={"patient": NEW})
+    assert state.status_code == 200
+    body = state.json()
+    assert body["patient"] == NEW and body["disease"] is None
+    assert body["insufficient"] is True and body["drivers"] == []
+    baseline = client.post("/wm/v1/baseline", headers=OPERATOR, json={"patient": NEW, "point": "x_cea"})
+    assert baseline.status_code == 200 and baseline.json()["n"] == 0
 
 
 def test_operator_reseeds_any_patient_from_a_seed_file(client, s1_home):
@@ -117,6 +126,15 @@ def test_two_patients_never_see_each_other(client, s1_home, monkeypatch):
     assert rows == 0
 
 
+def test_hospital_login_rejects_credentials_shared_by_two_patients(client, s1_home):
+    _devices(s1_home)
+    credentials = {"card": "9307 1174", "name": "何宁"}
+    profile.put(A, "hospital_login", credentials, "test")
+    assert profile.hospital_patient(credentials["card"], credentials["name"]) == A
+    profile.put(B, "hospital_login", credentials, "test")
+    assert profile.hospital_patient(credentials["card"], credentials["name"]) is None
+
+
 def test_purge_script_removes_one_patient_from_the_schema_alone(client, s1_home):
     _devices(s1_home)
     for patient in (A, B):
@@ -146,7 +164,7 @@ def test_rollout_keeps_every_option_summary(client, s1_home):
     day = clock.real.today() + timedelta(days=1)
     while day.weekday() == 6:
         day += timedelta(days=1)
-    result = call(client, "sched_rollout", {"date": day.isoformat(), "services": ["lab", "inject", "clinic"]})
+    result = call(client, "sched_rollout", {"date": day.isoformat(), "services": ["lab", "inject", "clinic"], "dept": "泌尿外科"})
     data = result["data"]
     assert "truncated" not in data and data["routes"]
     for route in data["routes"]:

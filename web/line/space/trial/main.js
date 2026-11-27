@@ -255,7 +255,7 @@ async function start() {
     labelHost.hidden = false;
     back.hidden = true;
     guide.textContent = '点击患者星团查看匿名编号 · 拖动旋转';
-    caption.textContent = '前列腺癌术后 · 模拟人群';
+    caption.textContent = '前列腺癌术后人群';
     for (const { element } of labels.slice(0, layout.clusters.length)) {
       element.disabled = false;
     }

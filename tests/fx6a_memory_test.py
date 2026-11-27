@@ -4,7 +4,7 @@ import pytest
 from superline.integrations import base
 from superline.integrations import memory as M
 from superline.tools import memory as T
-from superline.tools.memory import ToolContext, ToolError
+from superline.tools.memory import ToolContext
 
 
 @pytest.fixture
@@ -33,43 +33,44 @@ async def visible(p):
 
 # --- the exact words from the real-phone walk -------------------------------------------------
 
-async def test_change_follow_up_preference_found_by_a_loose_description(fake):
+async def test_change_follow_up_preference_found_by_model_selected_id(fake):
     p = "PT-fx6a-upd"
-    await seed(p, "以后复查都约周一下午", "req-fx6a-seed-001")
+    line_id = await seed(p, "以后复查都约周一下午", "req-fx6a-seed-001")
     await seed(p, "我的复诊陪同人是我哥哥", "req-fx6a-seed-002")
-    r = await T.mem_update(ctx(p, "req-fx6a-upd-001"), {"text": "复查偏好", "new_text": "以后复查都约周三上午"})
+    r = await T.mem_update(ctx(p, "req-fx6a-upd-001"), {"line_id": line_id, "new_text": "以后复查都约周三上午"})
     assert r["data"]["status"] == "updated", r
     assert sorted(await visible(p)) == sorted(["以后复查都约周三上午", "我的复诊陪同人是我哥哥"])
 
 
-async def test_forget_companion_called_by_another_wording(fake):
+async def test_forget_companion_by_model_selected_id(fake):
     p = "PT-fx6a-fgt"
     await seed(p, "以后复查都约周一下午", "req-fx6a-seed-011")
-    await seed(p, "我的复诊陪同人是我哥哥", "req-fx6a-seed-012")
-    r = await T.mem_forget(ctx(p, "req-fx6a-fgt-011"), {"text": "我的陪同人称呼"})
+    line_id = await seed(p, "我的复诊陪同人是我哥哥", "req-fx6a-seed-012")
+    r = await T.mem_forget(ctx(p, "req-fx6a-fgt-011"), {"line_id": line_id})
     assert r["data"]["status"] == "forgotten" and "哥哥" in r["data"]["text"]
     assert await visible(p) == ["以后复查都约周一下午"]
 
 
 @pytest.mark.parametrize("said", ["复查偏好", "我的复查偏好", "复查约的时间", "约周一下午那条"])
-async def test_paraphrases_reach_the_preference_line(fake, said):
+async def test_paraphrases_offer_all_patient_candidates(fake, said):
     p = "PT-fx6a-par-" + str(abs(hash(said)) % 10**6)
     await seed(p, "以后复查都约周一下午", "req-fx6a-seed-021")
     await seed(p, "我的复诊陪同人是我哥哥", "req-fx6a-seed-022")
-    found, confident = T._resolve_lines(p, None, said)
-    assert [x["text"] for x in found] == ["以后复查都约周一下午"] and confident, said
+    result = await T.mem_forget(ctx(p), {"text": said})
+    assert result["data"]["status"] == "choose"
+    assert {line["text"] for line in result["data"]["candidates"]} == {
+        "以后复查都约周一下午", "我的复诊陪同人是我哥哥"}
 
 
 @pytest.mark.parametrize("said", ["宠物的名字", "我的血型", "孙女的生日"])
-async def test_a_thing_never_remembered_is_not_found(fake, said):
+async def test_unmatched_text_does_not_change_memory(fake, said):
     p = "PT-fx6a-none-" + str(abs(hash(said)) % 10**6)
     await seed(p, "以后复查都约周一下午", "req-fx6a-seed-031")
     await seed(p, "我的复诊陪同人是我哥哥", "req-fx6a-seed-032")
-    with pytest.raises(ToolError) as e:
-        await T.mem_forget(ctx(p, "req-fx6a-fgt-031"), {"text": said})
-    assert e.value.code == "not_found"
-    with pytest.raises(ToolError):
-        await T.mem_update(ctx(p, "req-fx6a-upd-031"), {"text": said, "new_text": "别的"})
+    forgotten = await T.mem_forget(ctx(p, "req-fx6a-fgt-031"), {"text": said})
+    changed = await T.mem_update(ctx(p, "req-fx6a-upd-031"), {"text": said, "new_text": "别的"})
+    assert forgotten["data"] == changed["data"]
+    assert forgotten["data"]["status"] == "choose"
     assert len(await visible(p)) == 2
 
 
@@ -79,26 +80,25 @@ async def test_two_close_lines_are_listed_not_guessed(fake):
     await seed(p, "抽血都约早上第一个号", "req-fx6a-seed-042")
     await seed(p, "复查前一天要空腹", "req-fx6a-seed-043")
     r = await T.mem_forget(ctx(p, "req-fx6a-fgt-041"), {"text": "复查时间"})
-    assert r["data"]["status"] == "ambiguous"
+    assert r["data"]["status"] == "choose"
     texts = {c["text"] for c in r["data"]["candidates"]}
-    assert texts == {"复查都约周一下午", "复查前一天要空腹"}
+    assert texts == {"复查都约周一下午", "复查前一天要空腹", "抽血都约早上第一个号"}
     assert len(await visible(p)) == 3
 
 
 # --- a line the platform has not finished writing is still his memory ----------------------------
 
-async def test_a_line_still_pending_can_be_changed_and_forgotten(monkeypatch):
+async def test_a_line_still_pending_can_be_forgotten(monkeypatch):
     f = M.FakeAdapter(delay_s=600)          # the platform only shows it after 10 minutes
     monkeypatch.setattr(base, "get_memory", lambda: f)
     T._CACHE.clear()
     p = "PT-fx6a-pend"
     r = await T.mem_remember(ctx(p, "req-fx6a-pend-001"), {"text": "我的复诊陪同人是我哥哥"})
     assert r["data"]["pending"] is True
-    gone = await T.mem_forget(ctx(p, "req-fx6a-pend-002"), {"text": "陪同人称呼"})
+    gone = await T.mem_forget(ctx(p, "req-fx6a-pend-002"), {"line_id": r["data"]["line_id"]})
     assert gone["data"]["status"] == "forgotten"
     f.tick(1200)
     T._CACHE.clear()
-    from superline.tools import memory_mirror as mirror
     await T.patient_snapshot(p)
     assert await visible(p) == []
     assert "哥哥" not in str(await T.mem_open(ctx(p), {}))
@@ -109,9 +109,9 @@ async def test_receipts_repeat_what_was_remembered(fake):
     r = await T.mem_remember(ctx(p, "req-fx6a-say-001"), {"text": "以后复查都约周一下午"})
     assert "以后复查都约周一下午" in r["say"] and r["say"].startswith("记下了")
     assert "我的记忆" not in r["say"]
-    u = await T.mem_update(ctx(p, "req-fx6a-say-002"), {"text": "复查", "new_text": "以后复查都约周三上午"})
+    u = await T.mem_update(ctx(p, "req-fx6a-say-002"), {"line_id": r["data"]["line_id"], "new_text": "以后复查都约周三上午"})
     assert "周三上午" in u["say"] and "改好了" in u["say"]
-    f = await T.mem_forget(ctx(p, "req-fx6a-say-003"), {"text": "复查"})
+    f = await T.mem_forget(ctx(p, "req-fx6a-say-003"), {"line_id": u["data"]["line_id"]})
     assert f["say"] == "好，忘掉了。"   # never echo what he asked to forget
 
 
@@ -127,11 +127,14 @@ async def test_forgetting_a_line_the_platform_cannot_find_yet_hides_it_for_good(
     monkeypatch.setattr(base, "get_memory", lambda: f)
     T._CACHE.clear()
     p = "PT-fx6a-tomb"
-    await T.mem_remember(ctx(p, "req-fx6a-tomb-001"), {"text": "我的复诊陪同人是我哥哥"})
-    r = await T.mem_forget(ctx(p, "req-fx6a-tomb-002"), {"text": "陪同人"})
+    remembered = await T.mem_remember(ctx(p, "req-fx6a-tomb-001"), {"text": "我的复诊陪同人是我哥哥"})
+    r = await T.mem_forget(ctx(p, "req-fx6a-tomb-002"), {"line_id": remembered["data"]["line_id"]})
     assert r["data"]["status"] == "forgotten"
     assert await visible(p) == []
     f.tick(1200)                          # the platform finally writes it
+    monkeypatch.setattr(T, "_pull_task", lambda *args, **kwargs: None)
+    query = await T.mem_recall(ctx(p), {"query": "陪同人"})
+    assert query["data"]["items"] == []
     await T.patient_snapshot(p, poll=None)
     T._CACHE.clear()
     from superline.tools import memory_items
@@ -143,6 +146,6 @@ async def test_forgetting_a_line_the_platform_cannot_find_yet_hides_it_for_good(
 async def test_change_only_the_day_keeps_the_rest_of_his_sentence(fake):
     p = "PT-fx6a-swap"
     await seed(p, "以后复查都约周一下午", "req-fx6a-seed-091")
-    r = await T.mem_update(ctx(p, "req-fx6a-swap-001"), {"text": "复查偏好", "new_value": "周三上午"})
+    r = await T.mem_update(ctx(p, "req-fx6a-swap-001"), {"text": "以后复查都约周一下午", "old_value": "周一下午", "new_value": "周三上午"})
     assert r["data"]["status"] == "updated" and r["data"]["text"] == "以后复查都约周三上午"
     assert await visible(p) == ["以后复查都约周三上午"]

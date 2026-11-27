@@ -17,12 +17,10 @@ from .records import digest, dump, normalize, registry_date, string, trial_id
 
 CT_URL = "https://clinicaltrials.gov/api/v2/studies"
 EVIMED_URL = "https://www.evimed.com/api-evimed/medicine-api/ai-api/review/api/clinical-trial"
-# The catalogue's scope (what the registries are searched for, and which registry records count as in scope) is data:
-# data/trials-scope.json. A record is in scope when its title, conditions or keywords contain one of the scope terms.
+# Registry searches use the configured queries. Admission uses registry status, dates and site fields.
 SCOPE = json.loads((ROOT / "data" / "trials-scope.json").read_text(encoding="utf-8"))
 CT_QUERIES = tuple(SCOPE["ct_queries"])
 EVIMED_QUERIES = tuple(SCOPE["evimed_queries"])
-SCOPE_TERMS = tuple(term.casefold() for term in SCOPE["scope_terms"])
 RECRUITING = {"RECRUITING": "招募中", "NOT_YET_RECRUITING": "尚未招募", "ENROLLING_BY_INVITATION": "邀请入组",
               "ACTIVE_NOT_RECRUITING": "进行中（不再招募）", "COMPLETED": "已完成", "TERMINATED": "已终止",
               "WITHDRAWN": "已撤回", "SUSPENDED": "已暂停", "UNKNOWN": "状态未知",
@@ -168,11 +166,6 @@ def evimed_record(row, registry):
         "registered": registered, "conditions": conditions,
         "sources": ["evimed_chictr" if registry == 0 else "evimed_ctgov"],
     })
-
-
-def in_scope(row):
-    text = dump([row.get(k) for k in ("title_en", "title_zh", "conditions", "keywords")]).casefold()
-    return any(term in text for term in SCOPE_TERMS)
 
 
 DETAIL_BATCH_SIZE = 50
@@ -404,7 +397,6 @@ class RegistryClient:
                             result.successes = 1
                             if registry == 1 or row["trial_id"] in known or (
                                 row["recruiting_raw"] in CHI_ACTIVE and (row["registered"] or "") >= "2019-01-01"
-                                and in_scope(row)
                             ):
                                 rows[row["trial_id"]] = row
                         except RESPONSE_ERRORS as exc:
@@ -444,7 +436,7 @@ def _ct_id(study):
 
 
 def _eligible_ct(row):
-    return row["china_site_count"] and row["recruiting_raw"] in ACTIVE and in_scope(row)
+    return row["china_site_count"] and row["recruiting_raw"] in ACTIVE
 
 
 def _latest(rows, row):

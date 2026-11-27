@@ -1,4 +1,4 @@
-"""FX6C (r12rc2 phone walk): news summaries carry no p values or statistical symbols; a check-in says what it recorded."""
+"""FX6C (r12rc2 phone walk): news summaries preserve study results and limitations; a check-in says what it recorded."""
 import pytest
 
 from superline.integrations import frontier
@@ -21,23 +21,16 @@ PLAIN = ["研究随访了 120 名做过根治手术的男性。", "规律做盆�
 
 
 @pytest.mark.parametrize("sentence", STATISTICS)
-def test_news_sentences_never_carry_p_values_or_statistics(sentence):
-    shown = frontier.patient_news_sentences("".join(PLAIN[:2] + [sentence]))
-    assert all(not frontier._STAT.search(line) for line in shown), shown
-    assert not any(token in "".join(shown) for token in ("p=", "P<", "B=", "β", "χ", "±", "CI", "统计学", "p 值", "OR ", "r=", "n=", "t="))
-    assert shown[:2] == PLAIN[:2]
+def test_news_summaries_keep_the_source_statistics(sentence):
+    shown = frontier.patient_news_sentences("".join([*PLAIN, sentence]))
+    assert shown == [*PLAIN, sentence]
 
 
-def test_a_rewrite_with_statistics_is_rejected_and_a_cached_one_is_filtered():
-    text = "研究随访了120名术后男性。训练组漏尿更少，p=0.03。证据还需要更多研究确认。"
-    sents, why = frontier.validate_rewrite(text)
-    assert sents is None and why == "statistical shorthand"
-    for sentence in STATISTICS:
-        assert frontier._STAT.search(sentence), sentence
-    for sentence in PLAIN + ["这项研究在 2026 年发表。", "训练三个月后，八成的人能控尿。", "研究对象是 80 名男性。"]:
-        assert not frontier._STAT.search(sentence), sentence
-    cached = {"sentences": ["研究随访了120名术后男性。", "训练组漏尿更少，p=0.03。", "证据还需要更多研究确认。"]}
-    assert frontier._rewrite_variant(cached, False) is None
+def test_older_rewrites_need_review_regardless_of_statistics():
+    item = {"title": "Follow-up", "summary": "训练组漏尿更少，p=0.03。"}
+    sentences, why = frontier.validate_rewrite(item["summary"])
+    assert sentences == [item["summary"]] and not why
+    assert frontier._rewrite_variant({"sentences": sentences}, False, item) is None
 
 
 def test_a_symptom_checkin_says_what_was_recorded(client):  # noqa: F811
@@ -45,10 +38,10 @@ def test_a_symptom_checkin_says_what_was_recorded(client):  # noqa: F811
     only = call(client, "checkin", {"symptoms": "发高烧39度，寒战", "request_id": "fx6c-symptom"})
     assert only["ok"]
     assert "发高烧39度，寒战" in only["say"] and "症状" in only["say"] and "还有你说的症状" not in only["say"]
-    assert only["say"].startswith("记下了，") and "2026-" not in only["say"]
+    assert only["data"]["observed_at"] == "2026-11-18" and "11 月 18 日" in only["say"]
 
 
 def test_a_checkin_with_counts_and_a_symptom_says_both(client):  # noqa: F811
     both = call(client, "checkin", {"pads": 2, "symptoms": "小便时有点疼", "request_id": "fx6c-both"})
     assert "用了 2 片垫" in both["say"] and "小便时有点疼" in both["say"] and "还有你说的症状" not in both["say"]
-    assert "2026-" not in both["say"]
+    assert both["data"]["observed_at"] == "2026-11-18" and "11 月 18 日" in both["say"]

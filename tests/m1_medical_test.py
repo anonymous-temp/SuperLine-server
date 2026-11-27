@@ -74,7 +74,7 @@ def test_v2_schema_rejects_incomplete_blocks():
 def test_actions_pages_and_push_match_round_three():
     layer = bootstrap_fields(BASE)["medical_layer"]
     assert [(a["id"], a["action"], a.get("text")) for a in layer["quick_actions"]] == [
-        ("lab_photo", "camera", None), ("checkin", "fill", "今天打卡："), ("booking", "fill", "帮我约"),
+        ("lab_photo", "camera", None), ("booking", "fill", "帮我约"),
         ("news", "send", "最近有什么和我有关的新进展？"), ("trials", "send", "有没有适合我的临床试验？")]
     assert [(p["id"], p["title"]) for p in layer["pages"]] == [
         ("trajectory", "我的轨迹"), ("memory", "我的记忆"), ("foryou", "与你相关")]

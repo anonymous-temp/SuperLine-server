@@ -1,0 +1,216 @@
+{
+  "prostate_post_rp": [
+    {
+      "id": "a01",
+      "hours_ago": 5,
+      "title": "瑞维鲁胺用于高危前列腺癌根治术后辅助治疗的随访结果",
+      "summary": "一项多中心研究随访了前列腺癌根治术后接受瑞维鲁胺辅助治疗的高危患者，报告了无进展生存和常见不良反应。",
+      "topics": [
+        "前列腺癌",
+        "泌尿外科"
+      ],
+      "source": "泌尿学杂志",
+      "population_criteria": {
+        "condition": "prostate_cancer",
+        "prior_prostatectomy": true,
+        "regimen_any": [
+          "瑞维鲁胺"
+        ]
+      }
+    },
+    {
+      "id": "a02",
+      "hours_ago": 9,
+      "title": "三个月缓释曲普瑞林与一个月制剂的睾酮抑制比较",
+      "summary": "前列腺癌内分泌治疗中，每 84 天一次的双羟萘酸曲普瑞林与每月制剂在睾酮去势率上相近，注射次数更少。",
+      "topics": [
+        "前列腺癌",
+        "GnRH"
+      ],
+      "source": "内分泌学报",
+      "population_criteria": {
+        "condition": "prostate_cancer",
+        "regimen_any": [
+          "曲普瑞林"
+        ]
+      }
+    },
+    {
+      "id": "a03",
+      "hours_ago": 14,
+      "title": "盆底肌训练对前列腺癌根治术后尿失禁恢复的随机试验",
+      "summary": "随机试验显示，术后早期开始盆底肌训练的患者，三个月时每日用垫量下降更明显。",
+      "topics": [
+        "尿失禁",
+        "前列腺癌",
+        "康复"
+      ],
+      "source": "康复医学杂志",
+      "population_criteria": {
+        "condition": "prostate_cancer",
+        "prior_prostatectomy": true
+      }
+    },
+    {
+      "id": "a04",
+      "hours_ago": 20,
+      "title": "雄激素剥夺治疗与心血管风险的系统评价",
+      "summary": "系统评价汇总了前列腺癌雄激素剥夺治疗期间心血管事件的发生情况，合并高血压的患者需要更多随访。",
+      "topics": [
+        "前列腺癌",
+        "心血管"
+      ],
+      "source": "循证泌尿学",
+      "population_criteria": {
+        "condition": "prostate_cancer",
+        "on_adt": true
+      }
+    },
+    {
+      "id": "a05",
+      "hours_ago": 30,
+      "title": "新型雄激素受体抑制剂在非转移性前列腺癌中的疗效综述",
+      "summary": "综述总结了雄激素受体抑制剂用于局部晚期、非转移性前列腺癌的证据和安全性。",
+      "topics": [
+        "前列腺癌",
+        "AR 抑制剂"
+      ],
+      "source": "肿瘤学评论",
+      "population_criteria": {
+        "condition": "prostate_cancer",
+        "metastatic": false
+      }
+    },
+    {
+      "id": "a06",
+      "hours_ago": 40,
+      "title": "前列腺癌根治术后早期控尿恢复的预测因素",
+      "summary": "队列研究发现，术前膜部尿道长度和术后第一个月的盆底肌力与一年控尿恢复相关。",
+      "topics": [
+        "尿失禁",
+        "前列腺癌"
+      ],
+      "source": "泌尿外科年鉴",
+      "population_criteria": {
+        "condition": "prostate_cancer",
+        "prior_prostatectomy": true
+      }
+    },
+    {
+      "id": "a07",
+      "hours_ago": 50,
+      "title": "前列腺特异性膜抗原 PET 在术后复发评估中的价值",
+      "summary": "PSMA PET 在前列腺癌术后 PSA 升高患者中检出复发灶的比例高于传统影像。",
+      "topics": [
+        "前列腺癌",
+        "影像"
+      ],
+      "source": "核医学杂志",
+      "population_criteria": {
+        "condition": "prostate_cancer",
+        "prior_prostatectomy": true
+      }
+    },
+    {
+      "id": "a08",
+      "hours_ago": 60,
+      "title": "转移性去势抵抗性前列腺癌的放射性配体治疗新数据",
+      "summary": "一项研究报告了 177Lu 放射性配体在转移性去势抵抗性前列腺癌中的结果。",
+      "topics": [
+        "前列腺癌",
+        "晚期"
+      ],
+      "source": "核医学杂志",
+      "population_criteria": {
+        "condition": "prostate_cancer",
+        "metastatic": true
+      }
+    }
+  ],
+  "breast": [
+    {
+      "id": "b01",
+      "hours_ago": 6,
+      "title": "CDK4/6 抑制剂用于乳腺癌辅助治疗的五年结果",
+      "summary": "多中心试验报告了激素受体阳性乳腺癌患者的无病生存。",
+      "topics": [
+        "乳腺癌"
+      ],
+      "source": "肿瘤学评论"
+    }
+  ],
+  "diabetes": [
+    {
+      "id": "b02",
+      "hours_ago": 12,
+      "title": "GLP-1 受体激动剂对 2 型糖尿病患者体重的影响",
+      "summary": "荟萃分析显示 GLP-1 受体激动剂可降低体重和糖化血红蛋白。",
+      "topics": [
+        "糖尿病"
+      ],
+      "source": "内分泌学报"
+    }
+  ],
+  "general": [
+    {
+      "id": "b03",
+      "hours_ago": 18,
+      "title": "新冠加强针在老年人群中的保护效果",
+      "summary": "观察性研究比较了不同接种间隔的保护效果。",
+      "topics": [
+        "感染"
+      ],
+      "source": "公共卫生"
+    }
+  ],
+  "orthopedics": [
+    {
+      "id": "b04",
+      "hours_ago": 24,
+      "title": "人工膝关节置换术后康复路径的比较",
+      "summary": "快速康复路径缩短了住院天数。",
+      "topics": [
+        "骨科"
+      ],
+      "source": "骨科杂志"
+    }
+  ],
+  "nsclc_egfr_tki": [
+    {
+      "id": "b05",
+      "hours_ago": 36,
+      "title": "人工智能辅助肺结节良恶性判断的多中心验证",
+      "summary": "模型在外部数据集上的曲线下面积为 0.91。",
+      "topics": [
+        "肺癌",
+        "影像"
+      ],
+      "source": "影像学杂志"
+    }
+  ],
+  "female_incontinence": [
+    {
+      "id": "b06",
+      "hours_ago": 48,
+      "title": "女性压力性尿失禁的吊带手术长期随访",
+      "summary": "十年随访显示尿道中段吊带的主观治愈率保持稳定。",
+      "topics": [
+        "尿失禁",
+        "女性"
+      ],
+      "source": "妇产学杂志"
+    }
+  ],
+  "gastric": [
+    {
+      "id": "b07",
+      "hours_ago": 70,
+      "title": "胃癌围手术期化疗方案的 III 期试验",
+      "summary": "试验比较了两种围手术期化疗方案的总生存。",
+      "topics": [
+        "胃癌"
+      ],
+      "source": "肿瘤学评论"
+    }
+  ]
+}

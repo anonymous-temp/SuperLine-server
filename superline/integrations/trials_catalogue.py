@@ -16,14 +16,14 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
-from .. import bus, clock
+from .. import bus, clock, points
 
 TRIALS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "trials.json"
 KERNEL_FIELDS = {"condition", "stage_in", "metastatic", "prior_prostatectomy", "on_adt", "regimen_any", "age_min", "age_max",
                  "ecog_max", "months_since_surgery_min", "months_since_surgery_max", "exclude_diabetes"}
 DIAGNOSIS_AND_AGE_FIELDS = {"condition", "age_min", "age_max"}
 OPS = {"eq", "ge", "le", "between", "contains"}
-ADT_DRUGS = ("曲普瑞林", "戈舍瑞林", "亮丙瑞林", "地加瑞克", "瑞维鲁胺", "比卡鲁胺", "阿帕他胺", "达罗他胺", "恩扎卢胺", "阿比特龙")
+CODES = points.LEGACY_TRIAL_CODES
 NOTICE = "能不能参加，最后由研究医生定"
 DAYS_PER_MONTH = 30.4375
 
@@ -182,10 +182,7 @@ def _day(s) -> date | None:
 
 
 def _num(v) -> float | None:
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return float(v)
-    m = re.match(r"^\s*(\d+(?:\.\d+)?)", str(v)) if v is not None else None
-    return float(m.group(1)) if m else None
+    return float(v) if type(v) in (int, float) else None
 
 
 def patient_attributes(patient: str, today: date | None = None) -> dict:
@@ -194,17 +191,20 @@ def patient_attributes(patient: str, today: date | None = None) -> dict:
     fb = _by_point(_facts(patient))
     a: dict = {}
     dx = fb.get("point_147") or fb.get("point_171") or fb.get("point_153")
-    a["has_prostate_cancer"] = True if (fb.get("point_171") or fb.get("point_147") or any("前列腺癌" in str(v) for v in _vals(fb.get("point_141")))) else None
-    a["sex"] = "男" if a["has_prostate_cancer"] else None
+    diagnoses = set(_vals(fb.get("point_141")))
+    has_pathology = fb.get("point_171") and _latest(fb.get("point_579")) in CODES["prostate_site"]
+    a["has_prostate_cancer"] = True if diagnoses.intersection(CODES["prostate_diagnoses"]) or has_pathology else None
+    a["sex"] = None
     a["age"] = _num(_latest(fb.get("x_age")))
     a["dx_date"] = (dx[0]["observed_at"][:10] if dx else None)
     a["stage"] = _latest(fb.get("point_147"))
-    ecog = _num(_latest(fb.get("point_158")))
-    a["ecog"] = int(ecog) if ecog is not None else None
+    ecog = _latest(fb.get("point_158"))
+    a["ecog"] = CODES["ecog_scores"].get(str(ecog))
     mets = _latest(fb.get("point_156"))
     a["metastatic"] = True if mets == "转移" else (False if mets == "无" else None)
 
-    surg_rows = [r for r in (fb.get("point_162") or []) if r["value"] == "是"] + list(fb.get("point_182") or [])
+    surg_rows = [row for row in fb.get("point_182", ()) if any(
+        code in CODES["prostatectomy_procedures"] for code in _vals([row]))]
     surg = min((_day(r["observed_at"]) for r in surg_rows if _day(r["observed_at"])), default=None)
     if surg:
         a["prior_prostatectomy"] = True
@@ -215,23 +215,18 @@ def patient_attributes(patient: str, today: date | None = None) -> dict:
         a["surgery_date"] = None
         a["months_since_surgery"] = None
 
-    names_pt = "point_3" if fb.get("point_3") else "point_2"          # generic short names, else full product names
-    a["regimen_rows"] = [(str(v), r["observed_at"][:10]) for r in fb.get(names_pt, []) for v in (r["value"] if isinstance(r["value"], list) else [r["value"]])]
-    a["regimen"] = sorted({d for d, _ in a["regimen_rows"]})
-    a["regimen_frequency"] = sorted({str(v) for v in _vals(fb.get("point_56"))})
-    adt_rows = [r for p in (names_pt,) for r in (fb.get(p) or [])
-                if any(k in str(r["value"] if not isinstance(r["value"], list) else " ".join(map(str, r["value"]))) for k in ADT_DRUGS)]
-    if adt_rows:
-        start = min(_day(r["observed_at"]) for r in adt_rows)
-        a["on_adt"] = True
-        a["adt_months"] = round((today - start).days / DAYS_PER_MONTH, 2)
-        a["adt_start"] = start.isoformat()
-        a["neoadjuvant_adt"] = (start < surg) if surg else None
-    else:
-        a["on_adt"] = False if fb.get("point_160") or fb.get("point_2") or fb.get("point_3") else None
-        a["adt_months"] = 0.0 if a["on_adt"] is False else None
-        a["adt_start"] = None
-        a["neoadjuvant_adt"] = False if a["on_adt"] is False else None
+    drug_rows = [(CODES["drug_products"].get(value, value), row["observed_at"][:10])
+                 for key in ("point_2", "point_3") for row in fb.get(key, ()) for value in _vals([row])]
+    a["regimen_rows"] = sorted(set(drug_rows), key=lambda item: (item[1], item[0]))
+    a["regimen"] = sorted({drug for drug, _ in drug_rows})
+    a["regimen_frequency"] = sorted(set(_vals(fb.get("point_56"))))
+    start = min((date.fromisoformat(day) for drug, day in drug_rows if drug in CODES["adt_constituents"]),
+                default=None)
+    stopped = _latest(fb.get("point_160")) == "否"
+    a["on_adt"] = False if stopped else True if start else None
+    a["adt_months"] = 0.0 if stopped else round((today - start).days / DAYS_PER_MONTH, 2) if start else None
+    a["adt_start"] = start.isoformat() if start else None
+    a["neoadjuvant_adt"] = (start < surg) if start and surg else None
 
     psa = [(r["observed_at"][:10], _num(r["value"])) for r in fb.get("x_tpsa", []) if _num(r["value"]) is not None]
     a["psa_series"] = psa
@@ -239,14 +234,16 @@ def patient_attributes(patient: str, today: date | None = None) -> dict:
     a["testosterone"] = _num(_latest(fb.get("x_testosterone")))
 
     dm = _latest(fb.get("point_567"))
-    dm_dx = any("糖尿病" in str(v) for v in _vals(fb.get("point_141")))
+    dm_dx = bool(diagnoses.intersection(CODES["diabetes_diagnoses"]))
     a["diabetes"] = True if (dm == "有" or dm_dx) else (False if dm == "无" else None)
-    a["comorbidities"] = [str(v) for v in _vals(fb.get("point_141")) if v != "前列腺癌"]
+    a["comorbidities"] = sorted(diagnoses.difference(CODES["prostate_diagnoses"]))
 
     pads = _num(_latest(fb.get("x_pads")))
-    pads_scale = _num(_latest(fb.get("point_643")))
-    leak_ae = any("漏尿" in str(v) for v in _vals(fb.get("point_215")))
-    leak_g = _num(_latest(fb.get("x_leak_g"))) or _num(_latest(fb.get("point_637")))
+    pads_scale = CODES["pads_per_day"].get(_latest(fb.get("point_643")))
+    leak_ae = bool(set(_vals(fb.get("point_215"))).intersection(CODES["incontinence_events"]))
+    leak_g = _num(_latest(fb.get("x_leak_g")))
+    if leak_g is None:
+        leak_g = _num(_latest(fb.get("point_637")))
     a["pads_per_day"] = pads if pads is not None else pads_scale
     a["leak_g"] = leak_g
     if (a["pads_per_day"] or 0) > 0 or leak_ae or (leak_g or 0) >= 2:
@@ -255,13 +252,11 @@ def patient_attributes(patient: str, today: date | None = None) -> dict:
         a["incontinence"] = False
     else:
         a["incontinence"] = None
-    triggers = [str(v) for v in _vals(fb.get("point_632"))]
-    if triggers:
-        a["urgency_incontinence"] = any(("尿急" in t or "来不及" in t or "急" in t) for t in triggers)
-    else:
-        a["urgency_incontinence"] = None
+    triggers = set(_vals(fb.get("point_632")))
+    a["urgency_incontinence"] = bool(triggers.intersection(CODES["urgency_triggers"])) if triggers else None
     a["smoker"] = _latest(fb.get("point_22"))
-    a["gleason"] = (str(_latest(fb.get("point_484")))[:1] + "+" + str(_latest(fb.get("point_485")))[:1]) if fb.get("point_484") and fb.get("point_485") else None
+    grades = [CODES["gleason_scores"].get(_latest(fb.get(key))) for key in ("point_484", "point_485")]
+    a["gleason"] = "+".join(map(str, grades)) if all(grade is not None for grade in grades) else None
     a["surgery_name"] = _latest(fb.get("point_182"))
     a["_facts"] = {k: len(v) for k, v in fb.items()}
     return a
@@ -294,7 +289,7 @@ def _eval_op(op: str, actual, value) -> bool:
     if op == "between":
         return value[0] <= actual <= value[1]
     if op == "contains":
-        return any(value in str(x) for x in actual)
+        return value in actual
     raise CatalogueError(op)
 
 
@@ -341,13 +336,15 @@ def prescreen_one(trial: dict, attrs: dict) -> dict:
             "needs": needs, "criteria_source": trial["criteria_source"]}
 
 
-def prescreen_patient(patient: str, today: date | None = None) -> dict:
+def prescreen_patient(patient: str, today: date | None = None, *, conditions=None) -> dict:
     """Every trial against one patient. `trials` is sorted: eligible, then uncertain, then ineligible; inside a
     group trials with a site in China first, then by relevance."""
     attrs = patient_attributes(patient, today)
     order = {"eligible": 0, "uncertain": 1, "ineligible": 2}
     out = []
     for t in all_trials():
+        if conditions is not None and t["criteria"].get("condition") not in conditions:
+            continue
         r = prescreen_one(t, attrs)
         r["trial"] = brief(t)
         r["relevance"] = t["relevance"]

@@ -119,13 +119,15 @@ async def test_trial_translation_shares_call_and_cache(tmp_db):
     assert card["arms"][0]["name"] == "Training"
     assert card["primary_endpoints_zh"] == ["垫片使用量"] and card["primary_endpoints"] == ["Pad weight"]
     assert "arms_zh" not in trials_v2.make_card(store.get(rows[2]["trial_id"]), store=store)
-    assert "arms_zh" not in trials_v2.make_card(store.get(rows[0]["trial_id"]), store=store, patient="P000044")
+    assert trials_v2.make_card(store.get(rows[0]["trial_id"]), store=store, patient="P000044")["arms_zh"] == card["arms_zh"]
 
 
-def test_frontier_page_keeps_primary_source_and_clinical_content(client):
+def test_public_frontier_page_keeps_linked_sources(client):
     def item(key, title, *, source="news", summary="研究报告了前列腺癌根治术后患者的盆底训练随访结果。", **metadata):
         return frontier.normalize_item({"id": key, "titleZh": title, "summary": summary,
-                                        "publishedAt": clock.real.iso(), "sourceType": source, **metadata})
+                                        "publishedAt": clock.real.iso(), "sourceType": source,
+                                        "tags": [{"slug": "prostatic-neoplasms"}],
+                                        "url": f"https://example.test/{key}", **metadata})
 
     items = [
         item("news", "DASL-HiCaP：前列腺癌根治术后辅助治疗首批结果", eventId="esmo-101"),
@@ -141,7 +143,9 @@ def test_frontier_page_keeps_primary_source_and_clinical_content(client):
     link = client.get("/app/v1/page-link", headers=DEVICE, params={"page": "foryou"}).json()["url"]
     news = client.get("/m/api/foryou?all=news&" + urlsplit(link).query).json()["news"]
     tested_ids = {item["item_id"] for item in items}
-    assert {item["item_id"] for item in news} & tested_ids == {"fr:journal", "fr:human"}
+    public = [article for article in news if article["item_id"] in tested_ids]
+    assert {article["item_id"] for article in public} == tested_ids
+    assert all(article["personalized"] is False and article["url"] for article in public)
 
 
 def test_patient_tool_compatibility_timestamp_uses_wall_clock(client, wall_clock):

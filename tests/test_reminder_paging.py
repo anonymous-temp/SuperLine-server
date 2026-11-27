@@ -15,6 +15,19 @@ def test_today_pages_pending_reminders(tmp_db, monkeypatch):
     assert [r["text"] for r in second["reminders"]] == ["提醒10", "提醒11"] and second["next_reminder_cursor"] is None
 
 
+def test_today_includes_all_pending_bookings_for_its_patient(tmp_db, monkeypatch):
+    monkeypatch.setattr(db, "connect", lambda *a, **k: tmp_db)
+    patient, other = "P400001", "P400002"
+    columns = "id,patient,service,date,time,status,created_at"
+    stamp = "2026-11-20T08:00:00+08:00"
+    ids = [f"booking-{day:02d}" for day in range(1, 13)]
+    tmp_db.executemany(f"INSERT INTO bookings({columns}) VALUES (?,?,'lab',?,'07:30','booked',?)",
+                       [(identifier, patient, f"2026-12-{day:02d}", stamp) for day, identifier in enumerate(ids, 1)]
+                       + [("another-patient", other, "2026-12-01", stamp)])
+    result = schedule.today(patient, {})["data"]
+    assert [booking["id"] for booking in result["bookings"]] == ids
+
+
 def test_reminder_messages_carry_the_reminder_id(tmp_db, monkeypatch):
     monkeypatch.setattr(db, "connect", lambda *a, **k: tmp_db)
     rid = tmp_db.execute("INSERT INTO reminders(patient,at,text,created_at) VALUES ('P000043','2020-01-01T08:00:00+08:00','吃药','2020-01-01T07:00:00+08:00')").lastrowid

@@ -29,10 +29,10 @@ SCREEN_PROMPT = (
     "alternatives, subgroup qualifiers and the applicable cohort. For inclusion, use met if the required condition "
     "holds and not_met if the facts rule it out. For exclusion, use met if the disqualifying condition holds "
     "(the patient is excluded) and not_met if the facts rule it out. Apply the criterion's wording and time window: "
-    "a completed radical prostatectomy rules out a requirement for untreated patients with planned radical "
-    "prostatectomy; a documented prostate adenocarcinoma does not meet a requirement that the cancer being "
-    "studied be bladder cancer; documented exposure to a drug rules out a requirement for no prior use of that drug. "
-    "If the exclusion explicitly names such a documented fact (for example prior prostatectomy), mark it met. "
+    "A documented completed procedure does not meet a requirement that the same procedure be planned and "
+    "still pending. A documented diagnosis distinct from the condition under study does not establish that "
+    "condition. Documented exposure to a drug rules out a requirement for no prior use of that drug. "
+    "If an exclusion explicitly names a documented disqualifying fact, mark it met. "
     "Write the reason in one short Chinese sentence (at most 40 characters), addressing the patient as 你. Use the supplied provenance for sources and hospital names. Use uncertain only if the record lacks sufficient evidence and the result cannot be inferred. Missing records "
     "alone do not prove that a condition is absent. Return one JSON object with what (short plain Simplified Chinese "
     "describing what the study tests) and criteria (one object per supplied id). Each criterion object has id, "
@@ -40,7 +40,7 @@ SCREEN_PROMPT = (
     "fact_ids (a list of relevant supplied fact ids, required to be nonempty for a definite verdict), and needs "
     "(concise Chinese naming the missing evidence for uncertain, null otherwise). Do not advise care or promise enrollment."
 )
-SCREEN_VERSION = 2
+SCREEN_VERSION = 3
 ENRICH_BATCH_SIZE = 2
 MODEL_DEADLINE_S = 75
 CJK = re.compile(r"[\u3400-\u9fff]")

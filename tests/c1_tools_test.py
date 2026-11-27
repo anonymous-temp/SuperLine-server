@@ -47,20 +47,24 @@ async def test_remember_list_forget_restore_flow_with_events(fake):
     assert view["total"] == 1
 
 
-async def test_ledger_facts_are_refused_with_pointer_to_ledger_add(fake):
-    r = await T.mem_remember(ctx("PT-led"), {"text": "他每天吃 50mg 比卡鲁胺", "request_id": "req-led-000000001"})
-    assert r["data"]["status"] == "not_remembered" and r["data"]["use_tool"] == "ledger_add" and "ledger_add" not in r["say"]
-    assert not events("xiaoyin.memory_add", "PT-led")
-    assert (await fake.list("PT-led"))["groups"]["about"] == []
+async def test_remember_honors_model_category_and_address(fake):
+    patient = "P400010"
+    text = "我习惯按医嘱查看药品毫克数"
+    result = await T.mem_remember(ctx(patient), {"text": text, "category": "doing", "address_as": "小陈"})
+    assert result["data"]["category"] == "doing"
+    opened = (await T.mem_open(ctx(patient), {}))["data"]
+    assert opened["address_as"] == "小陈"
+    assert opened["doing"] == [text] and opened["habits"] == []
 
 
 async def test_recall_and_open(fake):
     p = "PT-rec"
     assert (await T.mem_open(ctx(p), {}))["data"]["about"] == []
-    await T.mem_remember(ctx(p, "req-rec-000000001"), {"text": "他爱喝绿茶"})
+    await T.mem_remember(ctx(p, "req-rec-000000001"), {"text": "他爱喝绿茶", "category": "habit"})
     r = await T.mem_recall(ctx(p), {"query": "绿茶", "limit": 5})
     assert r["data"]["count"] == 1 and "绿茶" in r["data"]["items"][0]["text"]
-    assert (await T.mem_recall(ctx(p), {"query": "zzz"}))["say"]
+    await T._pull_task(p, T.mirror.state(p), force=True)
+    assert (await T.mem_recall(ctx(p), {"query": "zzz"}))["data"]["items"] == []
     opened = await T.mem_open(ctx(p), {})
     assert opened["data"]["habits"] and opened["as_of"]
 
@@ -104,9 +108,9 @@ async def test_submit_turn_for_keeps_only_patient_words(fake):
             {"role": "assistant", "text": "好的，记住了", "ts": "2026-11-18T09:00:03+08:00"},
             {"role": "user", "text": "PSA 0.05", "ts": "2026-11-18T09:00:10+08:00"}]
     r = await T.submit_turn_for(p, turn)
-    assert r["accepted"] and r["kept"] == 1 and r["dropped"] == 1
+    assert r["accepted"] and r["kept"] == 2 and r["dropped"] == 0
     lines = (await fake.list(p))["groups"]
-    assert [ln["text"] for v in lines.values() for ln in v] == ["我不吃辣"]
+    assert {ln["text"] for v in lines.values() for ln in v} == {"我不吃辣", "PSA 0.05"}
     r2 = await T.submit_turn_for(p, [{"role": "assistant", "text": "你好", "ts": "t"}])
     assert r2["accepted"] is False and r2["reason"] == "no_patient_words"
 
@@ -139,7 +143,7 @@ async def test_fake_async_pending_to_completed():
 async def test_fake_forget_by_pending_id_text_restore_and_subject_rule():
     f = M.FakeAdapter()
     r = await f.remember("F2", "他每天喝一杯温水", "habit", None, request_id="req-fake-0000002")
-    out = await f.forget("F2", None, "喝一杯温水")
+    out = await f.forget("F2", None, "他每天喝一杯温水")
     assert out["restorable"]
     assert (await f.list("F2"))["forgotten"][0]["restorable"]
     await f.restore("F2", out["line_id"])

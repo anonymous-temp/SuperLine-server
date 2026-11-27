@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from .. import clock, db, ids, ledger, profile
 from ..appapi import activity, confirmations, store
 from ..appapi.date_context import weekday
-from . import capacity
+from . import capacity, care_team
 
 HOLD_MINUTES = 30
 
@@ -29,7 +29,7 @@ def init():
 def reserved_slots(conn, day, now):
     # Read both states in one snapshot so a concurrent submission is counted once.
     rows = conn.execute(
-        """SELECT service, time, CASE WHEN service='clinic' THEN dept END AS doctor
+        """SELECT service, time, dept AS doctor
              FROM bookings WHERE date=? AND status='booked'
            UNION ALL
            SELECT json_extract(item.value, '$.service'), json_extract(item.value, '$.time'),
@@ -38,26 +38,34 @@ def reserved_slots(conn, day, now):
             WHERE status='held' AND expires_at>? AND json_extract(item.value, '$.date')=?""",
         (day, clock.real.iso(now), day),
     )
-    return Counter((row["service"], day, row["time"], row["doctor"]) for row in rows)
+    return Counter((row["service"], day, row["time"], row["doctor"] if capacity.is_clinic(row["service"]) else None)
+                   for row in rows)
 
 
 def make_item(service, day, time, doctor=None):
-    spec = capacity.SERVICES[service]
+    department = capacity.doctor_department(doctor)
+    spec = capacity.service_spec(service, department)
     item = {"service": service, "label": spec["label"], "date": day, "time": time,
             "place": spec["place"], "prep": spec["prep"]}
+    department = department or spec.get("department")
+    if department:
+        item.update(department=capacity.DEPARTMENTS[department]["name"], department_id=department)
     if doctor:
         item.update(doctor=doctor, doctor_name=capacity.DOCTORS[doctor]["name"])
     return item
 
 
-def slots(service, day, *, conn=None, now=None):
+def slots(service, day, *, department=None, doctor=None, conn=None, now=None):
     conn = conn or db.connect()
     now = now or clock.real.now()
     day = day.isoformat()
     taken = reserved_slots(conn, day, now)
-    doctors = list(capacity.DOCTORS) if service == "clinic" else [None]
+    spec = capacity.service_spec(service, department)
+    if not spec:
+        return []
+    doctors = capacity.clinic_doctors(department, doctor) if capacity.is_clinic(service) else [None]
     result = []
-    for time in capacity.SERVICES[service]["times"]:
+    for time in spec["times"]:
         for doctor in doctors:
             item = make_item(service, day, time, doctor)
             left = capacity.available(item, taken[capacity.slot_key(item)], now=now)
@@ -79,31 +87,31 @@ def slot_label(day, time, today):
     return f"{day_label(day, today)} {time}"
 
 
-def _slot_error(service, day, time, doctor, options, *, conn, now):
-    reason = capacity.closed_reason(day, service, doctor)
+def _slot_error(service, day, time, department, doctor, options, *, conn, now):
+    reason = capacity.closed_reason(day, service, doctor, department=department)
+    half = capacity.half_day(time)
     if not reason:
         if day < now.date() or (day == now.date() and time <= now.strftime("%H:%M")):
             reason = "这个时间已经过了。"
-        elif time not in capacity.SERVICES[service]["times"]:
+        elif time not in capacity.service_spec(service, department)["times"]:
             reason = "这个时间约不了。"
-        elif doctor and capacity.DOCTORS[doctor]["hours"].get(day.weekday()) != ("am" if time < "12:00" else "pm"):
+        elif doctor and capacity.clinic_hours(day, doctor) != half:
             reason = "这位医生这个时间不出诊。"
-        elif service == "clinic" and not doctor and not capacity.clinic_half_day(day, time):
-            # No urology doctor sits this half-day: say so instead of "fully booked".
-            reason = f"{weekday(day)}{'上午' if time < '12:00' else '下午'}泌尿外科不出诊，没有号。"
+        elif capacity.is_clinic(service) and not any(
+                capacity.clinic_hours(day, key) == half for key in capacity.clinic_doctors(department)):
+            name = capacity.DEPARTMENTS[department]["name"]
+            reason = f"{weekday(day)}{'上午' if half == 'am' else '下午'}{name}不出诊，没有号。"
         else:
             reason = "这个时间约满了。"
     alternatives = []
     start = max(day, now.date())
     for offset in range(15):
         when = start + timedelta(days=offset)
-        candidates = options if when == day else slots(service, when, conn=conn, now=now)
+        candidates = options if when == day else slots(service, when, department=department, doctor=doctor, conn=conn, now=now)
         if when == day and len(time) == 5 and time[2] == ":" and (time[:2] + time[3:]).isdigit():
             requested = int(time[:2]) * 60 + int(time[3:])
             candidates = sorted(candidates, key=lambda item: abs(capacity.minutes(item["time"]) - requested))
         for item in candidates:
-            if doctor and item.get("doctor") != doctor:
-                continue
             slot = {key: item[key] for key in ("date", "time")}
             if slot not in alternatives:
                 alternatives.append(slot)
@@ -135,8 +143,7 @@ def proposal(patient, ref, *, conn=None):
 
 
 def _booking_title(items, placed):
-    names = {"lab": "抽血", "inject": "打针", "clinic": "复诊"}
-    label = "、".join(dict.fromkeys(names[item["service"]] for item in items))
+    label = "、".join(dict.fromkeys(capacity.SERVICES[item["service"]]["label"] for item in items))
     return f"约好了 · {label}" if placed else f"约{label} · 等你点同意"
 
 
@@ -156,18 +163,16 @@ def propose(patient, args):
             if (service, day, time) in chosen:
                 raise ledger.RuleError("invalid_argument", f"{when.isoformat()} {name} 的预约时段有重复",
                                        date=when.isoformat(), weekday=name)
-            options = slots(service, when, conn=conn, now=now)
-            doctor = None
-            if service == "clinic" and req.get("dept") not in (None, "", "泌尿外科", "泌尿外科门诊"):
-                dept = req["dept"]
-                doctor = next((key for key, spec in capacity.DOCTORS.items() if dept in (key, spec["name"])), None)
-                if not doctor:
-                    raise ledger.RuleError("invalid_argument", f"{when.isoformat()} {name}，没有找到这位门诊医生。",
+            department, doctor = None, None
+            if capacity.is_clinic(service):
+                department, doctor, clinics = care_team.select(patient, dept=req.get("dept"), doctor=req.get("doctor"))
+                if not department:
+                    raise ledger.RuleError("invalid_argument", care_team.CHOICE_MESSAGE, clinic_choices=clinics,
                                            date=when.isoformat(), weekday=name)
-                options = [item for item in options if item["doctor"] == doctor]
+            options = slots(service, when, department=department, doctor=doctor, conn=conn, now=now)
             choices = [item for item in options if item["time"] == time]
             if not choices:
-                raise _slot_error(service, when, time, doctor, options, conn=conn, now=now)
+                raise _slot_error(service, when, time, department, doctor, options, conn=conn, now=now)
             item = choices[0]
             item.pop("remaining")
             item["weekday"] = name
@@ -200,18 +205,18 @@ def submit(patient, args):
         for item in draft["items"]:
             booking_id = "LJ" + secrets.token_hex(6).upper()
             booking_ids.append(booking_id)
-            dept = item.get("doctor") if item["service"] == "clinic" else item["label"]
+            dept = item.get("doctor") or item["label"]
             conn.execute("INSERT INTO bookings VALUES (?,?,?,?,?,?,'booked',?,?)",
                          (booking_id, patient, item["service"], dept, item["date"], item["time"], ref, clock.real.iso()))
             target = ({"target": {"type": "doctor", "id": item["doctor"]}} if "doctor" in item else {})
             ledger.store_batch(conn, effects, patient, {"x_booking": booking_id}, None, "booking", source_ref=booking_id,
-                               event_data={"type": "booked", "dept": item["label"], "date": item["date"]},
+                               event_data={"type": "booked", "dept": item.get("department", item["label"]), "date": item["date"]},
                                event_extra=target)
         conn.execute("UPDATE proposals SET status='submitted',booking_ids=? WHERE id=?",
                      (json.dumps(booking_ids), ref))
         receipt = {
-            "what": "临江医院约好了", "when": f"{draft['items'][0]['date']} {draft['items'][0]['time']}",
-            "where": "临江医院", "booking_id": booking_ids[0], "booking_ids": booking_ids,
+            "what": f"{capacity.HOSPITAL_NAME}约好了", "when": f"{draft['items'][0]['date']} {draft['items'][0]['time']}",
+            "where": capacity.HOSPITAL_NAME, "booking_id": booking_ids[0], "booking_ids": booking_ids,
             "reminders": [item["prep"] for item in draft["items"]], "items": draft["items"],
         }
         title = _booking_title(draft["items"], True)
@@ -228,13 +233,26 @@ def submit(patient, args):
             card = store.create_card(patient, "confirm.booking", title, data, conn=conn)
         effects.append({"kind": "xiaoyin.task_done", "source": "app", "actor": {"type": "xiaoyin", "id": "xiaoyin"},
                         "target": {"type": "patient", "id": patient}, "data": {"task": "booking", "receipt_card": card},
-                        "text": "小茵已提交临江医院预约。"})
+                        "text": f"小茵已提交{capacity.HOSPITAL_NAME}预约。"})
         return {"data": {"proposal_id": ref, "booking_ids": booking_ids, "status": "submitted"},
                 "card": card, "say": "约好了，记得按时去。"}
 
     result = ledger.write(patient, args["request_id"], "booking_submit", operation, arguments=args)
     activity.refresh(patient)
     return result
+
+
+def booking_spec(row):
+    service = row["service"]
+    if service not in capacity.SERVICES:
+        return {"label": service}
+    return capacity.service_spec(service, capacity.doctor_department(row["dept"])) or capacity.SERVICES[service]
+
+
+def booking_label(row):
+    label = booking_spec(row)["label"]
+    doctor = capacity.DOCTORS.get(row["dept"]) if capacity.is_clinic(row["service"]) else None
+    return f"{label} · {doctor['name']}" if doctor else label
 
 
 def list_bookings(patient, *, status=None):

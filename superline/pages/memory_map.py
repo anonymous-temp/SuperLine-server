@@ -29,7 +29,7 @@ from starlette.routing import Route
 from .. import auth, bus, clock, db, ids, ledger, points
 from ..appapi.auth import PRIVATE, with_operator_cookie
 from ..config import ROOT
-from ..hospital import capacity
+from ..hospital import bookings, capacity
 from ..integrations import trials_catalogue
 from ..integrations.matching import JobStore
 from .. import profile
@@ -260,7 +260,7 @@ def _doctor(doc: _Map, key: str | None, at: str | None) -> str | None:
 def _add_bookings(doc: _Map, patient: str, now: datetime) -> None:
     conn = db.connect()
     for row in conn.execute("SELECT id,service,dept,date,time,status,created_at FROM bookings WHERE patient=?", (patient,)):
-        service = capacity.SERVICES.get(row["service"], {})
+        service = bookings.booking_spec(row)
         label = f"{service.get('label') or row['service']} · {row['date']} {row['time']}"
         created = _iso(row["created_at"])
         node_id = f"booking:{row['id']}"

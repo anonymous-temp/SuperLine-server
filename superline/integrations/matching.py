@@ -710,6 +710,31 @@ def _json(r: httpx.Response):
         return {}
 
 
+def _events(response: httpx.Response):
+    """Read the event API's JSON envelope or complete stream frames."""
+    try:
+        data = response.json()
+    except ValueError:
+        for line in response.iter_lines():
+            payload = line.removeprefix("data:").strip()
+            if not payload.startswith("{"):
+                continue
+            try:
+                yield json.loads(payload)
+            except ValueError:
+                continue
+        return
+    if isinstance(data, dict):
+        data = data.get("data", data)
+    if isinstance(data, list):
+        yield from data
+    elif isinstance(data, dict):
+        if isinstance(data.get("events"), list):
+            yield from data["events"]
+        else:
+            yield data
+
+
 def _code(r: httpx.Response) -> str | None:
     j = _json(r)
     return j.get("code") if isinstance(j, dict) else None
@@ -729,12 +754,8 @@ def _response_id(data):
 
 
 def _is_project_limit(exc: MatchFailed) -> bool:
-    if exc.code in {"project_limit", "project_limit_exceeded", "project_limit_reached",
-                    "project_quota_exceeded", "too_many_projects", "max_projects_reached"}:
-        return True
-    message = exc.message.casefold()
-    return (bool(re.search(r"too many projects|projects?.{0,25}(?:limit|quota)|(?:limit|maximum).{0,25}projects?", message))
-            or ("项目" in message and any(word in message for word in ("已满", "上限", "最多", "最大"))))
+    return exc.code in {"project_limit", "project_limit_exceeded", "project_limit_reached",
+                        "project_quota_exceeded", "too_many_projects", "max_projects_reached"}
 
 
 # ---------------------------------------------------------------- the platform conversation
@@ -778,21 +799,20 @@ class PlatformExecutor:
         self.outage_timeout_s = outage_timeout_s
         self.grace_polls, self.session_retry_s, self.plugin_step_s = grace_polls, session_retry_s, plugin_step_s
         self.on_report = on_report                  # e.g. keep the raw report next to a live check
-        self.project_per_job = os.environ.get("SUPERLINE_MATCH_PROJECT_PER_JOB", "1") == "1"
-        self._stopped_shared: str | None = None
+        self._stopped_legacy: set[str] = set()
 
     async def execute(self, ctx: JobContext) -> dict:
         c = self.client
         project_id = ctx.job.get("project_id")
         isolated = ctx.job["progress"].get("isolated_project", False)
-        if project_id and not isolated and ctx.job["progress"].get("project_owner") != ctx.patient:
+        if project_id and not isolated:
             # Resume a legacy shared job in its own project and session.
-            ctx.store.track_project(PROJECT_NAME, ctx.job_id, project_id, delete_project=False)
-            self._reset_attempt(ctx, isolated=True)
+            ctx.store.track_project(f"{PROJECT_NAME}-{project_id}", ctx.job_id, project_id, delete_project=False)
+            self._reset_attempt(ctx)
             project_id = None
         elif ctx.job.get("phase") == "failed" and isolated:
             # An operator can reopen a failed job after its old project has already been retired.
-            self._reset_attempt(ctx, isolated=True)
+            self._reset_attempt(ctx)
             project_id = None
         if not project_id:
             me = response_object(await c.request("GET", "/api/me", where="check_features", project_scoped=False))
@@ -805,9 +825,6 @@ class PlatformExecutor:
         while True:
             c.project = project_id
             progress = ctx.job["progress"]
-            isolated = progress.get("isolated_project", False)
-            if self.project_per_job and not isolated:
-                ctx.store.track_project(PROJECT_NAME, ctx.job_id, project_id, delete_project=False)
             session_id = ctx.job.get("session_id")
             if not session_id:
                 await self._require_stopped(ctx.store)
@@ -822,23 +839,19 @@ class PlatformExecutor:
                 retried = progress.get("runtime_retried", (ctx.job.get("dispatch_id") or "").endswith("-2"))
                 if e.code != "runtime_session_error" or retried:
                     raise
-                if isolated or self.project_per_job:
-                    # Detach first so cleanup can retire this attempt across a process restart.
-                    self._reset_attempt(ctx, isolated=True, runtime_retried=True)
-                    project_id = await self._project(ctx)
-                else:
-                    await self._restart_runtime(project_id)
-                    self._reset_attempt(ctx, isolated=False, runtime_retried=True)
+                # Detach first so cleanup can retire this attempt across a process restart.
+                self._reset_attempt(ctx, runtime_retried=True)
+                project_id = await self._project(ctx)
                 continue
             return await self._read(ctx, session_id)
 
     @staticmethod
-    def _reset_attempt(ctx: JobContext, *, isolated: bool, runtime_retried: bool = False) -> None:
-        ctx.save(project_id=None if isolated else ctx.job["project_id"], session_id=None, run_id=None,
-                 dispatch_id=None, phase="queued" if isolated else "project", round=0, error=None,
+    def _reset_attempt(ctx: JobContext, *, runtime_retried: bool = False) -> None:
+        ctx.save(project_id=None, session_id=None, run_id=None,
+                 dispatch_id=None, phase="queued", round=0, error=None,
                  progress={"started_wall": ctx.job["progress"].get("started_wall"),
                            "attempt": ctx.job["progress"].get("attempt", 1) + 1,
-                           "isolated_project": isolated, "runtime_retried": runtime_retried})
+                           "isolated_project": True, "runtime_retried": runtime_retried})
 
     async def _stop_runtime(self, project_id: str) -> None:
         try:
@@ -847,13 +860,6 @@ class PlatformExecutor:
         except MatchFailed as exc:
             if exc.code not in {"project_not_found", "runtime_not_found", "runtime_not_running"}:
                 raise
-
-    async def _restart_runtime(self, project_id: str) -> None:
-        try:
-            await self._stop_runtime(project_id)
-        except MatchFailed:
-            pass
-        await self.sleep(self.session_retry_s)
 
     async def cleanup_pending(self, store: JobStore) -> bool:
         all_stopped = True
@@ -888,7 +894,7 @@ class PlatformExecutor:
                     log.warning("match project %s delete_project failed: %s", pid, exc)
                     continue
             else:
-                self._stopped_shared = pid
+                self._stopped_legacy.add(pid)
             store.forget_project(name)
         return all_stopped
 
@@ -911,16 +917,14 @@ class PlatformExecutor:
     def _find_project(rows: list[dict], name: str) -> dict | None:
         return next((p for p in rows if p["name"] == name and not p.get("archivedAt")), None)
 
-    async def _create_project(self, ctx: JobContext, name: str, *, isolated: bool) -> dict:
+    async def _create_project(self, ctx: JobContext, name: str) -> dict:
         for attempt in (1, 2):
             try:
-                if isolated:
-                    ctx.store.track_project(name, ctx.job_id)
+                ctx.store.track_project(name, ctx.job_id)
                 response = await self.client.request("POST", "/api/projects", where="create_project",
                                                      json_body={"name": name}, project_scoped=False)
                 project = response_object(response)
-                if isolated:
-                    ctx.store.track_project(name, ctx.job_id, _response_id(project))
+                ctx.store.track_project(name, ctx.job_id, _response_id(project))
                 return project
             except MatchFailed as exc:
                 if not _is_project_limit(exc):
@@ -932,19 +936,17 @@ class PlatformExecutor:
     async def _project(self, ctx: JobContext) -> str:
         await self._require_stopped(ctx.store)
         progress = ctx.job["progress"]
-        isolated = progress.get("isolated_project", self.project_per_job)
         attempt = progress.get("attempt", 1)
-        name = f"{PROJECT_NAME}-{ctx.patient}"
         rows = await self._projects()
-        if isolated:
-            shared = self._find_project(rows, PROJECT_NAME)
-            if shared and (shared_id := _response_id(shared)) != self._stopped_shared:
-                ctx.store.track_project(PROJECT_NAME, ctx.job_id, shared_id, delete_project=False)
-                await self._require_stopped(ctx.store)
-            name = f"superline-match-{ctx.job_id}" + (f"-{attempt}" if attempt > 1 else "")
+        for legacy_name in (PROJECT_NAME, f"{PROJECT_NAME}-{ctx.patient}"):
+            legacy = self._find_project(rows, legacy_name)
+            if legacy and (legacy_id := _response_id(legacy)) not in self._stopped_legacy:
+                ctx.store.track_project(f"{PROJECT_NAME}-{legacy_id}", ctx.job_id, legacy_id, delete_project=False)
+        await self._require_stopped(ctx.store)
+        name = f"superline-match-{ctx.job_id}" + (f"-{attempt}" if attempt > 1 else "")
         found = self._find_project(rows, name)
         if found is None:
-            creating = asyncio.create_task(self._create_project(ctx, name, isolated=isolated))
+            creating = asyncio.create_task(self._create_project(ctx, name))
             try:
                 found = await asyncio.shield(creating)
             except asyncio.CancelledError:
@@ -952,10 +954,9 @@ class PlatformExecutor:
                 await asyncio.gather(creating, return_exceptions=True)
                 raise
         pid = _response_id(found)
-        if isolated:
-            ctx.store.track_project(name, ctx.job_id, pid)
+        ctx.store.track_project(name, ctx.job_id, pid)
         ctx.save(project_id=pid, phase="project",
-                 progress={**progress, "attempt": attempt, "isolated_project": isolated, "project_owner": ctx.patient})
+                 progress={**progress, "attempt": attempt, "isolated_project": True, "project_owner": ctx.patient})
         return pid
 
     async def _session(self, ctx: JobContext, project_id: str) -> str:
@@ -1134,8 +1135,7 @@ class PlatformExecutor:
     async def _answer_questions(self, ctx: JobContext, runs: list[dict], deadline) -> None:
         """Run was told not to ask; if it asks anyway answer once per question with 'treat as missing'."""
         for r in runs:
-            s = _status(r)
-            if not any(w in s for w in ("question", "input", "waiting", "needs")):
+            if _status(r) not in {"waiting_for_question", "waiting_for_input", "needs_input"}:
                 continue
             rid = str(r.get("id"))
             try:
@@ -1146,8 +1146,12 @@ class PlatformExecutor:
                 if exc.code == "run_timeout":
                     raise
                 continue
-            for m in re.finditer(r'"id"\s*:\s*"?([\w:-]+)"?[^{}]*?"type"\s*:\s*"question/requested"|"type"\s*:\s*"question/requested"[^{}]*?"id"\s*:\s*"?([\w:-]+)"?', resp.text):
-                eid = m.group(1) or m.group(2)
+            for event in _events(resp):
+                if not isinstance(event, dict) or event.get("type") != "question/requested":
+                    continue
+                eid = str(event.get("id") or "")
+                if not re.fullmatch(r"[A-Za-z0-9_:-]+", eid):
+                    continue
                 done = ctx.job["progress"].setdefault("answered", [])
                 if eid in done:
                     continue

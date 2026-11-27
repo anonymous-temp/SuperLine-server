@@ -44,7 +44,8 @@ async def test_prescreen_lists_uncertain_trials_with_unknowns_and_notice(env):
     res = await T.trial_prescreen(CTX, {})
     d = res["data"]
     assert d["trials"] and all(t["fit"] in ("可能符合", "还说不准") for t in d["trials"])
-    assert size(res) <= 3500 and NOTICE in d["notice"]
+    assert 0 < len(d["trials"]) < d["matching_total"] and d["next_cursor"] == len(d["trials"])
+    assert NOTICE in d["notice"]
     first = d["trials"][0]
     assert first["unknown"] and first["trial_id"] and first["url"].startswith("https://")
     assert all(t["fit_status"] == "unknown" and t["assessment_status"] == "待判定" for t in d["trials"])
@@ -97,7 +98,7 @@ async def test_full_flow_start_result_notify(env):
     done = await T.trial_match_result(CTX, {"trial_id": "NCT04972669"})
     run = done["data"]["runs"][0]
     assert run["status"] == "done" and run["verdict"] == "ineligible" and run["counts"]["not_met"] >= 1
-    assert run["notice"] == NOTICE and size(done) <= 3500
+    assert run["notice"] == NOTICE and len(run["criteria"]) == run["counts"]["total"]
     # Blockers first, followed by unknowns and passes.
     verdicts = [c["verdict"] for c in run["criteria"]]
     rank = {"不符合": 0, "碰到排除条件": 0, "还说不准": 1, "符合": 2, "没碰到排除条件": 2}
@@ -166,7 +167,7 @@ async def test_result_with_no_runs(env):
     assert r["data"]["runs"] == [] and "还没一条条核对过" in r["say"]
 
 
-async def test_big_result_is_compacted_under_the_limit(env):
+async def test_big_result_keeps_every_criterion_and_its_evidence(env):
     long = [{"id": f"c{i}", "text": "x" * 300, "kind": "inclusion", "verdict": "met" if i % 2 else "uncertain", "effect": "pass",
              "evidence": "y" * 300, "needs": "z" * 100} for i in range(40)]
     store = env.ad.service.store
@@ -174,7 +175,9 @@ async def test_big_result_is_compacted_under_the_limit(env):
     store.update(jid, status="done", finished=True, result={"status": "done", "verdict": "uncertain", "criteria": long,
                                                            "counts": {"met": 20, "not_met": 0, "uncertain": 20}, "finished_at": clock.iso()})
     r = await T.trial_match_result(CTX, {"trial_id": "NCT04972669"})
-    assert size(r) <= 3500
+    criteria = r["data"]["runs"][0]["criteria"]
+    assert len(criteria) == 40 and size(r) > 3500
+    assert all(row["text"] == "x" * 300 and row["reason"] == "y" * 300 for row in criteria)
 
 
 async def test_views(env):
@@ -195,7 +198,7 @@ async def test_views(env):
     consent = cat.consent_summary(mine["trial_id"], env.ad.service.store)
     assert consent["title"] == mine["title"] == mine["match"]["title"]
     assert mine["title"][:24] in env.inbox.messages[-1]["speak"]
-    assert "你的病情要点" in consent["what_happens"]
+    assert "病情要点" in consent["what_happens"] and "不带名字" in consent["what_happens"]
     assert next(x for x in T.orbit_trials(ZHOU) if x["trial_id"] == "NCT04972669")["status"] == "match_ineligible"
     assert T.patient_card_trials(ZHOU)["matches"][0]["verdict"] == "ineligible"
 

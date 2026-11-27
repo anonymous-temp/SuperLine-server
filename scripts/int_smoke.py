@@ -14,7 +14,8 @@ import httpx
 import uvicorn
 
 ROOT = Path(__file__).resolve().parents[1]
-PATIENT = "P000043"
+SMOKE_PATIENT_NUMBER = 1
+PATIENT = f"P{SMOKE_PATIENT_NUMBER:06d}"
 PERSON = "/api/v1/patients/" + PATIENT
 DEVICE = {"Authorization": "Bearer smoke-device"}
 OPERATOR = {"Cookie": "sl_op=smoke-operator"}
@@ -31,10 +32,10 @@ def step(label):
     print(f"PASS {label} ({perf_counter() - start:.3f}s)", flush=True)
 
 
-def zhou_star(content):
+def smoke_patient_star(content):
     magic, version, count, stride = struct.unpack_from("<4I", content)
     assert (magic, version, stride) == (0x534C5354, 1, 20) and len(content) == 16 + count * stride
-    return next(row for row in struct.iter_unpack("<3fIBBH", content[16:]) if row[3] == 43)
+    return next(row for row in struct.iter_unpack("<3fIBBH", content[16:]) if row[3] == SMOKE_PATIENT_NUMBER)
 
 
 async def walk(client):
@@ -57,15 +58,15 @@ async def walk(client):
     with step("healthz"):
         health = await get("/healthz", {})
         assert health["ok"] and health["today"] == "2026-11-18"
-    with step("MCP initialize + tools/list (34)"):
+    with step("MCP initialize + tools/list"):
         assert (await rpc("initialize"))["capabilities"]["tools"] == {}
         catalogue = (await rpc("tools/list"))["tools"]
-        assert catalogue == json.loads((ROOT / "contracts/tools.json").read_text())["tools"] and len(catalogue) == 34
-    with step("checkin -> SSE, levels, portrait, star P000043"):
+        assert catalogue == json.loads((ROOT / "contracts/tools.json").read_text())["tools"]
+    with step(f"checkin -> SSE, levels, portrait, star {PATIENT}"):
         before = await get("/api/v1/snapshot")
         assert before["totals"]["patients"] == 20000
         stars = "/api/v1/stars/overview.bin"
-        prior_star = zhou_star((await client.get(stars, headers=OPERATOR)).raise_for_status().content)
+        prior_star = smoke_patient_star((await client.get(stars, headers=OPERATOR)).raise_for_status().content)
         checkin = await tool("checkin", {"pads": 8, "request_id": "smoke-checkin"})
         assert checkin["data"]["recorded"]
         async with asyncio.timeout(10), client.stream(
@@ -85,7 +86,7 @@ async def walk(client):
         assert batch["levels"] != before["levels"] and batch["counts"]["point_639"]["sum"] > 0
         after = await get("/api/v1/portrait")
         assert after["counts"]["point_639"]["sum"] != before["counts"]["point_639"]["sum"]
-        star = zhou_star((await client.get(stars, headers=OPERATOR)).raise_for_status().content)
+        star = smoke_patient_star((await client.get(stars, headers=OPERATOR)).raise_for_status().content)
         assert star[4] == 4 and star[:3] != prior_star[:3]
         delta = next(row["sum"] for row in hit["counts"] if row["point"] == "point_639")
         print(f"  SSE {PATIENT}: level {prior_star[4]} -> {star[4]}, point_639 sum delta {delta:+g}")
@@ -133,7 +134,7 @@ async def walk(client):
     with step("layout + overview.bin magic"):
         layout = await get("/api/v1/layout")
         assert layout["trial_stars"] and sum(c["count"] for c in layout["clusters"]) == 20000
-        zhou_star((await client.get(stars, headers=OPERATOR)).raise_for_status().content)
+        smoke_patient_star((await client.get(stars, headers=OPERATOR)).raise_for_status().content)
     with step("patient card + orbit"):
         person, orbit = await get(PERSON), await get(PERSON + "/orbit")
         for view in (person, orbit):

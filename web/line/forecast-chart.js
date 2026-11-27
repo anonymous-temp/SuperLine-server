@@ -98,7 +98,7 @@ export class ForecastChart {
     ctx.fillStyle = '#d8bd7e';
     const { outcome, goal } = this.meta.disease || {};
     const axis = [outcome?.zh, outcome?.unit].filter(Boolean).join(' · ');
-    ctx.fillText(axis ? `${axis}（估计）` : '估计值', left, 12 * ratio);
+    ctx.fillText(axis || '数值', left, 12 * ratio);
 
     const fade = this.fadeAt == null ? 0 : Math.max(0, Math.min(1, (time - this.fadeAt) / FADE_MS));
     if (this.hasValues) {

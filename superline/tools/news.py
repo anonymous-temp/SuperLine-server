@@ -46,7 +46,7 @@ async def news_for_me(ctx, args: dict) -> dict:
         if items[-1].get("card"):
             res["card"] = items[-1]["card"]
     else:
-        general = frontier.general_articles()[:3]
+        general = frontier.fallback_articles(ctx.patient)[:3]
         res["data"]["items"] = frontier.news_tool_items(general)
         res["say"] = "今天还没有个人推送。这里是近期公开的前沿动态。" if general else "暂时没有可展示的新进展。"
     return res

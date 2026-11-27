@@ -111,7 +111,7 @@ def test_reset_clears_match_jobs_but_keeps_platform_cleanup(client, monkeypatch)
     open_foryou(client)
     assert {run["job_id"] for run in patient_matches(client)} == {queued, running}
 
-    assert client.post("/admin/reset", data={"patient": "P000043"}, headers=OPERATOR).is_success
+    assert client.post("/admin/patients/P000043/reseed", json={"seed": None}, headers=OPERATOR).is_success
     client.portal.call(service.wait_idle, 5)
     assert cancelled.is_set()
     assert patient_matches(client) == []

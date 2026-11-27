@@ -20,7 +20,7 @@ def patient_num(pid: str) -> int:
 
 
 def from_cohort(cid: str) -> str:
-    """Cohort id P043 → population id P000043."""
+    """Expand a short cohort identifier to the population identifier format."""
     return patient(int(cid.lstrip("P")))
 
 

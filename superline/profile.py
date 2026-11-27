@@ -10,9 +10,9 @@ from __future__ import annotations
 import hmac
 import json
 
-from . import clock, db, ids
+from . import clock, db, ids, points
 
-KEYS = {"forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login"}
+KEYS = {"forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login", "care_team"}
 SCALE_IDS = ("ICIQ", "EPIC26", "SSRS", "PFMT")
 ACTION_KINDS = {"camera", "fill", "send"}
 SCHEMA = """CREATE TABLE IF NOT EXISTS patient_profile (
@@ -60,6 +60,10 @@ def _check(key, value):
         if drug is not None and (not isinstance(drug, str) or len(drug) > 40):
             raise ProfileError("injection drug must be a short string")
         return {"every_days": days, "drug": drug}
+    if key == "care_team":
+        if value != [] and not points.valid_care_team(value):
+            raise ProfileError("care_team needs entries with department and optional doctor")
+        return value
     if key == "hospital_login":
         if (not isinstance(value, dict) or not isinstance(value.get("card"), str) or not isinstance(value.get("name"), str)
                 or not value["card"].strip() or not value["name"].strip() or len(value["card"]) > 20 or len(value["name"]) > 30):
@@ -98,13 +102,13 @@ def hospital_patient(card: str, name: str) -> str | None:
     """The patient whose simulated-hospital login (profile record) matches this card number and name."""
     card, name = "".join((card or "").split()), (name or "").strip()
     rows = _conn().execute("SELECT patient, value_json FROM patient_profile WHERE key='hospital_login'").fetchall()
-    found = None
+    found = []
     for row in rows:
         login = json.loads(row["value_json"])
         if hmac.compare_digest(login["card"].encode(), card.encode()) & hmac.compare_digest(
                 login["name"].encode(), name.encode()):
-            found = row["patient"]
-    return found
+            found.append(row["patient"])
+    return found[0] if len(found) == 1 else None
 
 
 def address_as(patient: str) -> str | None:

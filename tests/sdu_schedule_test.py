@@ -28,8 +28,8 @@ def test_date_context_from_shanghai_clock(client, wall_clock, day, weekday, next
     for result in (snapshot, call(client, "patient_snapshot")["data"],
                    call(client, "health_overview")["data"]["snapshot"]):
         assert result["text"].splitlines()[:16] == [f"现在是 {day} 08:00（星期{weekday}）。", "未来14天日期表", *lines]
-        assert len(result["text"]) <= 600
-    assert "日期按日期表，不自己推算" in bootstrap["medical_layer"]["persona"]
+        assert result["as_of"].startswith(day)
+    assert "日期表" in bootstrap["medical_layer"]["persona"]
     assert bootstrap["assistant"]["persona_prompt"] == bootstrap["medical_layer"]["persona"]
 
 
@@ -68,7 +68,7 @@ def test_successful_proposal_echoes_each_date_and_weekday(client, wall_clock):
 def test_alternatives_are_a_subset_after_hold_and_submission(client, wall_clock, day, weekday, service, unavailable, extra):
     wall_clock.set("2026-11-21T08:00:00+08:00")
     item = {"service": service, "date": day, "time": "09:00", **extra}
-    params = {"date": day, "services": [service]}
+    params = {"date": day, "services": [service], **extra}
     before = call(client, "sched_constraints", params)
     assert "09:00" in before["data"]["available_times"][service]
     assert (before["data"]["date"], before["data"]["weekday"]) == (day, weekday)

@@ -1,9 +1,9 @@
 """Delete everything one patient owns in a Super-Line database: every table with a patient column (found from the
 schema), their child rows keyed by trial job or uploaded document, and the upload files.
 
-    python scripts/purge_patient.py P000043 --db /root/superline/var/superline.db --dry-run
-    python scripts/purge_patient.py P000043 --db /root/superline/var/superline.db
-    python scripts/purge_patient.py P000043 --db ... --platform-memory   # also delete his platform memory subject
+    python scripts/purge_patient.py PATIENT_ID --db /root/superline/var/superline.db --dry-run
+    python scripts/purge_patient.py PATIENT_ID --db /root/superline/var/superline.db
+    python scripts/purge_patient.py PATIENT_ID --db ... --platform-memory   # also delete his platform memory subject
 
 Prints the row count per table. Without --db it uses the configured service database (SUPERLINE_HOME). Restart the
 service afterwards: its in-process caches (memory mirror contexts, population arrays) still hold the old rows until
@@ -49,7 +49,7 @@ def main(argv=None) -> int:
     parser.add_argument("--platform-memory", action="store_true", help="also delete the patient's platform memory subject")
     args = parser.parse_args(argv)
     if not ids.PATIENT_RE.fullmatch(args.patient):
-        parser.error("patient id must look like P000043")
+        parser.error("patient id must be P followed by six digits")
     if args.db is None:
         from superline.config import CONFIG
 

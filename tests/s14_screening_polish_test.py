@@ -30,7 +30,7 @@ async def test_screening_uses_known_facts_retries_invalid_grounding_and_replaces
     facts_hash = screening.digest(facts)
     previous_key = screening.digest([1, row["last_update"], screening.digest(criteria), facts_hash])
     store.save_assessment("P000043", row["trial_id"], previous_key, {"what": "旧的初筛", "assessment": []})
-    assert trials_v2.make_card(row, store=store, facts_hash=facts_hash)["assessment"] is None
+    assert trials_v2.make_card(row, store=store, patient="P000043", facts_hash=facts_hash)["assessment"] is None
 
     attempts = 0
 
@@ -39,7 +39,7 @@ async def test_screening_uses_known_facts_retries_invalid_grounding_and_replaces
         attempts += 1
         prompt, payload = (message["content"] for message in json.loads(request.content)["messages"])
         for rule in ("diagnosis", "stage", "surgery", "medication", "dates", "not_met", "uncertain",
-                     "planned radical prostatectomy", "bladder cancer", "exclusion"):
+                     "planned and still pending", "condition under study", "exclusion"):
             assert rule in prompt
         assert json.loads(payload)["facts"] == [{"id": 1, **facts[0]}, {"id": 2, **facts[1]}]
         rows = [
@@ -55,12 +55,13 @@ async def test_screening_uses_known_facts_retries_invalid_grounding_and_replaces
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
         model = screening.Model(http, "fixture-key")
-        report = await screening.enrich(store, model, tasks=("screen",), facts=facts)
+        report = await screening.enrich(store, model, tasks=("screen",), facts=facts, patient="P000043")
         assert report["assessed"] == 1
-        await screening.enrich(store, model, tasks=("screen",), facts=facts)
+        await screening.enrich(store, model, tasks=("screen",), facts=facts, patient="P000043")
     assert attempts == 2
-    assert store.assessment("P000043", row["trial_id"], previous_key) is None
-    card = trials_v2.make_card(row, store=store, facts_hash=facts_hash)
+    assert store.assessment("P000043", row["trial_id"],
+                            screening.assessment_key(row, criteria, facts_hash)) is not None
+    card = trials_v2.make_card(row, store=store, patient="P000043", facts_hash=facts_hash)
     assert [(r["verdict"], r["effect"]) for r in card["assessment"]] == [
         ("not_met", "blocks"), ("not_met", "blocks"), ("uncertain", "unknown"), ("met", "blocks"),
     ]
@@ -72,27 +73,23 @@ def test_screening_plain_mentions_missing_information_once():
     result = {"what": "研究术后训练", "assessment": [{"effect": "unknown", "needs": "需补充近期感染检查"}]}
     status, _, plain, _, needs = trials_v2.view._state(row, result)
     assert status == "unknown" and needs == ["需补充近期感染检查"]
-    assert plain == "研究术后训练。能不能参加还说不准。还缺近期感染检查。"
+    assert plain == "研究术后训练。能不能参加还说不准。需补充近期感染检查。"
     result["assessment"][0]["needs"] = " 还需确认：近期感染检查。 "
-    assert trials_v2.view._state(row, result)[2] == plain
+    assert trials_v2.view._state(row, result)[2].count("近期感染检查") == 1
 
 
-def test_foryou_hides_bladder_trial_but_preserves_detail_and_prostate_cohort(client):
+def test_foryou_uses_assessments_and_keeps_unscreened_trials_unknown(client):
     url = urlsplit(client.get("/app/v1/page-link", params={"page": "foryou"}, headers=DEVICE).json()["url"])
     assert client.get(f"{url.path}?{url.query}").is_success
     cards = client.get("/m/api/foryou?all=trials").json()["trials"]
     visible = {card["trial_id"] for card in cards}
-    assert "NCT05067101" not in visible
+    assert next(card for card in cards if card["trial_id"] == "NCT05067101")["fit_status"] == "unknown"
     assert {"NCT04972669", "NCT07324798"} <= visible
     assert trials_v2.catalogue().get("NCT05067101")["conditions"] == ["Bladder Cancer"]
     assert call(client, "trial_match_result", {"trial_id": "NCT05067101"})["data"]["trial"]["trial_id"] == "NCT05067101"
-    assert not trials_v2.view.concerns_prostate_cancer({
-        "conditions": "Bladder cancer", "title_en": "Outcomes After Cystectomy and Prostatectomy",
-        "keywords": ["prostate cancer"],
-    })
     facts = screening.facts_for("P000043")
-    assert any(fact["date"] == "2026-08-23" and "根治性前列腺切除术" in str(fact["value"]) for fact in facts)
     assert any("腺癌" in str(fact["value"]) for fact in facts)
+    assert screening.facts_for("P400001") == []
 
 
 def test_upload_default_deadlines_and_retry_reasons(client, monkeypatch):

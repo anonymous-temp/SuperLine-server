@@ -65,6 +65,9 @@ def test_foryou_returns_ranked_30_day_news_with_push_flags(s1_home, wall):
             item("future", "前列腺癌术后", -1, wall),
             item("unrelated", "牙科新材料", 1, wall),
         ])
+        profile = frontier.profile_for(PATIENT)
+        frontier._save_col("fr:s56-higher", "relevance_json", {
+            frontier._relevance_key(profile, []): {"yes": True, "similar": False, "why": "有关"}})
         db.connect().execute("INSERT INTO frontier_pushes(patient,item_id,pushed_at) VALUES(?,?,?)",
                              (PATIENT, "fr:s56-lower", clock.real.iso()))
         get_page(client, "foryou")
@@ -215,7 +218,7 @@ def test_turn_with_requests_submits_filtered_episode_without_remember(s1_home, w
         await_stats(client, queued=0, succeeded=1)
         assert platform.episode_requests == [{
             "sessionId": "sl-P000043-20261120",
-            "messages": [{"role": "user", "text": text} for text in requests],
+            "messages": [{"role": "user", "text": text} for text in [*requests, "今天用了 2 片垫"]],
         }]
         assert platform.confirm_requests == ["cand-1"]
         assert platform.remember_requests == []

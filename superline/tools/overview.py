@@ -10,7 +10,6 @@ from . import care, memory_items, memory_mirror
 
 SCALE_NAMES = {"ICIQ": "ICIQ-SF", "EPIC26": "EPIC-26", "SSRS": "SSRS", "PFMT": "PFMT"}
 SCALE_TREND_POINTS = {"ICIQ": "point_631", "EPIC26": "point_643", "SSRS": "point_683", "PFMT": "point_716"}
-BOOKING_NAMES = {"lab": "抽血", "clinic": "复诊", "inject": "打针"}
 TRIAL_LABELS = {"eligible": "符合", "ineligible": "不符合", "uncertain": "还说不准"}
 DUE_WINDOW_DAYS = 7
 TREND_DAYS = 90
@@ -69,11 +68,12 @@ def reading_points(patient, now):
 
 def _appointments(patient, today):
     rows = db.connect().execute(
-        """SELECT service,date,time FROM bookings
+        """SELECT service,dept,date,time FROM bookings
             WHERE patient=? AND status='booked' AND date>=?
             ORDER BY date,time,id""", (patient, today.isoformat()),
     ).fetchall()
-    return [{**dict(row), "service": BOOKING_NAMES.get(row["service"], row["service"]), "source": "booking"} for row in rows]
+    return [{"service": bookings.booking_label(row), "date": row["date"], "time": row["time"], "source": "booking"}
+            for row in rows]
 
 
 def _scales(patient, now):

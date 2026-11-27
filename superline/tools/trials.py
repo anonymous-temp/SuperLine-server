@@ -494,9 +494,16 @@ def refresh_stored_review(patient, data):
     return _card_for(patient, job["trial_id"], history=history) or data
 
 
-def orbit_trials(patient: str, limit: int = 8) -> list[dict]:
+def _condition_codes(patient, disease):
+    from ..wm import recorded_disease_id, specs
+
+    disease = disease or recorded_disease_id(patient)
+    return specs.get(disease).raw.get("trial_conditions", ()) if disease else ()
+
+
+def orbit_trials(patient: str, limit: int = 8, *, disease=None) -> list[dict]:
     """Orbit-view segment entries for the star map: `category` is always `trial`."""
-    res = cat.prescreen_patient(patient)
+    res = cat.prescreen_patient(patient, conditions=_condition_codes(patient, disease))
     runs = _latest_runs(patient)
     out, extra = [], 0
     version = matching.review_facts_version(patient) if runs else None
@@ -515,9 +522,9 @@ def orbit_trials(patient: str, limit: int = 8) -> list[dict]:
     return out
 
 
-def patient_card_trials(patient: str) -> dict:
+def patient_card_trials(patient: str, *, disease=None) -> dict:
     """`trials` part of GET /api/v1/patients/{id} (operator person card)."""
-    res = cat.prescreen_patient(patient)
+    res = cat.prescreen_patient(patient, conditions=_condition_codes(patient, disease))
     runs = _latest_runs(patient)
     version = matching.review_facts_version(patient) if runs else None
     matches = []

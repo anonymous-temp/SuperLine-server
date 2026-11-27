@@ -46,7 +46,7 @@ def test_reminder_creation_time_and_replays_match_durable_row(client, wall_clock
 async def test_memory_acknowledgment_distinguishes_mirror_and_readable(s1_home, monkeypatch):
     adapter = FakeAdapter(delay_s=4)
     monkeypatch.setattr(memory, "_adapter", lambda: adapter)
-    text = {"text": "喜欢听京剧"}
+    text = {"text": "喜欢听京剧", "category": "habit"}
     try:
         first = await memory.mem_remember(ToolContext("P000043", "sds-memory-01"), text)
         assert first["data"]["status"] == "remembered" and first["data"]["save_stage"] == "local_accepted"

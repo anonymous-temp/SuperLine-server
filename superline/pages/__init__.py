@@ -168,7 +168,7 @@ def task_list(timeline):
                 if data["point"] not in ledger.LAB_POINTS:
                     continue
                 unit = point.unit if point else ""
-                name = "PSA" if data["point"] == "x_tpsa" else data["name"]
+                name = data["name"]
                 value = data["value"]
                 value = f"{value:g}" if isinstance(value, (float, int)) else str(value)
                 detail = f"{name} {value}"
@@ -245,10 +245,9 @@ async def memory_data(request):
     projected = memory_items.project(patient, data, hidden=True)
     visible = [line for line in projected if not line.get("forgotten")]
     archived = [line for line in projected if line.get("forgotten")]
-    archived_ids = {line["line_id"] for line in archived}
     data["forgotten"] += [{**line, "restorable": True} for line in archived]
-    for lines in data["groups"].values():
-        lines[:] = [line for line in lines if line["line_id"] not in archived_ids]
+    data["groups"] = {category: [line for line in visible if line["category"] == category]
+                      for category in data["groups"]}
     return data_response(request, {"ok": True, "patient": patient, **data,
                                    "items": await memory_groups.assign(patient, memory_items.public(visible)),
                                    "memory_enabled": memory_items.enabled(patient)})
@@ -362,7 +361,7 @@ async def foryou_data(request):
     try:
         news = frontier.foryou_view(patient)
         if not news:
-            news = frontier.general_articles()
+            news = frontier.fallback_articles(patient)
     except Exception:
         log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("新进展暂时打不开。")

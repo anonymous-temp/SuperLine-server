@@ -33,7 +33,8 @@
     "text": "有没有适合我的临床试验？"
    }
   ],
-  "forecast_spec": "nsclc_egfr_tki"
+  "forecast_spec": "nsclc_egfr_tki",
+  "care_team": [{"department": "肿瘤内科", "doctor": "沈慧敏"}]
  },
  "facts": [
   {

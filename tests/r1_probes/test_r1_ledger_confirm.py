@@ -97,27 +97,25 @@ def test_r1_d03_request_id_reused_by_another_tool_reports_success(client):
     assert ledger.latest(PATIENT, "x_pads")["value"] == 2
 
 
-def test_r1_d04_omitted_observed_at_silently_becomes_today(client):
-    """R1-D04: checkin/ledger_add default observed_at to today and the checkin result does not echo the date.
-    The patient says it happened yesterday, the model omits observed_at -> stored as today; today's real
-    check-in is then refused as already_recorded."""
-    said = call(client, "checkin", {"request_id": "r1-date-0001", "pads": 4, "source_text": "昨天用了4片垫"})
-    assert said["ok"]
-    today = call(client, "checkin", {"request_id": "r1-date-0002", "pads": 2, "source_text": "今天用了2片"})
-    assert said["data"]["observed_at"] == "2026-11-17" and "11 月 17 日" in said["say"]
-    assert today["data"]["observed_at"] == "2026-11-18" and "11 月 18 日" in today["say"] and "记下了" in today["say"]
+def test_r1_d04_checkin_uses_supplied_date_and_defaults_to_today(client):
+    yesterday = call(client, "checkin", {
+        "request_id": "r1-date-0001", "pads": 4, "observed_at": "2026-11-17", "source_text": "昨天用了4片垫"})
+    today = call(client, "checkin", {"request_id": "r1-date-0002", "pads": 2, "source_text": "昨天用了2片"})
+    assert yesterday["data"]["observed_at"] == "2026-11-17" and "11 月 17 日" in yesterday["say"]
+    assert today["data"]["observed_at"] == "2026-11-18" and "11 月 18 日" in today["say"]
     assert today["data"]["recorded"] == [ledger.latest(PATIENT, "x_pads")["id"]]
 
 
-def test_r1_d05_backdated_checkin_duplicates_seeded_day(client):
-    """R1-D05: P000043's pre-launch check-ins are seeded with source_kind='seed', so the natural-key guard
-    (same patient/point/day/source) does not see them; a check-in for yesterday adds a second x_pads row for that day."""
+def test_r1_d05_backdated_checkin_dedupes_a_seeded_day(client):
+    from superline import db, seeds
+
     yesterday = "2026-11-17"
-    seeded = [f for f in ledger.facts(PATIENT, "x_pads") if f["observed_at"] == yesterday]
-    assert seeded, "precondition: seed has yesterday"
+    with db.tx() as conn:
+        seeds.apply(conn, PATIENT, {"facts": [{"point": "x_pads", "value": 3, "days_ago": 1}]})
     body = call(client, "checkin", {"request_id": "r1-seed-0001", "pads": 1, "observed_at": yesterday})
     rows = [f for f in ledger.facts(PATIENT, "x_pads") if f["observed_at"] == yesterday]
     assert body["data"].get("status") == "already_recorded" and len(rows) == 1, (body, rows)
+    assert rows[0]["value"] == 3
 
 
 def test_r1_d06_replayed_result_gets_fresh_as_of(client, wall_clock):
@@ -147,7 +145,7 @@ def test_r1_d07_ledger_add_lab_value_is_not_a_lab(client):
     assert "patient.lab" in kinds, kinds
     assert any(f["value"] == 7.4 for f in ledger.facts(PATIENT, "point_409")), "point_409 not updated"
     latest = call(client, "status_read")["data"]["latest"]
-    assert latest["x_glucose"]["value"] == latest["point_409"]["value"] == 7.4
+    assert latest["x_glucose"]["value"] == 7.4 and "point_409" not in latest
 
 
 def test_r1_booking_in_the_past_is_refused(client):

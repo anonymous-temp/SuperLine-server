@@ -172,7 +172,7 @@ function itemLabel(category, row) {
   switch (category) {
     case 'memory': return [MEMORY_CATEGORIES[row.category] || '记忆', row.created_at?.slice(0, 10),
       row.created_at ? null : row.text_preview].filter(Boolean).join(' · ');
-    case 'doctors': return [row.dept, row.id].filter(Boolean).join(' · ');
+    case 'doctors': return [row.dept, row.name || row.id].filter(Boolean).join(' · ');
     case 'drugs': return row.name;
     case 'bookings': return [row.date, row.time, row.dept].filter(Boolean).join(' ');
     case 'peers': return row.patient;

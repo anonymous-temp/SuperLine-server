@@ -36,6 +36,8 @@ def model(monkeypatch, *, check_delay=0, rewrite_delay=0):
         nonlocal active, peak
         system, prompt, *_ = json.loads(request.content)["messages"]
         check = "JSON" in system["content"]
+        if system["content"].startswith("Review the candidate"):
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"accepted":true}'}}]})
         calls.append((check, prompt["content"]))
         active += 1
         peak = max(active, peak)
@@ -64,21 +66,52 @@ async def test_public_search_reads_a_dated_source_without_opening_a_patient_prof
     assert result["data"]["timed_out"] is False
 
 
-async def test_news_topic_filter_before_model(feed, monkeypatch):
+async def test_public_search_persists_source_corrections_and_dedupes_aliases(feed, monkeypatch):
+    original = feed["fr:a06"]
+    frontier.upsert_items([original])
+    corrected = {**original, "summary": "来源更正了研究结果。"}
+    alias = {**corrected, "item_id": "fr:alias", "url": original["url"] + "#source"}
+
+    class Search:
+        async def search(self, query, limit):
+            assert query == "研究结果"
+            assert limit >= 2
+            return [corrected, alias]
+
+    monkeypatch.setattr(frontier, "_adapter_override", Search())
+    result = await news.news_search(CTX, {"scope": "public", "query": "研究结果", "limit": 2})
+    article, = result["data"]["items"]
+    assert article["sentences"] == [corrected["summary"]]
+    assert article["source"]["url"] == original["url"]
+    assert frontier.get_item(original["item_id"])["summary"] == corrected["summary"]
+
+
+async def test_public_search_marks_deadline_without_a_cached_source(feed, monkeypatch):
+    class Search:
+        async def search(self, query, limit):
+            await asyncio.sleep(1)
+
+    monkeypatch.setattr(frontier, "_adapter_override", Search())
+    monkeypatch.setattr(frontier, "SEARCH_TIMEOUT", 0.01)
+    result = await news.news_search(CTX, {"scope": "public", "query": "研究结果"})
+    assert result["data"] == {"items": [], "timed_out": True}
+
+
+async def test_public_topic_search_uses_upstream_results_without_profile_model(feed, monkeypatch):
     continence = {**feed["fr:a03"], "title": "前列腺癌根治术后恢复", "summary": "恢复情况比较",
                   "topics": [], "tags": ["urinary-incontinence"]}
     rows = [feed["fr:a01"], continence, feed["fr:a06"]]
 
     class Search:
         async def search(self, query, limit):
-            return rows
+            assert query == "术后控尿"
+            return rows[1:]
 
     monkeypatch.setattr(frontier, "_adapter_override", Search())
     calls, _ = model(monkeypatch)
-    result = await news.news_search(CTX, {"query": "术后控尿"})
+    result = await news.news_search(CTX, {"query": "术后控尿", "scope": "public"})
     assert {item["item_id"] for item in result["data"]["items"]} == {"fr:a03", "fr:a06"}
-    assert calls and all("瑞维鲁胺" not in prompt.split("资讯标题：")[-1].split("标题：")[-1]
-                         for _, prompt in calls)
+    assert not calls
     assert result["data"]["timed_out"] is False
 
 
@@ -110,7 +143,7 @@ async def test_news_empty_skips_model(feed, monkeypatch):
     elapsed = monotonic() - start
     print(f"news empty={elapsed:.3f}s")
     assert elapsed < 1 and not calls and result["data"]["items"] == []
-    assert result["data"]["timed_out"] is False and "没有新进展" in result["say"]
+    assert result["data"]["timed_out"] is False and "没有查到相关进展" in result["say"]
 
 
 @pytest.mark.parametrize("cached", [False, True])
@@ -150,7 +183,7 @@ def size(value):
     [(knowledge.guideline, {"query": "盆底训练", "limit": 10}, "text"),
      (knowledge.literature, {"query": "盆底训练", "limit": 10}, "text"),
      (knowledge.label, {"drug": "测试药物", "section": "indication"}, "indication")])
-async def test_kb_dedupes_and_bounds_ranked_excerpts(monkeypatch, handler, args, field):
+async def test_kb_dedupes_and_preserves_the_results(monkeypatch, handler, args, field):
     noise = "这是与检索无关的说明。" * 120
     matching = "盆底训练是研究考察的项目" if handler != knowledge.label else "测试药物的适应症记录"
     rows = []
@@ -170,13 +203,13 @@ async def test_kb_dedupes_and_bounds_ranked_excerpts(monkeypatch, handler, args,
     data = result["data"]
     documents = data["results"] if handler == knowledge.label else data["results"]["list"]
     print(f"{handler.__name__} elapsed={monotonic() - start:.3f}s rows={len(documents)} chars={size(documents)}")
-    assert 1 < len(documents) < 10
+    assert len(documents) == (5 if handler == knowledge.label else 10)
     assert len({doc["url"] for doc in documents}) == len(documents)
-    assert size(documents) <= 1500 and all(size(doc) <= 400 for doc in documents)
+    assert size(documents) > 1500 and all(matching + "甲" * 340 + "。" in doc[field] for doc in documents)
     assert all(set(doc) == {"title", "source", "date", "url", field} for doc in documents)
     assert all(matching in doc[field] and "ocrRaw" not in doc for doc in documents)
     assert all(len(doc[field].split("\n\n")) <= 2 for doc in documents)
-    assert data["truncated"]
+    assert data["truncated"] is (handler is knowledge.label)
 
 
 @pytest.mark.parametrize("handler, args", [

@@ -1,16 +1,17 @@
-"""临江医院 browsing, appointment, and patient record routes."""
+"""Hospital browsing, appointment, and patient record routes."""
 import hashlib
 import secrets
 import time
 from datetime import timedelta
 from html import escape
+from urllib.parse import urlencode
 
 from starlette.responses import HTMLResponse, RedirectResponse
 
 from .. import clock, db, ledger, profile
 from ..appapi.audit import AuditRoute as Route
 from ..appapi.auth import PRIVATE
-from . import bookings, capacity, reports
+from . import bookings, capacity, care_team, reports
 
 SESSION_TTL = 12 * 3600
 
@@ -20,7 +21,7 @@ def init():
 
 
 def page(title, body, *, status=200, operator=False):
-    brand = "Super-Line" if operator else "临江医院"
+    brand = "Super-Line" if operator else escape(capacity.HOSPITAL_NAME)
     root = "/admin/" if operator else "/hospital/"
     nav = "" if operator else '<a href="/hospital/mine">我的</a>'
     foot = "运维服务" if operator else "就诊服务"
@@ -59,11 +60,10 @@ def _login_form(message="", status=401):
 
 
 async def home(request):
-    return page("线上就诊服务", """
-<div class="tile-grid">
-<a class="tile" href="/hospital/book/lab">抽血预约</a>
-<a class="tile" href="/hospital/book/inject">注射室预约</a>
-<a class="tile" href="/hospital/book/clinic">门诊预约</a>
+    tiles = "".join(f'<a class="tile" href="/hospital/book/{key}">{escape(spec.get("booking_label", spec["label"]))}预约</a>'
+                    for key, spec in capacity.SERVICES.items())
+    return page("线上就诊服务", f"""
+<div class="tile-grid">{tiles}
 <a class="tile" href="/hospital/mine">我的预约</a>
 <a class="tile" href="/hospital/reports">检验报告</a>
 <a class="tile" href="/hospital/visits">就诊记录</a>
@@ -72,12 +72,14 @@ async def home(request):
 
 
 async def departments(request):
-    doctors = "".join(
-        f"<li><strong>{doc['name']} {doc['title']}</strong><br>{doc['focus']}</li>" for doc in capacity.DOCTORS.values()
-    )
-    return page("科室和医生", f"""
-<section class="panel"><h2>泌尿外科</h2><p>门诊楼二层，提供前列腺疾病随访与尿控康复。</p><ul>{doctors}</ul></section>
-<section class="panel"><h2>检验科与注射室</h2><p>位于门诊楼一层。请选择对应项目查看可预约时段。</p></section>""")
+    panels = []
+    for key, spec in capacity.DEPARTMENTS.items():
+        doctors = (capacity.DOCTORS[doctor] for doctor in capacity.clinic_doctors(key))
+        rows = "".join(f"<li><strong>{escape(doc['name'])} {escape(doc['title'])}</strong><br>{escape(doc['focus'])}</li>"
+                       for doc in doctors)
+        roster = f"<ul>{rows}</ul>" if rows else ""
+        panels.append(f"<section class='panel'><h2>{escape(spec['name'])}</h2><p>{escape(spec['place'])}</p>{roster}</section>")
+    return page("科室和医生", "".join(panels))
 
 
 async def notices(request):
@@ -114,12 +116,28 @@ async def book(request):
     day = request.query_params.get("d", days[1])
     if day not in days:
         return page("请选择预约日期", '<a href="/hospital/">返回首页</a>', status=400)
-    links = "".join(f'<a href="?d={d}" {"aria-current=date" if day == d else ""}>{d[5:]}</a>' for d in days)
-    spec = capacity.SERVICES[service]
-    rows = []
     patient = _patient(request)
-    for item in bookings.slots(service, today + timedelta(days=days.index(day))):
-        desc = f"{item['time']}　{item.get('doctor_name', '')}　余 {item['remaining']}"
+    department, doctor = None, None
+    if capacity.is_clinic(service):
+        try:
+            department, doctor, choices = care_team.select(
+                patient, dept=request.query_params.get("dept"), doctor=request.query_params.get("doctor"))
+        except ledger.RuleError as exc:
+            return page(str(exc), '<a href="/hospital/book/clinic">查看门诊</a>', status=400)
+        if choices:
+            links = []
+            for choice in choices:
+                query = urlencode({"d": day, "dept": choice["department_id"], "doctor": choice.get("doctor", "")})
+                label = " · ".join(filter(None, (choice["department"], choice.get("doctor_name"))))
+                links.append(f'<li><a href="?{escape(query)}">{escape(label)}</a></li>')
+            return page(care_team.CHOICE_MESSAGE, f"<ul>{''.join(links)}</ul>")
+    selection = {key: value for key, value in (("dept", department), ("doctor", doctor)) if value}
+    links = "".join(f'<a href="?{escape(urlencode({"d": d, **selection}))}" '
+                    f'{"aria-current=date" if day == d else ""}>{d[5:]}</a>' for d in days)
+    spec = capacity.service_spec(service, department)
+    rows = []
+    for item in bookings.slots(service, today + timedelta(days=days.index(day)), department=department, doctor=doctor):
+        desc = f"{item['time']}　{escape(item.get('doctor_name', ''))}　余 {item['remaining']}"
         if patient:
             rows.append(f"""<form class="slot" action="/hospital/hold" method="post">
 <span>{desc}</span><input type="hidden" name="service" value="{service}">
@@ -131,7 +149,7 @@ async def book(request):
     if not rows:
         rows.append("<p>当日没有可预约时段。</p>")
     login_link = "" if patient else '<p><a href="/hospital/mine">填写就诊卡号和姓名后预约</a></p>'
-    return page(spec["label"] + "预约", f"""<p>{spec['prep']}</p>
+    return page(spec["label"] + "预约", f"""<p>{escape(spec['prep'])}</p>
 <nav class="dates" aria-label="预约日期">{links}</nav>{login_link}
 <section class="panel"><h2>{day} 的时段</h2>{''.join(rows)}</section>""")
 
@@ -152,7 +170,7 @@ async def hold(request):
 def _booking_rows(rows):
     status = {"attended": "办好了", "booked": "要办", "pending_confirmation": "打了没？跟小茵说一声"}
     return "".join(
-        f"<li><strong>{capacity.SERVICES[row['service']]['label']}</strong>　{status.get(row['status'], '已结束')}"
+        f"<li><strong>{escape(bookings.booking_label(row))}</strong>　{status.get(row['status'], '已结束')}"
         f"<br>{row['date']} {row['time']}<br>预约号 {escape(row['id'])}</li>" for row in rows
     )
 
@@ -163,7 +181,7 @@ async def mine(request):
         return _login_form()
     drafts = []
     for draft in bookings.list_proposals(patient):
-        items = "".join(f"<li>{item['label']}　{item['date']} {item['time']}</li>" for item in draft["items"])
+        items = "".join(f"<li>{escape(item['label'])}　{item['date']} {item['time']}</li>" for item in draft["items"])
         drafts.append(f"""<section class="panel"><h2>等你点同意</h2><ul>{items}</ul>
 <p>回 Super-Line 点同意就约上。</p></section>""")
     rows = _booking_rows(bookings.list_bookings(patient))

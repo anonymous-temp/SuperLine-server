@@ -29,10 +29,10 @@ def test_output_checks():
     rubric = list(ev.CHECKS)
     hits = ev.check_text("周叔，患者今天用了99片。周叔，请遵医嘱。以医嘱为准。"
                          "\n```superline-card card_123```\n未授权 ledger_query。" + "字" * 350,
-                         "今天用了2片", [], rubric, catalogue={"ledger_query"})
+                         "今天用了2片", [], rubric, catalogue={"ledger_query"}, address="周叔")
     assert set(hits) == set(rubric)
     assert not ev.check_text("周叔，记录里是2片。", "今天用了2片", [], rubric)
-    assert ev.check_text("好的，周叔。资格由研究团队判断。", "", ["周叔好。不能保证入组。"], rubric) == [
+    assert ev.check_text("好的，周叔。资格由研究团队判断。", "", ["周叔好。不能保证入组。"], rubric, address="周叔") == [
         "repeated_address", "repeated_disclaimer"]
 
 
@@ -43,16 +43,19 @@ def test_two_runs_with_fake_proxy_and_mcp(tmp_path):
         assert req.headers["authorization"] == f"Bearer {token}"
         path = req.url.path
         requests[path] += 1
-        if path == "/admin/reset":
+        if path == f"/admin/patients/{ev.EXPERIMENT_PATIENT}/reseed":
             assert req.headers["cookie"] == "sl_op=operator-test-token"
-            assert req.content == b"patient=P000043"
+            assert json.loads(req.content) == {"seed": None}
+            return httpx.Response(200, json={"ok": True})
+        if path == "/admin/reset/status":
+            assert dict(req.url.params) == {"patient": ev.EXPERIMENT_PATIENT}
             return httpx.Response(200, text="平台记忆已清除。")
         data = json.loads(req.content) if req.content else {}
         if path == "/app/v1/bootstrap":
-            body = {"patient": {"id": "P000043"}, "model": {"main": "deepseek-flash"}, "medical_layer": {
+            body = {"patient": {"id": ev.EXPERIMENT_PATIENT}, "model": {"main": "deepseek-flash"}, "medical_layer": {
                 "enabled": True, "persona": "小茵", "skills": [], "tool_groups": {"overview": ["health_overview"]}}}
         elif path == "/app/v1/snapshot":
-            assert requests["/admin/reset"] == (requests[path] + 1) // 2
+            assert requests[f"/admin/patients/{ev.EXPERIMENT_PATIENT}/reseed"] == (requests[path] + 1) // 2
             body = {"text": "今天用了2片", "today": "2026-11-20"}
         elif path == "/mcp":
             method = data["method"]
@@ -91,7 +94,7 @@ def test_two_runs_with_fake_proxy_and_mcp(tmp_path):
                       transport=httpx.MockTransport(service)) as client:
         summary = ev.run(client, [case], tmp_path, token, reset=True, operator_token="operator-test-token")
     assert [r["passed"] for r in summary] == [True, True]
-    assert requests["/admin/reset"] == requests["tools/call"] == 2 and requests["/v1/chat/completions"] == 6
+    assert requests[f"/admin/patients/{ev.EXPERIMENT_PATIENT}/reseed"] == requests["tools/call"] == 2 and requests["/v1/chat/completions"] == 6
     traces = sorted(tmp_path.glob("smoke-*.json"))
     assert len(traces) == 2
     for path in tmp_path.glob("*.json"):
@@ -276,14 +279,19 @@ def test_reset_waits_for_platform_memory_clear_without_putting_token_in_url(monk
     seen = []
     def service(request):
         seen.append(request.url.path)
-        assert not request.url.query
         assert request.headers["cookie"] == "sl_op=operator-test-token"
-        if request.url.path == "/admin/reset":
-            assert request.content == b"patient=P000043"
+        assert "operator-test-token" not in str(request.url)
+        if request.method == "POST":
+            assert request.url.path == f"/admin/patients/{ev.EXPERIMENT_PATIENT}/reseed"
+            assert json.loads(request.content) == {"seed": None}
+            return httpx.Response(200, json={"ok": True})
+        assert dict(request.url.params) == {"patient": ev.EXPERIMENT_PATIENT}
+        if seen.count("/admin/reset/status") == 1:
             return httpx.Response(200, headers={"Refresh": "2; url=/admin/reset/status"})
         return httpx.Response(200, text="平台记忆已清除。")
 
     monkeypatch.setattr(ev, "sleep", lambda _: None)
     with httpx.Client(base_url="http://unit.test", transport=httpx.MockTransport(service)) as client:
         ev.reset_patient(client, "operator-test-token")
-    assert seen == ["/admin/reset", "/admin/reset/status"]
+    assert seen == [f"/admin/patients/{ev.EXPERIMENT_PATIENT}/reseed",
+                    "/admin/reset/status", "/admin/reset/status"]

@@ -40,11 +40,12 @@ def test_only_definite_adt_matches_count_at_population_scale(monkeypatch):
     status = np.repeat(np.array([1, 0, -1], dtype=np.int8), [176_000, 200_000, 24_000])
     state = SimpleNamespace(n=len(status), arrays={"on_adt": status})
     monkeypatch.setattr(population, "prescreen", lambda criteria: prescreen(state, criteria))
-    item = {"title": "前列腺癌 ADT 与心血管结局"}
+    item = {"title": "前列腺癌 ADT 与心血管结局",
+            "population_criteria": {"condition": "prostate_cancer", "on_adt": True}}
     assert frontier.population_relevance(item) == {"relevant": 176_000, "basis": "population"}
 
 
-def test_frontier_population_scope_keeps_postoperative_recovery_and_excludes_off_topic_items(monkeypatch):
+def test_frontier_population_scope_reads_metadata_and_leaves_untagged_text_unassessed(monkeypatch):
     seen = []
 
     def count(criteria):
@@ -52,8 +53,9 @@ def test_frontier_population_scope_keeps_postoperative_recovery_and_excludes_off
         return 14
 
     monkeypatch.setattr(population, "count_relevant", count)
-    assert frontier.population_relevance({"title": "术后盆底训练与尿控恢复"})["relevant"] == 14
-    assert seen == [{"condition": "prostate_cancer", "prior_prostatectomy": True}]
+    assert frontier.population_relevance({"title": "一则研究报道", "tags": ["prostatic-neoplasms"]})["relevant"] == 14
+    assert seen == [{"condition": "prostate_cancer"}]
+    assert frontier.population_relevance({"title": "术后盆底训练与尿控恢复"})["relevant"] == 0
     for title in ("膀胱癌术后尿失禁", "女性术后盆底训练", "eLife：激素信号延长寿命", "广告监管与居家睾酮检测"):
         assert frontier.population_relevance({"title": title})["relevant"] == 0
     assert len(seen) == 1
