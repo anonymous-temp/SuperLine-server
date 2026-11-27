@@ -65,7 +65,7 @@ addresses before opening enrollment. Do not trust arbitrary incoming forwarding 
 - Serve the signed APK from nginx's `/download/` location before handing other routes to the app.
   Configure `application/vnd.android.package-archive`. Use the same HTTPS origin as the product page.
 - Put `super-line.mp4` and `super-line-poster.jpg` in the running checkout's `web/site/`. The landing page
-  shows a placeholder until the video is present.
+  shows a placeholder until the video is present. When nginx serves both assets directly, verify them at the public edge and set `SUPERLINE_SITE_MEDIA_AT_EDGE=1`.
 - Copy and fill `data/release.json` with the exact APK version name and code, oldest supported code, published
   path such as `/download/superline-1.0.1.apk` (or its absolute URL on an allowed origin), `sha256sum`,
   byte count, release notes and offset-aware publication timestamp. Write the file atomically. Set

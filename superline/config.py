@@ -51,6 +51,7 @@ class Config:
     feedback_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_FEEDBACK_PER_IP_HOUR", "30")))
     model_account_daily_tokens: int = field(default_factory=lambda: int(_env("SUPERLINE_MODEL_ACCOUNT_DAILY_TOKENS", "3000000")))
     model_global_daily_tokens: int = field(default_factory=lambda: int(_env("SUPERLINE_MODEL_GLOBAL_DAILY_TOKENS", "300000000")))
+    site_media_at_edge: bool = field(default_factory=lambda: _env("SUPERLINE_SITE_MEDIA_AT_EDGE", "0") == "1")
     release_manifest: Path = field(default_factory=lambda: Path(_env("SUPERLINE_RELEASE_MANIFEST", str(ROOT / "data" / "release.json"))))
 
     @property

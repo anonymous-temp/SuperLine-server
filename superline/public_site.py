@@ -93,8 +93,8 @@ async def home(request):
     else:
         download = '<p class="version" role="status">Android 安装包暂未发布。</p>'
         checksum = ""
-    if (ASSETS / "super-line.mp4").is_file():
-        poster = ' poster="/static/site/super-line-poster.jpg"' if (ASSETS / "super-line-poster.jpg").is_file() else ""
+    if CONFIG.site_media_at_edge or (ASSETS / "super-line.mp4").is_file():
+        poster = ' poster="/static/site/super-line-poster.jpg"' if CONFIG.site_media_at_edge or (ASSETS / "super-line-poster.jpg").is_file() else ""
         video = f'<video controls playsinline preload="metadata"{poster} aria-label="superline 产品视频">' \
                 '<source src="/static/site/super-line.mp4" type="video/mp4">你的浏览器暂时无法播放此视频。</video>'
     else:
