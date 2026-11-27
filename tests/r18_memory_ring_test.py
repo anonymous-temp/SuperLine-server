@@ -6,7 +6,7 @@ import re
 import pytest
 
 from scripts.capture_line import parse_args
-from superline import auth, bus, db
+from superline import auth, bus, db, profile
 from superline.config import ROOT
 from superline.pages import memory_map
 from tests.s1_support import OPERATOR, call, client, confirm, s1_home  # noqa: F401
@@ -116,6 +116,7 @@ def test_two_patients_never_share_a_node(two):
     report(client, TWO, "2.2", "二号的报告", hospital="第二人民医院")
     remember(client, ONE, "周末常去钓鱼", "b1")
     remember(client, TWO, "晚饭后爱下象棋", "b2")
+    profile.put(TWO, "simulated_hospital", True, "test")
     held = call(client, "booking_propose", {"request_id": "ring-proposal-1", "items": [
         {"service": "lab", "date": "2026-11-19", "time": "07:30"}]}, headers=HEADERS[TWO])
     assert held["ok"], held
@@ -129,6 +130,7 @@ def test_two_patients_never_share_a_node(two):
 
 def test_booking_links_to_its_doctor(two):
     client = two
+    profile.put(ONE, "simulated_hospital", True, "test")
     body = call(client, "booking_propose", {"request_id": "ring-clinic-1", "items": [
         {"service": "clinic", "date": "2026-11-19", "time": "10:30", "dept": "D000001"}]}, headers=HEADERS[ONE])
     assert body["ok"], body
