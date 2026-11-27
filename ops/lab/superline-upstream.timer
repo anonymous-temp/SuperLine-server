@@ -1,0 +1,10 @@
+[Unit]
+Description=Check upstream Mika for superline every six hours
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00 UTC
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

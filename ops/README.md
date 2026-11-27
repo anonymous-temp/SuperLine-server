@@ -37,7 +37,7 @@ Install the reviewed `ops/lab/buildd.py` to `/root/superline/buildd.py` and rest
 idle. Run `ops/lab/init_release_signing.sh` on the lab once. Back up the restricted signing key and its properties using
 the operator's secret storage. Keep the build endpoint private and submit only trusted source tarballs.
 
-Run `/root/superline/release_build_r19.sh /path/to/source.tar.gz` after the app merge. It asks buildd for the signed release
+Run `/root/superline/release_build.sh /path/to/source.tar.gz` after the app merge. It asks buildd for the signed release
 variants and verifies their signatures. The input archive has the app repository files at its root, including `gradlew`.
 The lab supplies the bundled runtime asset from its build seed.
 

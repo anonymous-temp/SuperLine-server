@@ -1,0 +1,7 @@
+[Unit]
+Description=Prepare upstream Mika updates for superline release testing
+
+[Service]
+Type=oneshot
+ExecStart=%h/evimed-wt/superline/server/ops/lab/prepare-upstream.sh %h/evimed-wt/superline/app
+TimeoutStartSec=5min
