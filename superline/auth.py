@@ -14,7 +14,7 @@ import json
 import secrets
 import time
 
-from . import ids, installations
+from . import db, ids, installations
 from .config import CONFIG
 
 PAGE_TTL_S = 12 * 3600
@@ -63,7 +63,7 @@ def operator_ok(request) -> bool:
     return hmac.compare_digest(got.encode(), want.encode())
 
 
-def _page_key() -> bytes:
+def _page_key(patient: str) -> bytes:
     k = CONFIG.secret("page.key")
     if not k:
         CONFIG.secrets_dir.mkdir(parents=True, exist_ok=True)
@@ -71,7 +71,8 @@ def _page_key() -> bytes:
         p = CONFIG.secrets_dir / "page.key"
         p.write_text(k, encoding="utf-8")
         p.chmod(0o600)
-    return k.encode()
+    rotated = db.connect().execute("SELECT salt FROM page_key_rotations WHERE owner=?", (patient,)).fetchone()
+    return hmac.digest(k.encode(), rotated[0].encode(), "sha256") if rotated else k.encode()
 
 
 def _device_signature(key, payload):
@@ -87,7 +88,7 @@ def mint_page_token(patient: str, ttl_s: int = PAGE_TTL_S, *, device_token: str 
         payload = f"{patient}.{exp}"
         return f"{payload}.{_device_signature(device_token, payload)}"
     msg = f"{patient}|{exp}".encode()
-    sig = hmac.new(_page_key(), msg, hashlib.sha256).digest()[:18]
+    sig = hmac.new(_page_key(patient), msg, hashlib.sha256).digest()[:18]
     return base64.urlsafe_b64encode(msg + b"|" + sig).decode().rstrip("=")
 
 
@@ -116,12 +117,9 @@ def check_page_token(token: str | None) -> str | None:
         patient, exp, sig = raw.split(b"|", 2)
         if int(exp) < time.time():
             return None
-        want = hmac.new(_page_key(), patient + b"|" + exp, hashlib.sha256).digest()[:18]
-        if hmac.compare_digest(sig, want):
-            owner = patient.decode()
-            if owner in device_patients():
-                return owner
-        return None
+        owner = patient.decode()
+        want = hmac.new(_page_key(owner), patient + b"|" + exp, hashlib.sha256).digest()[:18]
+        return owner if hmac.compare_digest(sig, want) else None
     except Exception:
         return None
 

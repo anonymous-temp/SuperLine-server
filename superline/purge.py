@@ -83,6 +83,9 @@ def purge(conn: sqlite3.Connection, patient: str, *, uploads_dir: Path | None = 
             kept = {key: value for key, value in decisions.items() if not key.startswith(patient + ":")}
             if kept != decisions:
                 conn.execute("UPDATE frontier_items SET relevance_json=? WHERE item_id=?", (json.dumps(kept), item_id))
+    # Change only this subject's legacy link-signing key. Other signed patient links stay valid.
+    if "page_key_rotations" in tables:
+        conn.execute("INSERT OR REPLACE INTO page_key_rotations VALUES (?, hex(randomblob(32)))", (patient,))
     if uploads_dir is not None:
         for doc in found["uploads"]:
             (uploads_dir / doc).unlink(missing_ok=True)

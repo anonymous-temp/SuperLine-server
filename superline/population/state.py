@@ -189,7 +189,12 @@ class Population:
     def _restore(self):
         self.conn.execute("CREATE INDEX IF NOT EXISTS population_transition_event ON transitions(event_id)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS population_transition_history ON transitions(patient, field)")
-        for row in self.conn.execute("SELECT patient, field, new FROM transitions ORDER BY rowid"):
+        # Transitions carry absolute replacement values. Only the last assignment per field is needed
+        # for recovery. Replay these in row order because some historical fields address a single array word.
+        for row in self.conn.execute(
+            "SELECT patient, field, new FROM transitions WHERE rowid IN "
+            "(SELECT max(rowid) FROM transitions GROUP BY patient, field) ORDER BY rowid"
+        ):
             try:
                 index = self.index(row["patient"])
             except ValueError:

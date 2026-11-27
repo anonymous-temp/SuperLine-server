@@ -77,3 +77,5 @@ CREATE TABLE IF NOT EXISTS installations (
     digest TEXT PRIMARY KEY,
     owner TEXT NOT NULL UNIQUE
 );
+
+CREATE TABLE IF NOT EXISTS page_key_rotations (owner TEXT PRIMARY KEY, salt TEXT NOT NULL);
