@@ -34,7 +34,7 @@ MAX_TEXT = 150000
 
 
 async def health(request):
-    return JSONResponse({"ok": True, "provider": "superline-local", "realtime_provider": "whisper-small"})
+    return JSONResponse({"ok": True, "provider": "superline-local", "realtime_provider": Path(os.environ["SUPERLINE_FINAL_ASR_MODEL"]).name})
 
 
 def transcribe(pcm):
@@ -64,7 +64,7 @@ async def recognize(ws):
             if (await ws.receive_json()).get("type") != "start":
                 return
             recognizer = await run_in_threadpool(KaldiRecognizer, model, 16000)
-            committed, last = "", ""
+            committed, partial_prefix, last = "", "", ""
             pcm = bytearray()
             await emit("session.created")
             await emit("status", status="recording")
@@ -78,16 +78,14 @@ async def recognize(ws):
                         return
                     pcm.extend(data)
                     boundary = await run_in_threadpool(recognizer.AcceptWaveform, data)
-                    if boundary or len(pcm) >= 25 * 32000:
-                        if boundary:
-                            recognizer.Result()
-                        else:
-                            recognizer.Reset()
+                    if boundary:
+                        partial_prefix += json.loads(recognizer.Result())["text"].replace(" ", "")
+                    if len(pcm) >= 25 * 32000 or boundary and len(pcm) >= 15 * 32000:
                         committed += await run_in_threadpool(transcribe, bytes(pcm))
                         pcm.clear()
-                        text = committed
-                    else:
-                        text = committed + json.loads(recognizer.PartialResult())["partial"].replace(" ", "")
+                        partial_prefix = ""
+                        recognizer.Reset()
+                    text = committed + partial_prefix + json.loads(recognizer.PartialResult())["partial"].replace(" ", "")
                     if text != last:
                         await emit("insert.replace", text=text)
                         last = text
