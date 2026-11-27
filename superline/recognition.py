@@ -17,6 +17,14 @@ LOCAL = "http://127.0.0.1:18454"
 active = set()
 
 
+def finish_timeout_s():
+    try:
+        seconds = int(os.environ.get("SUPERLINE_VOICE_FINISH_TIMEOUT_S", "30"))
+    except ValueError:
+        return 30
+    return seconds if 1 <= seconds <= 120 else 30
+
+
 def service_base(name):
     value = os.environ.get(name, LOCAL).rstrip("/")
     url = urlsplit(value)
@@ -50,8 +58,9 @@ async def realtime(ws):
 
             async def from_device():
                 total = 0
+                idle_timeout = max(40, finish_timeout_s() + 5)
                 while True:
-                    event = await asyncio.wait_for(ws.receive(), 40)
+                    event = await asyncio.wait_for(ws.receive(), idle_timeout)
                     if event["type"] == "websocket.disconnect":
                         return
                     data = event.get("bytes") if event.get("bytes") is not None else event["text"]

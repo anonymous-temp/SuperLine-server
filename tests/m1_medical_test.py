@@ -33,6 +33,12 @@ def test_layer_switch_and_public_urls(monkeypatch, switch, enabled):
     }
 
 
+@pytest.mark.parametrize("value,expected", [("60", 60), ("0", 30), ("bad", 30), ("1000", 30)])
+def test_managed_transcription_timeout(monkeypatch, value, expected):
+    monkeypatch.setenv("SUPERLINE_VOICE_FINISH_TIMEOUT_S", value)
+    assert bootstrap_fields(BASE)["voice"]["finish_timeout_s"] == expected
+
+
 def test_tool_groups_cover_catalogue_once():
     groups = bootstrap_fields(BASE)["medical_layer"]["tool_groups"]
     tools = json.loads((ROOT / "contracts/tools.json").read_text())["tools"]

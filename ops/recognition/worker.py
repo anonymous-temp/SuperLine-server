@@ -78,14 +78,18 @@ async def recognize(ws):
                         return
                     pcm.extend(data)
                     boundary = await run_in_threadpool(recognizer.AcceptWaveform, data)
+                    partial = ""
                     if boundary:
                         partial_prefix += json.loads(recognizer.Result())["text"].replace(" ", "")
+                    else:
+                        partial = json.loads(recognizer.PartialResult()).get("partial", "").replace(" ", "")
                     if len(pcm) >= 25 * 32000 or boundary and len(pcm) >= 15 * 32000:
                         committed += await run_in_threadpool(transcribe, bytes(pcm))
                         pcm.clear()
                         partial_prefix = ""
+                        partial = ""
                         recognizer.Reset()
-                    text = committed + partial_prefix + json.loads(recognizer.PartialResult())["partial"].replace(" ", "")
+                    text = committed + partial_prefix + partial
                     if text != last:
                         await emit("insert.replace", text=text)
                         last = text

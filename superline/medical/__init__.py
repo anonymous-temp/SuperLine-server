@@ -41,6 +41,7 @@ def _tool_groups(patient):
 
 
 def bootstrap_fields(base, patient=None):
+    from ..recognition import finish_timeout_s
     from ..appapi.auth import PAGES
     from ..appapi.uploads import ACCEPT
 
@@ -62,7 +63,7 @@ def bootstrap_fields(base, patient=None):
         "voice": {
             "realtime_url": urlunsplit((ws, voice.netloc, path + "realtime", "", "")),
             "health_url": urlunsplit((voice.scheme, voice.netloc, path + "health", "", "")),
-            "language": "zh-CN", "finish_timeout_s": 30,
+            "language": "zh-CN", "finish_timeout_s": finish_timeout_s(),
         },
         "documents": {"upload_url": base + "/app/v1/uploads", "accept": ACCEPT},
     }
