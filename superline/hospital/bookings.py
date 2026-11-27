@@ -243,7 +243,7 @@ def submit(patient, args):
             card = store.create_card(patient, "confirm.booking", title, data, conn=conn)
         effects.append({"kind": "xiaoyin.task_done", "source": "app", "actor": {"type": "xiaoyin", "id": "xiaoyin"},
                         "target": {"type": "patient", "id": patient}, "data": {"task": "booking", "receipt_card": card},
-                        "text": f"小茵已提交{capacity.HOSPITAL_NAME}预约。"})
+                        "text": f"superline已提交{capacity.HOSPITAL_NAME}预约。"})
         return {"data": {"proposal_id": ref, "booking_ids": booking_ids, "status": "submitted"},
                 "card": card, "say": "约好了，记得按时去。"}
 

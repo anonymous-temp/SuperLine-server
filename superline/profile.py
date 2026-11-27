@@ -1,4 +1,4 @@
-"""Per-patient profile records: how 小茵 addresses the person, the quick actions their app shows, a treatment
+"""Per-patient profile records: how superline addresses the person, the quick actions their app shows, a treatment
 schedule and the questionnaires their care plan includes.
 
 Every value is data about one patient: it comes from a seed file (`data/seed/patients/*.json`, operator reseed) or

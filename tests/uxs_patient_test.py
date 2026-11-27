@@ -26,7 +26,7 @@ def test_patient_assets_and_greeting_use_plain_copy():
         if path.suffix in ('.html', '.js'):
             for word in ('您', '云端', '本机', '同步', '回执', '复验', '待判定'):
                 assert word not in path.read_text(), (path.name, word)
-    assert '周叔' not in PERSONA and '你是小茵' in PERSONA
+    assert '周叔' not in PERSONA and '你是superline' in PERSONA
 
 
 def test_memory_cleaning_and_one_off_turn_filter():

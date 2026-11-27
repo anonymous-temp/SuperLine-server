@@ -172,7 +172,7 @@ def test_r1_time_machine_and_restart(s1_home, wall_clock):
 
 def test_r1_d16_status_read_shows_population_beacons(client):
     """R1-D16: status_read reads population.state_of(patient)['beacons'], a key state_of never returns, and falls
-    back to wm.state; a glucose_high beacon raised on the star map for P000043 never reaches 小茵."""
+    back to wm.state; a glucose_high beacon raised on the star map for P000043 never reaches superline."""
     assert call(client, "ledger_add", {"request_id": "r1-beacon-01", "point": "point_409", "value": 7.8,
                                        "observed_at": "2026-11-18"})["ok"]
     state = population.get_state()

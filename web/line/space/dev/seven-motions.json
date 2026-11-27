@@ -21,7 +21,7 @@
     },
     {"caption": "同一出发点 · 练满三组的推演分叉", "action": "training", "hold": 2500},
     {
-      "caption": "小茵记住 · 新的记忆星", "hold": 2800,
+      "caption": "superline记住 · 新的记忆星", "hold": 2800,
       "events": [
         {"kind": "xiaoyin.memory_add", "actor": {"type": "xiaoyin", "id": "xiaoyin"}, "target": {"type": "patient", "id": "P000043"}, "data": {"line_id": "mem:replay-booking", "text_preview": "以后复诊约周四上午"}}
       ]
@@ -45,7 +45,7 @@
       ]
     },
     {
-      "caption": "小茵撤回记忆 · 光点渐暗熄灭", "hold": 2000,
+      "caption": "superline撤回记忆 · 光点渐暗熄灭", "hold": 2000,
       "events": [
         {"kind": "xiaoyin.memory_forget", "actor": {"type": "xiaoyin", "id": "xiaoyin"}, "target": {"type": "patient", "id": "P000043"}, "data": {"line_id": "mem:replay-booking", "text_preview": "以后复诊约周四上午"}}
       ]

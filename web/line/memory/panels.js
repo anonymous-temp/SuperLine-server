@@ -92,7 +92,7 @@ export class Panels {
   }
 
   #title(doc) {
-    this.#roots.who.textContent = `小茵记得的 · ${doc.you}`;
+    this.#roots.who.textContent = `superline记得的 · ${doc.you}`;
   }
 
   #legend(doc) {

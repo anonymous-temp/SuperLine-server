@@ -313,7 +313,7 @@ async def mcp(request):
     if method == "initialize":
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in VERSIONS else VERSIONS[-1],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "Super-Line", "version": "0.1.0"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "superline", "version": "0.1.0"}}
     elif request.headers.get("MCP-Protocol-Version", VERSIONS[0]) not in VERSIONS:
         return _rpc_error(rid, -32600, "协议版本不受支持", 400)
     elif method == "ping":

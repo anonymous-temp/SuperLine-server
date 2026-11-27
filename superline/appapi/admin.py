@@ -125,7 +125,7 @@ def _console(note="", *, status=200):
 <label>项目类型<select name="kind"><option value="proposal">预约</option><option value="trial">试验核对</option></select></label>
 <label>项目编号<input name="ref" required></label><button>签发凭证</button></form></section>""" if _operator_confirm_enabled() else ""
     seed_options = "".join(f'<option value="{escape(name)}">{escape(name)}</option>' for name in seeds.names())
-    return page("Super-Line 运维台", f"""{message}
+    return page("superline 运维台", f"""{message}
 <p><a href="/admin/feedback">意见反馈</a> · <a href="/api/v1/usage">模型用量</a></p>
 <section class="panel"><h2>时间机</h2><p>当前时间 {clock.iso()} · {clock.rate():g} 倍速</p>
 <form method="post" action="/admin/clock">

@@ -137,7 +137,7 @@ def _record_remember(patient, result, text, source_text, said_at, *, old_id=None
     if not result.get("saving"):
         _publish("xiaoyin.memory_add", patient,
                  {"line_id": result["line_id"], "category": result["category"], "text_preview": _preview(text)},
-                 f"小茵记住了{_who(patient)}的一件事")
+                 f"superline记住了{_who(patient)}的一件事")
 
 
 UNSAVED_REFUSED = "刚才那条没记上：系统觉得它像敏感号码。要换个说法再记吗？"
@@ -625,7 +625,7 @@ async def mem_update(ctx: ToolContext, args: dict) -> dict:
     kept = r.get("forgotten") or {}
     _publish("xiaoyin.memory_add", ctx.patient, {"line_id": new_id, "category": line.get("category"),
                                                   "text_preview": _preview(replacement)},
-             f"小茵改了{_who(ctx.patient)}的一条记忆")
+             f"superline改了{_who(ctx.patient)}的一条记忆")
     return {"data": {"status": "updated", "line_id": new_id, "old_line_id": kept.get("line_id", line["line_id"]),
                      "text": replacement, "old_text": line["text"], "original": (line.get("source") or {}).get("text"),
                      "restorable": True},
@@ -906,7 +906,7 @@ async def _forget_line(patient, line_id, text=None):
     if line_id and "~" in line_id:
         result = memory_items.change(patient, line_id, forgotten=True)
         if not result["already"]:
-            _publish("xiaoyin.memory_forget", patient, {"line_id": line_id}, f"小茵忘掉了{_who(patient)}的一条记忆")
+            _publish("xiaoyin.memory_forget", patient, {"line_id": line_id}, f"superline忘掉了{_who(patient)}的一条记忆")
         return result
     try:
         r = await _platform(_adapter().forget(patient, line_id, text), WRITE_TIMEOUT)
@@ -920,7 +920,7 @@ async def _forget_line(patient, line_id, text=None):
         # The platform has not written this line yet: hide it now so it stays hidden once it appears.
         memory_items.suppress(patient, pending["message_id"])
         _invalidate(patient)
-        _publish("xiaoyin.memory_forget", patient, {"line_id": line_id}, f"小茵忘掉了{_who(patient)}的一条记忆")
+        _publish("xiaoyin.memory_forget", patient, {"line_id": line_id}, f"superline忘掉了{_who(patient)}的一条记忆")
         return {"line_id": line_id, "restorable": False, "already": True, "local": True}
     finally:
         _invalidate(patient)
@@ -928,7 +928,7 @@ async def _forget_line(patient, line_id, text=None):
         raise _unavailable()
     _move_line(patient, r, line_id, forgetting=True, statement=text)
     if not r.get("already"):
-        _publish("xiaoyin.memory_forget", patient, {"line_id": r.get("line_id")}, f"小茵忘掉了{_who(patient)}的一条记忆")
+        _publish("xiaoyin.memory_forget", patient, {"line_id": r.get("line_id")}, f"superline忘掉了{_who(patient)}的一条记忆")
     return {key: value for key, value in r.items() if key != "_line"}
 
 

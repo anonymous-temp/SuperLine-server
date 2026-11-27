@@ -103,7 +103,7 @@ def test_public_site_uses_release_and_media_files(client, tmp_path, monkeypatch)
     assert "产品视频暂未上线" in client.get("/").text
     assert client.get("/app/v1/version").status_code == 503
     record = {"version_name": "1.0.1", "version_code": 101, "min_supported_code": 100,
-              "url": "/download/Super-Line-1.0.1.apk", "sha256": "a" * 64, "size_bytes": 1048576,
+              "url": "/download/superline-1.0.1.apk", "sha256": "a" * 64, "size_bytes": 1048576,
               "notes": ["初次发布"], "published_at": "2026-11-27T08:00:00+08:00",
               "legal_version": public_site.LEGAL_VERSION}
     file.write_text(json.dumps(record), encoding="utf-8")
@@ -145,7 +145,7 @@ def test_public_legal_pages_have_the_app_version(client, path, title, content):
     assert client.get("/legal/version").json() == {"legal_version": "2026-11-27"}
     response = client.get(f"/legal/{path}")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
-    assert all(phrase in response.text for phrase in (title, *content, "2026-11-27", "Super-Line 团队", "设置 › 关于 › 意见反馈"))
+    assert all(phrase in response.text for phrase in (title, *content, "2026-11-27", "superline 团队", "设置 › 关于 › 意见反馈"))
 
 
 def test_feedback_auth_rate_limits_operator_view_and_deletion(client, monkeypatch):

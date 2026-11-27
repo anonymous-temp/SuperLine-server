@@ -35,11 +35,11 @@ def patient_or_error(request, *, page=False):
     patient = auth.page_patient(request)
     if patient:
         return patient, None
-    error = {"code": "unauthorized", "message": "页面过期了，回 Super-Line 再点开。", "retry": False}
+    error = {"code": "unauthorized", "message": "页面过期了，回 superline 再点开。", "retry": False}
     if page:
         return None, HTMLResponse(
             "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<title>页面过期了</title><body style='font:20px/1.7 sans-serif;padding:32px'>页面过期了，回 Super-Line 再点开。</body></html>",
+            "<title>页面过期了</title><body style='font:20px/1.7 sans-serif;padding:32px'>页面过期了，回 superline 再点开。</body></html>",
             status_code=401, headers=PRIVATE,
         )
     return None, JSONResponse({"ok": False, "error": error, **times()}, status_code=401, headers=PRIVATE)

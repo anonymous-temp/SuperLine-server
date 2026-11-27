@@ -23,7 +23,7 @@
   "today": "2026-11-18",
   "error": {
    "code": "confirm_required",
-   "message": "请先在 Super-Line 里点确认",
+   "message": "请先在 superline 里点确认",
    "retry": false
   }
  },

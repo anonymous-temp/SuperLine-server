@@ -9,7 +9,7 @@ from .memory import local_habits
 
 
 def _preferences(patient):
-    """Every habit the patient asked 小茵 to remember; the model decides which bear on this booking."""
+    """Every habit the patient asked superline to remember; the model decides which bear on this booking."""
     lines = (line.get("text", "") if isinstance(line, dict) else line for line in local_habits(patient))
     return [text for text in lines if isinstance(text, str) and text]
 

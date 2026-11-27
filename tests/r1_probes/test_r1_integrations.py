@@ -424,7 +424,7 @@ def test_I12_foryou_page_api_returns_what_the_page_renders(client, monkeypatch):
     forecast,memory,foryou} and appapi comes before pages in app.PACKAGES (app.py:21), so Starlette serves the
     appapi handlers and pages/__init__.py:353-361 (foryou_data, memory_data, ...) are dead in the assembled app.
     /m/api/foryou answers {"cards": [...]}; web/m/foryou.js reads `news`/`trials`/`notice`/`errors`, so 给你看看
-    shows "现在没有小茵推来的新进展" and "按现有资料，现在没有可列出的试验" while pushes and fitting trials exist."""
+    shows "现在没有superline推来的新进展" and "按现有资料，现在没有可列出的试验" while pushes and fitting trials exist."""
     monkeypatch.setattr(frontier, "_llm_transport", deepseek_transport())
     frontier.upsert_items(asyncio.run(frontier.FakeAdapter().recent(None, 20)))
     assert asyncio.run(frontier.push_cycle(PATIENT))

@@ -53,7 +53,7 @@ def test_two_runs_with_fake_proxy_and_mcp(tmp_path):
         data = json.loads(req.content) if req.content else {}
         if path == "/app/v1/bootstrap":
             body = {"patient": {"id": ev.EXPERIMENT_PATIENT}, "model": {"main": "deepseek-flash"}, "medical_layer": {
-                "enabled": True, "persona": "小茵", "skills": [], "tool_groups": {"overview": ["health_overview"]}}}
+                "enabled": True, "persona": "superline", "skills": [], "tool_groups": {"overview": ["health_overview"]}}}
         elif path == "/app/v1/snapshot":
             assert requests[f"/admin/patients/{ev.EXPERIMENT_PATIENT}/reseed"] == (requests[path] + 1) // 2
             body = {"text": "今天用了2片", "today": "2026-11-20"}
@@ -162,7 +162,7 @@ def test_missing_required_call_and_extra_call_are_reported():
 
     wrong = {"id": "w", "type": "function", "function": {"name": "mem_open", "arguments": "{}"}}
     replies = iter([{"content": None, "tool_calls": [wrong]}, {"content": "用了九片。"}])
-    session = SimpleNamespace(chat=lambda _: {"choices": [{"message": next(replies)}]}, prompt="小茵",
+    session = SimpleNamespace(chat=lambda _: {"choices": [{"message": next(replies)}]}, prompt="superline",
                               catalogue={}, client=httpx.Client(base_url="http://unit.test",
                               transport=httpx.MockTransport(lambda _: httpx.Response(200, json={
                                   "text": "尚无记录", "as_of": "2026-11-20T09:00:00+08:00"}))))
@@ -263,7 +263,7 @@ def test_missing_proposal_has_no_latency_error_and_skips_decline():
     with httpx.Client(base_url="http://unit.test", transport=httpx.MockTransport(
         lambda req: httpx.Response(200, json={"today": "2026-11-20", "text": "暂无预约"})
     )) as client:
-        session = SimpleNamespace(client=client, chat=chat, catalogue={}, prompt="小茵")
+        session = SimpleNamespace(client=client, chat=chat, catalogue={}, prompt="superline")
         history, previous, state, evidence = [{}], [], {}, ev.Evidence()
         results = []
         for turn in case["turns"]:

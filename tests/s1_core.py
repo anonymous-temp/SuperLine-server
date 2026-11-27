@@ -99,7 +99,7 @@ def test_confirmation_failures_and_hospital_gate(client, monkeypatch):
     assert client.post("/hospital/login", data=login, follow_redirects=False).status_code == 303
     ref = propose(client)
     missing = client.post("/hospital/confirm", data={"proposal_id": ref})
-    assert missing.status_code == 403 and "回 Super-Line 点同意就约上" in missing.text
+    assert missing.status_code == 403 and "回 superline 点同意就约上" in missing.text
 
     def submit(request_id, token=None, proposal=ref):
         args = {"proposal_id": proposal, "request_id": request_id}

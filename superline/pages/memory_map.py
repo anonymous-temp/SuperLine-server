@@ -58,7 +58,7 @@ def _refused(page=False):
     if page:
         return HTMLResponse(
             "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><title>页面过期了</title>"
-            "<body style='font:20px/1.7 sans-serif;padding:32px'>页面过期了，回 Super-Line 再点开。</body></html>",
+            "<body style='font:20px/1.7 sans-serif;padding:32px'>页面过期了，回 superline 再点开。</body></html>",
             status_code=401, headers=PRIVATE)
     return JSONResponse({"ok": False, "error": {"code": "unauthorized", "message": "页面过期了。"}},
                         status_code=401, headers=PRIVATE)

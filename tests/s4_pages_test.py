@@ -156,5 +156,5 @@ def test_page_structures_and_required_medical_wording(app):
         assert text in trajectory
     for text in ("新进展", "可能适合你的试验", "与你相关"):
         assert text in foryou
-    assert "小茵挑来的新消息" not in foryou
+    assert "superline挑来的新消息" not in foryou
     assert "这不是治疗建议" not in foryou and "给你看看" not in foryou

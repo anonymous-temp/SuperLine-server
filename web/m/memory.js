@@ -151,7 +151,7 @@ function entryRow(item) {
 function render(items) {
   list.replaceChildren();
   if (!items.length) {
-    list.append(element("p", "跟小茵说“记住……”，会放在这里。", "empty card"));
+    list.append(element("p", "跟superline说“记住……”，会放在这里。", "empty card"));
     return;
   }
   for (const [key, label, path] of GROUPS) {

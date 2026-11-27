@@ -268,7 +268,7 @@
    "name": "doc_recognize",
    "title": "查看化验单解析",
    "group": "ledger",
-   "description": "先由 Super-Line 上传化验单并解析，再用 doc_id 查看解析结果和确认卡。只有本人在卡片上点同意才写入病程，按回执说明结果；模型不自行写入报告数值。",
+   "description": "先由 superline 上传化验单并解析，再用 doc_id 查看解析结果和确认卡。只有本人在卡片上点同意才写入病程，按回执说明结果；模型不自行写入报告数值。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -683,7 +683,7 @@
    "feature": "simulated_hospital",
    "title": "提出预约",
    "group": "schedule",
-   "description": "在临江医院保留时段并生成待确认的预约方案，回执含 proposal_id 和确认卡。只有本人在 Super-Line 里点确认后才提交。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
+   "description": "在临江医院保留时段并生成待确认的预约方案，回执含 proposal_id 和确认卡。只有本人在 superline 里点确认后才提交。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -785,7 +785,7 @@
    "name": "reminder_set",
    "title": "设提醒",
    "group": "schedule",
-   "description": "设置到点由 Super-Line 发送的提醒。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。回执含 id、at、text 和实际创建时间 created_at。",
+   "description": "设置到点由 superline 发送的提醒。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。回执含 id、at、text 和实际创建时间 created_at。",
    "inputSchema": {
     "type": "object",
     "properties": {

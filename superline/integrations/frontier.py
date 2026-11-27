@@ -793,7 +793,7 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
                      (patient, it["item_id"], card, sc["topic"], sc["score"], "；".join(sc["reasons"]), json.dumps(rw["sentences"], ensure_ascii=False)))
     bus.publish({"kind": "xiaoyin.news_push", "source": "system", "actor": {"type": "frontier", "id": it["item_id"]},
                  "target": {"type": "patient", "id": patient}, "data": {"item_id": it["item_id"], "title": it["title"]},
-                 "text": "小茵推送了一条前沿进展", "counts": []})
+                 "text": "superline推送了一条前沿进展", "counts": []})
     return [{"patient": patient, "item_id": it["item_id"], "card": card}]
 
 
