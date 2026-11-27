@@ -9,7 +9,6 @@ Environment=SUPERLINE_ASR_MODEL=/opt/superline-recognition/vosk-model-small-cn-0
 Environment=SUPERLINE_FINAL_ASR_MODEL=/opt/superline-recognition/whisper-small
 Environment=HF_HUB_OFFLINE=1
 Environment=OMP_NUM_THREADS=1
-Environment=OMP_THREAD_LIMIT=1
 Environment=OPENBLAS_NUM_THREADS=1
 Environment=LC_ALL=C.UTF-8
 ExecStart=/opt/superline-recognition/venv/bin/python -m uvicorn worker:app --host 127.0.0.1 --port 18454 --no-access-log --ws-max-size 131072
