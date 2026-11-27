@@ -146,6 +146,12 @@ class MemoryPlatform:
 
         if path == "/settings":
             return ok({"learningPaused": False})
+        if path == "/recall":
+            if self.records_down:
+                return down()
+            query = json.loads(request.content)["query"]
+            return ok({"items": [{"id": record["id"], "content": record["value"], "kind": record["kind"]}
+                                 for record in self.records.values() if query in record.get("value", "")]})
         if path == "/records":
             self.record_subjects.add(request.headers["X-Subject"])
             return down() if self.records_down else ok(list(self.records.values()))
