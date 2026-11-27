@@ -326,7 +326,8 @@ async def test_a_crashing_hook_does_not_break_the_job(tmp_db):
     assert res["status"] == "done"
 
 
-async def test_run_asking_a_question_is_answered(tmp_db):
+@pytest.mark.parametrize("stream", [False, True])
+async def test_run_asking_a_question_is_answered(tmp_db, stream):
     p = FakePlatform(run_polls=3)
     orig = p.handle
     state = {"answered": 0}
@@ -340,10 +341,13 @@ async def test_run_asking_a_question_is_answered(tmp_db):
                     run["status"] = "waiting_for_question"
             return __import__("httpx").Response(200, json={"data": data})
         if req.url.path.endswith("/events"):
-            return __import__("httpx").Response(200, json={"data": [
+            events = [
                 {"id": "evt_8", "type": "message", "output": {"id": "quoted", "type": "question/requested"}},
                 {"id": "evt_9", "type": "question/requested"},
-            ]})
+            ]
+            if stream:
+                return __import__("httpx").Response(200, text="".join(f"data: {json.dumps(event)}\n\n" for event in events))
+            return __import__("httpx").Response(200, json={"data": events})
         if "/interactions/" in req.url.path:
             assert req.url.path.endswith("/evt_9")
             state["answered"] += 1

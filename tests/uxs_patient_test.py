@@ -153,7 +153,10 @@ def test_memory_splits_legacy_items_keeps_category_and_undoes_one_clause(client,
     assert "用户喜欢傍晚散步" in {item["text"] for item in refreshed()["items"]}
     gone = client.post("/m/api/memory/forget", json={"line_id": segmented}).json()["result"]
     assert gone["restorable"] and gone["line_id"] == segmented
-    assert {item["text"] for item in refreshed()["items"]} == others
+    current = refreshed()
+    assert {item["text"] for item in current["items"]} == others
+    assert {line["text"] for lines in current["groups"].values() for line in lines} == others
+    assert all("用户喜欢傍晚散步" not in item.get("original", "") for item in current["items"])
     assert client.post("/m/api/memory/restore", json={"line_id": segmented}).is_success
     assert {item["text"] for item in refreshed()["items"]} == others | {"用户喜欢傍晚散步"}
 

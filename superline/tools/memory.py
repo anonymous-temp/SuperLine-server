@@ -791,14 +791,17 @@ async def memory_view(patient: str) -> dict:
     """What 我的记忆 shows: groups about/habit/doing, each line
     {line_id, text, category, date, original, status: active|forgotten, restorable}."""
     data = await _list_cached(patient)
+    projected = memory_items.project(patient, data, hidden=True)
     groups: dict[str, list[dict]] = {}
     for c in CATEGORIES:
         lines = []
-        for ln in data["groups"].get(c, []):
+        for ln in projected:
+            if ln["category"] != c or ln.get("forgotten"):
+                continue
             o = _out_line(ln)
             o.update(status="active", restorable=False)
             lines.append(o)
-        for ln in data.get("forgotten", []):
+        for ln in [*data.get("forgotten", []), *(line for line in projected if line.get("forgotten"))]:
             if ln["category"] == c:
                 o = _out_line(ln)
                 o.update(status="forgotten", restorable=bool(ln.get("restorable", True)))

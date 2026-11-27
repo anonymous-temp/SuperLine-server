@@ -60,7 +60,9 @@ def _parts(line):
         # An unchanged clause keeps its ID if another part of the record changes.
         suffix = sha256(statement.encode()).hexdigest()[:20]
         line_id = f"{line['line_id']}~{suffix}" if len(raw) > 1 else line['line_id']
-        yield {**line, 'line_id': line_id, 'text': statement, 'explicit': explicit}
+        # A multi-clause quotation may include a different clause the patient forgot or edited.
+        source = {**(line.get("source") or {}), "text": None} if len(raw) > 1 else line.get("source")
+        yield {**line, 'line_id': line_id, 'text': statement, 'explicit': explicit, 'source': source}
 
 
 def _stamp(line):

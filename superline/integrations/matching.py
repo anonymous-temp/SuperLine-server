@@ -710,6 +710,31 @@ def _json(r: httpx.Response):
         return {}
 
 
+def _events(response: httpx.Response):
+    """Read the event API's JSON envelope or complete stream frames."""
+    try:
+        data = response.json()
+    except ValueError:
+        for line in response.iter_lines():
+            payload = line.removeprefix("data:").strip()
+            if not payload.startswith("{"):
+                continue
+            try:
+                yield json.loads(payload)
+            except ValueError:
+                continue
+        return
+    if isinstance(data, dict):
+        data = data.get("data", data)
+    if isinstance(data, list):
+        yield from data
+    elif isinstance(data, dict):
+        if isinstance(data.get("events"), list):
+            yield from data["events"]
+        else:
+            yield data
+
+
 def _code(r: httpx.Response) -> str | None:
     j = _json(r)
     return j.get("code") if isinstance(j, dict) else None
@@ -1121,12 +1146,7 @@ class PlatformExecutor:
                 if exc.code == "run_timeout":
                     raise
                 continue
-            events = _json(resp)
-            if isinstance(events, dict):
-                events = events.get("data", [events])
-            if not isinstance(events, list):
-                continue
-            for event in events:
+            for event in _events(resp):
                 if not isinstance(event, dict) or event.get("type") != "question/requested":
                     continue
                 eid = str(event.get("id") or "")

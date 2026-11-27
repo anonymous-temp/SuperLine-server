@@ -245,10 +245,9 @@ async def memory_data(request):
     projected = memory_items.project(patient, data, hidden=True)
     visible = [line for line in projected if not line.get("forgotten")]
     archived = [line for line in projected if line.get("forgotten")]
-    archived_ids = {line["line_id"] for line in archived}
     data["forgotten"] += [{**line, "restorable": True} for line in archived]
-    for lines in data["groups"].values():
-        lines[:] = [line for line in lines if line["line_id"] not in archived_ids]
+    data["groups"] = {category: [line for line in visible if line["category"] == category]
+                      for category in data["groups"]}
     return data_response(request, {"ok": True, "patient": patient, **data,
                                    "items": await memory_groups.assign(patient, memory_items.public(visible)),
                                    "memory_enabled": memory_items.enabled(patient)})

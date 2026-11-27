@@ -357,4 +357,7 @@ async def test_platform_recall_applies_local_clause_edits_and_forgets(adapter, p
     result = (await tools.mem_recall(ctx, {"query": "茶"}))["data"]
     assert result["source"] == "cloud_verified"
     assert [line["text"] for line in result["items"]] == ["茶要凉的"]
+    assert "茶不加糖" not in json.dumps(result, ensure_ascii=False)
+    operator = await tools.memory_view(patient)
+    assert [line["text"] for line in operator["groups"]["habit"] if line["status"] == "active"] == ["茶要凉的"]
     assert any(req.url.path.endswith("/recall") for req in plat.requests)
