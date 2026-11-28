@@ -15,10 +15,21 @@
     "properties": {
      "point": {
       "type": "string",
-      "description": "点位键（可通过点位目录查询）。记录明确的随访团队用 x_care_team。"
+      "description": "点位键，或化验单上的项目名称、别名或缩写（如 癌胚抗原、CEA、血红蛋白）。记录明确的随访团队用 x_care_team。"
      },
      "value": {
       "description": "取值；选择题用选项原文；x_care_team 用 [{department, doctor?}]，以本人或病历明确提供的名称为准。"
+     },
+     "unit": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "description": "化验值有明确单位时照原文填写，如 ng/mL。单位须与账本项目一致。没有给单位时省略。"
+     },
+     "ref_range": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "有明确参考范围时照原文填写，如 0–5。系统按数值和范围计算高低。"
      },
      "observed_at": {
       "type": "string",
@@ -211,7 +222,7 @@
         "flag": {
          "type": "string",
          "maxLength": 4,
-         "description": "单子上的 ↑ 或 ↓，没有就空着"
+         "description": "单子上的 ↑ 或 ↓，没有就空着。仅缺少数值参考范围时作为报告标注展示。"
         }
        },
        "required": [

@@ -430,7 +430,12 @@ async def page(request: Request):
     patient, operator = viewer(request)
     if not patient:
         return _refused(page=True)
-    return _keep_credential(request, FileResponse(PAGE, media_type="text/html", headers=PRIVATE), operator)
+    response = FileResponse(PAGE, media_type="text/html", headers=PRIVATE)
+    if not operator:
+        token = request.query_params.get("t") or request.cookies["sl_page"]
+        response.set_cookie("sl_ring_assets", token, max_age=auth.PAGE_TTL_S, path="/static",
+                            httponly=True, secure=request.url.scheme == "https", samesite="lax")
+    return _keep_credential(request, response, operator)
 
 
 async def document(request: Request):

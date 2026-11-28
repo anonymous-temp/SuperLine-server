@@ -167,15 +167,22 @@ def task_list(timeline):
                 point = points.ALL.get(data["point"])
                 if data["point"] not in ledger.LAB_POINTS:
                     continue
-                unit = point.unit if point else ""
+                unit = data.get("unit") or (point.unit if point else "")
                 name = data["name"]
                 value = data["value"]
                 value = f"{value:g}" if isinstance(value, (float, int)) else str(value)
-                detail = f"{name} {value}"
+                shown = data.get("qualifier", "") + value
+                flag = data.get("flag", "")
+                detail = f"{name} {shown}"
+                if flag and data.get("flag_source") == "reference_range":
+                    detail += f" {flag}"
                 reference = data.get("reference_range")
-                sub = " · ".join(part for part in (unit, f"参考 {reference}" if reference and reference != "单子上没写" else "", data.get("source_label")) if part)
+                sub = " · ".join(filter(None, (unit, f"参考 {reference}" if reference else "",
+                                                 data.get("source_label"), data.get("flag_label"))))
+                flags = {key: data[key] for key in ("flag_source", "flag_label") if key in data}
                 tasks.append({"id": f"lab:{data.get('id')}", "kind": "lab", "label": "化验", "date": when,
-                              "time": None, "detail": detail, "reference": sub, "done": True, "status": "done"})
+                              "time": None, "detail": detail, "reference": sub, "done": True, "status": "done",
+                              "flag": flag, **flags})
     tasks.sort(key=lambda item: (item["done"], item["date"] or ("9999-12-31" if not item["done"] else ""), item["time"] or ""),
                reverse=False)
     return tasks

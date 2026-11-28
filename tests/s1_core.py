@@ -79,7 +79,7 @@ def test_seed_and_restart(s1_home, wall_clock):
     wall_clock.set("2026-11-20T09:00:00+08:00")
     with TestClient(create_app()) as client:
         assert client.get("/app/v1/today", headers=DEVICE).json()["today"] == "2026-11-20"
-        assert client.get("/healthz").json()["rate"] == 30
+        assert client.get("/api/v1/health", headers=OPERATOR).json()["rate"] == 30
         assert db.connect().execute("SELECT count(*) FROM facts WHERE source_kind='seed'").fetchone()[0] == base_count
         assert ledger.latest(PATIENT, "x_pads")["id"] in live["data"]["recorded"]
         assert client.get(f"/app/v1/proposals/{ref}", headers=DEVICE).json()["status"] == "submitted"

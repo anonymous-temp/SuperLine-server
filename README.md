@@ -12,6 +12,13 @@ uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -e ".[de
 .venv/bin/python -m superline serve    # http://0.0.0.0:8791
 ```
 
+Run all server tests in one pytest invocation and all JavaScript tests in one Node runner invocation.
+
+```bash
+PYTHONPATH="$PWD" nice .venv/bin/python -m pytest -q
+nice node --test --test-isolation=none tests/*.mjs web/line/tests/*.test.mjs web/line/space/tests/*.test.mjs
+```
+
 Front end: plain ES modules, no build step. three.js is vendored at `web/vendor/three/`; pages load it
 with an import map: `{"imports": {"three": "/static/vendor/three/three.module.min.js"}}`.
 

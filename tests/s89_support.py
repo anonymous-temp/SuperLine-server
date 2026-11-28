@@ -18,7 +18,7 @@ def item(name, value, unit, **kwargs):
     return {"name": name, "value": value, "unit": unit, "date": DATE, "ref_range": None, **kwargs}
 
 
-def install_upstreams(monkeypatch, *, text=REPORT, items=None, delay=0):
+def install_upstreams(monkeypatch, *, text=REPORT, items=None, delay=0, sampling_date=None):
     requests = []
     if items is None:
         items = [
@@ -47,7 +47,7 @@ def install_upstreams(monkeypatch, *, text=REPORT, items=None, delay=0):
         assert body["model"] == "deepseek-flash"
         assert text in body["messages"][-1]["content"]
         assert not body.get("tools")
-        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"items": items})}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"sampling_date": sampling_date, "items": items})}}]})
 
     monkeypatch.setenv("SUPERLINE_DOCS_BASE", "https://documents.test")
     monkeypatch.setattr(uploads, "docs_transport", httpx.MockTransport(ocr))

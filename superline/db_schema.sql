@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS facts (
   source_text  TEXT,
   request_id   TEXT,
   supersedes   INTEGER REFERENCES facts(id),
-  status       TEXT NOT NULL DEFAULT 'active'
+  status       TEXT NOT NULL DEFAULT 'active',
+  lab_json     TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS facts_request ON facts(patient, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS facts_patient_point ON facts(patient, point, observed_at);
@@ -82,7 +83,9 @@ CREATE TABLE IF NOT EXISTS page_key_rotations (owner TEXT PRIMARY KEY, salt TEXT
 
 CREATE TABLE IF NOT EXISTS account_recovery (
     patient TEXT PRIMARY KEY,
-    code_hash TEXT NOT NULL UNIQUE
+    code_hash TEXT NOT NULL UNIQUE,
+    code_ciphertext BLOB,
+    legacy_code_hash TEXT
 );
 CREATE TABLE IF NOT EXISTS retired_installations (
     digest TEXT PRIMARY KEY,
@@ -146,3 +149,11 @@ CREATE TABLE IF NOT EXISTS model_budget_accounts (
   reserved INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day,patient)
 );
+
+CREATE TABLE IF NOT EXISTS trial_start_limits (
+  patient TEXT NOT NULL,
+  day TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (patient, day)
+);
+CREATE INDEX IF NOT EXISTS trial_start_limits_day ON trial_start_limits(day);

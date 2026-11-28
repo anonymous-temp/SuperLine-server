@@ -8,6 +8,7 @@ import pytest
 
 from superline import bus, clock, db
 from superline.appapi import confirmations
+from superline.config import CONFIG
 from superline.integrations import matching as m
 from superline.integrations import trials_catalogue as cat
 from superline.tools import trials as T
@@ -21,7 +22,8 @@ NOTICE = cat.NOTICE
 
 
 @pytest.fixture
-def env(monkeypatch, tmp_db):
+def env(monkeypatch, tmp_db, tmp_path):
+    monkeypatch.setattr(CONFIG, "home", tmp_path)
     clock.init("2026-11-18T08:00:00+08:00")
     patch_ledger(monkeypatch)
     bus.reset()
@@ -256,4 +258,24 @@ async def test_match_eta_defaults_to_five_then_uses_latest_five_successes(env, m
                                                "confirm_token": confirmations.mint(db.connect(), ZHOU, "trial", "ChiCTR2100042500")})
     assert "大约 4 分钟" in started["say"]
     assert started["data"]["duration_min_est"] == consent["duration_min_est"]
+    await env.ad.service.wait_idle(5)
+
+
+async def test_daily_limit_counts_only_confirmed_starts_per_account(env, monkeypatch, wall_clock):
+    monkeypatch.setattr(CONFIG, "trial_daily_limit", 1)
+    trial_id = "NCT04972669"
+    args = {"trial_id": trial_id, "force": True}
+    assert (await T.trial_match_start(CTX, args))["data"]["status"] == "awaiting_confirmation"
+    assert (await T.trial_match_start(CTX, {**args, "confirm_token": token()}))["data"]["job_id"]
+    held = token()
+    with pytest.raises(T.ToolError, match="明天") as exc:
+        await T.trial_match_start(CTX, {**args, "confirm_token": held})
+    assert exc.value.code == "daily_trial_limit"
+    with db.tx() as conn:
+        another_token = confirmations.mint(conn, "P888888", "trial", trial_id)
+    assert (await T.trial_match_start(SimpleNamespace(patient="P888888"), {
+        **args, "confirm_token": another_token,
+    }))["data"]["job_id"]
+    wall_clock.set("2026-11-19T00:00:00+08:00")
+    assert (await T.trial_match_start(CTX, {**args, "confirm_token": held}))["data"]["job_id"]
     await env.ad.service.wait_idle(5)

@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 import httpx
 from starlette.concurrency import run_in_threadpool
 
-from .. import clock, db, ids, ledger
+from .. import clock, db, ids, lab_flags, ledger
 from ..recognition import service_base
 from ..config import CONFIG
 from . import confirmations, document_pdf, lab_items, store
@@ -32,7 +32,7 @@ MAX_TEXT = 150_000
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 EXTRACT_PATH = "/inputbase/voice-input/documents/extract"
 DECISION_TTL = 600
-VALIDATION_VERSION = 1
+VALIDATION_VERSION = 2
 docs_transport = None
 ACCEPT = ("image/jpeg", "image/png", "application/pdf", DOCX, "text/plain")
 MIME_BY_SUFFIX = {".pdf": "application/pdf", ".docx": DOCX, ".txt": "text/plain",
@@ -119,7 +119,8 @@ def _valid_docx(content):
 
 def _outbound(mime, content):
     filename = "report-" + uuid.uuid4().hex
-    invalid = ledger.RuleError("invalid_argument", "这种文件打不开，拍张照片或发 PDF 吧。")
+    invalid = ledger.RuleError("invalid_argument", "不支持这种文件，请上传 JPG、PNG、PDF、Word 或文本文件。",
+                               reason="unsupported_type")
     if mime == "application/pdf" and content.startswith(b"%PDF-"):
         return filename + ".pdf", mime, content
     if mime == "text/plain" and content and b"\0" not in content:
@@ -135,12 +136,16 @@ def _outbound(mime, content):
         try:
             pdf = document_pdf.single_page(content, mime)
         except document_pdf.ConversionBusy as exc:
-            raise ledger.RuleError("unavailable", "这会儿有点忙，过一会儿再发。", retry=True) from exc
+            raise ledger.RuleError("unavailable", "照片识别服务正忙，请稍后再试。",
+                                   retry=True, reason="recognition_unavailable") from exc
         except (ValueError, zlib.error, struct.error) as exc:
-            raise ledger.RuleError("invalid_argument", "这张照片打不开，重拍一张试试。") from exc
+            raise ledger.RuleError("invalid_argument", "这张照片打不开，请重拍一张。",
+                                   reason="unreadable_photo") from exc
         return filename + ".pdf", "application/pdf", pdf
-    if mime in ("image/webp", "image/heic", "image/heif"):
-        raise ledger.RuleError("invalid_argument", "这种图片打不开，重拍一张试试。")
+    if mime in ("image/jpeg", "image/png"):
+        raise ledger.RuleError("invalid_argument", "这张照片打不开，请重拍一张。", reason="unreadable_photo")
+    if mime in ACCEPT:
+        raise ledger.RuleError("invalid_argument", "这个文件打不开，请检查文件后再上传。", reason="unreadable_document")
     raise invalid
 
 
@@ -179,7 +184,13 @@ def _recognized(payload):
     return "", pages
 
 
-async def _ocr(file):
+def _unreadable(photo):
+    if photo:
+        return ledger.RuleError("invalid_argument", "照片上的字认不清，请重拍一张清晰的照片。", reason="unreadable_photo")
+    return ledger.RuleError("invalid_argument", "文件里没有可识别的文字，请检查后再上传。", reason="unreadable_document")
+
+
+async def _ocr(file, *, photo):
     timeout = _timeout("SUPERLINE_DOCS_TIMEOUT_S", 8.0)
     try:
         url = service_base("SUPERLINE_DOCS_BASE") + EXTRACT_PATH
@@ -190,6 +201,8 @@ async def _ocr(file):
             async with client.stream("POST", url, files={"file": (filename, content, mime)}) as response:
                 if response.status_code == 504:
                     raise TimeoutError
+                if response.status_code in (400, 415, 422):
+                    raise _unreadable(photo)
                 response.raise_for_status()
                 body = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -200,17 +213,21 @@ async def _ocr(file):
                     text, pages = body.decode(), None
                 else:
                     text, pages = _recognized(json.loads(body))
-                if not text.strip() or len(text) > MAX_TEXT:
-                    raise ValueError
+                if not text.strip():
+                    raise _unreadable(photo)
+                if len(text) > MAX_TEXT:
+                    raise ledger.RuleError("invalid_argument", "文件内容太长，请分成几份再上传。", reason="too_large")
                 return text, pages
     except (httpx.TimeoutException, TimeoutError) as exc:
-        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。", retry=True, reason="ocr_timeout") from exc
+        raise ledger.RuleError("unavailable", "读取文字超时，请稍后再试。", retry=True, reason="ocr_timeout") from exc
     except (httpx.HTTPError, ValueError, RecursionError) as exc:
-        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。",
+        raise ledger.RuleError("unavailable", "文字识别服务暂时不可用，请稍后再试。",
                                retry=True, reason="ocr_unavailable") from exc
 
 
 async def _structure(request, text):
+    from ..proxy import BUDGET_CODE, BUDGET_MESSAGE
+
     # Reuse authentication, upstream handling, redaction and usage accounting in the existing model proxy.
     timeout = _timeout("SUPERLINE_LAB_MODEL_TIMEOUT_S", 8.0)
     try:
@@ -227,15 +244,19 @@ async def _structure(request, text):
             )
             if response.status_code == 504:
                 raise TimeoutError
+            if response.status_code == 429 and response.json().get("error", {}).get("code") == BUDGET_CODE:
+                raise ledger.RuleError(BUDGET_CODE, BUDGET_MESSAGE, reason=BUDGET_CODE)
             response.raise_for_status()
             output = response.json()["choices"][0]["message"]["content"]
             if not isinstance(output, str) or len(output) > MAX_TEXT:
                 raise ValueError
         return await run_in_threadpool(lab_items.verified_items, text, output)
+    except ledger.RuleError:
+        raise
     except (httpx.TimeoutException, TimeoutError) as exc:
-        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。", retry=True, reason="model_timeout") from exc
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, RecursionError, ledger.RuleError) as exc:
-        raise ledger.RuleError("unavailable", "单子没认出来，过一会儿再发一次。",
+        raise ledger.RuleError("unavailable", "整理检验结果超时，请稍后再试。", retry=True, reason="model_timeout") from exc
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, RecursionError) as exc:
+        raise ledger.RuleError("unavailable", "检验结果整理服务暂时不可用，请稍后再试。",
                                retry=True, reason="model_unavailable") from exc
 
 
@@ -280,6 +301,8 @@ def _payload(row):
     items = json.loads(row["items_json"])
     writable = _count_entries(json.loads(row["entries_json"]))
     for item in items:
+        if "flag" not in item:
+            item.update(lab_flags.flag(item.get("value"), item.get("ref_range")))
         if status == "expired":
             item.update(writable=False, reason="expired")
         else:
@@ -341,7 +364,7 @@ async def process(request, filename, mime, content):
     from ..tools import request_lock
 
     if len(content) > MAX_UPLOAD:
-        raise ledger.RuleError("invalid_argument", "文件太大了，换张小点的照片。")
+        raise ledger.RuleError("invalid_argument", "文件超过 10 MB，请压缩或分开上传。", reason="too_large")
     uploaded_at = clock.real.now().astimezone(clock.WALL_TZ)
     patient = request.state.patient
     mime = (mime or "").split(";", 1)[0].strip().lower()
@@ -354,7 +377,7 @@ async def process(request, filename, mime, content):
         if _reusable(row):
             return _payload(row)
         file = await run_in_threadpool(_outbound, mime, content)
-        text, pages = await _ocr(file)
+        text, pages = await _ocr(file, photo=mime.startswith("image/"))
         items = await _structure(request, text)
         display_name = _display_name(filename, mime, uploaded_at, request.state.device_token)
         return _persist(patient, digest, display_name, mime, content, 1 if mime.startswith("image/") else pages,
@@ -381,8 +404,11 @@ def _write_entries(conn, effects, patient, doc_id, entries, request_id):
     for day, group in sorted(entries.items()):
         values = {point: item["value"] for point, item in group.items()}
         source = "\n".join(dict.fromkeys(item["source"] for item in group.values()))[:200]
+        metadata = {point: {**{key: item[key] for key in ("unit", "qualifier", "report_flag") if key in item},
+                            "reference_range": item.get("ref_range")} for point, item in group.items()}
         result = ledger.store_batch(conn, pending, patient, values, day, "lab", source_ref=doc_id,
-                                    source_text=source, request_id=request_id if not fact_ids else None)
+                                    source_text=source, request_id=request_id if not fact_ids else None,
+                                    lab_metadata=metadata)
         if result.get("status") == "already_recorded":
             conn.execute("ROLLBACK TO lab_entries")
             conn.execute("RELEASE lab_entries")

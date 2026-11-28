@@ -58,14 +58,43 @@ def storage_health():
 
 async def healthz(request):
     now = clock.real.now()
+    return JSONResponse({"ok": True, "server_time": clock.real.iso(now), "today": now.date().isoformat()})
+
+
+@operator_required
+async def operator_health(request):
+    now = clock.real.now()
     return JSONResponse({"ok": True, "server_time": clock.real.iso(now), "today": now.date().isoformat(),
                          "rate": clock.rate(), **storage_health(), "integrations": {
-                             kind: getattr(CONFIG, kind) for kind in ("memory", "frontier", "matching")}})
+                             kind: getattr(CONFIG, kind) for kind in ("memory", "frontier", "matching")}},
+                        headers=PRIVATE)
+
+
+RING_ASSETS = {
+    "line": {
+        "memory/main.js", "memory/style.css", "memory/memory-ring.js",
+        "memory/ring-scene.js", "memory/ring-model.js", "memory/panels.js",
+    },
+    "vendor": {
+        "three/three.module.min.js", "three/three.core.min.js",
+        *(f"three/addons/postprocessing/{name}.js" for name in (
+            "EffectComposer", "MaskPass", "OutputPass", "Pass", "RenderPass", "ShaderPass", "UnrealBloomPass",
+        )),
+        *(f"three/addons/shaders/{name}.js" for name in ("CopyShader", "LuminosityHighPassShader", "OutputShader")),
+        "three/addons/renderers/CSS2DRenderer.js",
+    },
+}
 
 
 class ProtectedAssets(StaticFiles):
+    def __init__(self, *, directory, ring_assets):
+        super().__init__(directory=directory)
+        self.ring_assets = ring_assets
+
     async def get_response(self, path, scope):
-        if not auth.operator_ok(Request(scope)):
+        request = Request(scope)
+        page_access = path in self.ring_assets and auth.check_page_token(request.cookies.get("sl_ring_assets"))
+        if not page_access and not auth.operator_ok(request):
             return JSONResponse({"error": "需要访问权限"}, 401, headers=PRIVATE)
         response = await super().get_response(path, scope)
         response.headers.update(PRIVATE)
@@ -84,7 +113,8 @@ async def line_entry(request):
 
 
 def collect_routes() -> list:
-    routes = [Route("/healthz", healthz), Route("/line/", line_entry), Route("/line", line_entry), Route("/line/2d", line_entry)]
+    routes = [Route("/healthz", healthz), Route("/api/v1/health", operator_health),
+              Route("/line/", line_entry), Route("/line", line_entry), Route("/line/2d", line_entry)]
     for name in PACKAGES:
         mod = importlib.import_module(f"superline.{name}")
         fn = getattr(mod, "routes", None)
@@ -94,8 +124,8 @@ def collect_routes() -> list:
     for sub in ("hospital", "m", "line", "vendor", "site"):
         if (web / sub).is_dir():
             # Patient pages and operator tools share the hospital stylesheet.
-            asset_class = ProtectedAssets if sub in {"line", "vendor"} else StaticFiles
-            assets = asset_class(directory=web / sub)
+            assets = (ProtectedAssets(directory=web / sub, ring_assets=RING_ASSETS[sub])
+                      if sub in RING_ASSETS else StaticFiles(directory=web / sub))
             routes.append(Mount(f"/static/{sub}", app=assets, name=f"static-{sub}"))
     return routes
 
@@ -140,12 +170,15 @@ class PublicOriginMiddleware:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
-            base = CONFIG.public_base_for(Request(scope))
+            request = Request(scope)
+            base = CONFIG.public_base_for(request)
+            app_api_base = CONFIG.app_api_base or str(request.base_url).rstrip("/")
             origin = urlsplit(base)
             headers = [(name, value) for name, value in scope["headers"] if name != b"host"]
             headers.append((b"host", origin.netloc.encode("ascii")))
             # Starlette also uses the origin for absolute routing redirects and HTTPS cookies.
-            scope = {**scope, "superline.public_base": base, "scheme": origin.scheme, "headers": headers}
+            scope = {**scope, "superline.public_base": base, "superline.app_api_base": app_api_base,
+                     "scheme": origin.scheme, "headers": headers}
         await self.app(scope, receive, send)
 
 

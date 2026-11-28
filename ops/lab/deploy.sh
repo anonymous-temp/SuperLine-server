@@ -33,5 +33,5 @@ Nice=5
 WantedBy=multi-user.target
 UNIT
   systemctl daemon-reload; systemctl enable -q superline; systemctl restart superline; sleep 4
-  systemctl is-active superline; curl -s -m 5 http://127.0.0.1:8791/healthz; echo"
+  systemctl is-active superline; curl -fsS -m 5 http://127.0.0.1:8791/healthz; echo"
 echo "$(date -u +%FT%TZ) DEPLOY lab $SHA" >> /home/coder/evimed-wt/superline/STATUS

@@ -59,6 +59,12 @@ def test_invalid_integration_mode_fails_config(kind, monkeypatch):
 
 def test_healthz_reports_selected_integration_modes(monkeypatch):
     monkeypatch.setattr(CONFIG, "memory", "platform")
-    assert TestClient(create_app()).get("/healthz").json()["integrations"] == {
+    from superline import auth
+
+    monkeypatch.setattr(auth, "operator_token", lambda: "test-operator")
+    http = TestClient(create_app())
+    assert set(http.get("/healthz").json()) == {"ok", "server_time", "today"}
+    assert http.get("/api/v1/health").status_code == 401
+    assert http.get("/api/v1/health", headers={"Cookie": "sl_op=test-operator"}).json()["integrations"] == {
         "memory": "platform", "frontier": "fake", "matching": "fake",
     }

@@ -5,8 +5,8 @@ never re-implements them. Each has a **platform adapter** (real HTTP) and a **fa
 for testing with the same interface, selected per capability by env:
 `SUPERLINE_MEMORY=platform|fake`, `SUPERLINE_FRONTIER=platform|fake`, `SUPERLINE_MATCHING=platform|fake`.
 Tests select `fake` explicitly, which is also the default for local tests. Production sets all
-three variables to `platform`. An unknown mode fails at startup. `GET /healthz` reports the three
-selected modes in `integrations`.
+three variables to `platform`. An unknown mode fails at startup. `GET /api/v1/health` reports the three
+selected modes in `integrations` for authenticated operators.
 
 Unreachable platforms, upstream service errors, and malformed success responses are
 `Unavailable`. Tools report `error.code = "unavailable"` with a fixed Chinese message. A matching

@@ -17,6 +17,14 @@ def _unauthorized():
     return respond({"reason": "invalid_installation"}, 401, headers={"WWW-Authenticate": "Bearer"})
 
 
+def _run(operation, *args, **kwargs):
+    try:
+        payload, status = operation(*args, **kwargs)
+    except installations.RecoveryUnavailable:
+        payload, status = {"reason": "recovery_unavailable", "error": "恢复码服务暂时不可用，请稍后再试。"}, 503
+    return _result(payload, status)
+
+
 def _result(payload, status):
     retry = payload.get("retry_after")
     return respond(payload, status, headers={"Retry-After": str(retry)} if retry else None)
@@ -45,14 +53,14 @@ async def enroll(request):
     if token is None:
         return _unauthorized()
     legacy = auth.static_device_patients()
-    return _result(*installations.enroll(token, _source(request), legacy))
+    return _run(installations.enroll, token, _source(request), legacy)
 
 
 async def code(request):
     token = _token(request)
     if token is None:
         return _unauthorized()
-    return _result(*installations.rotate(token))
+    return _run(installations.recovery_code, token, rotate=request.method == "POST")
 
 
 async def recover(request):
@@ -60,7 +68,7 @@ async def recover(request):
     if token is None:
         return _unauthorized()
     code = (await _data(request)).get("recovery_code")
-    return _result(*installations.recover(token, _source(request), code if isinstance(code, str) else ""))
+    return _run(installations.recover, token, _source(request), code if isinstance(code, str) else "")
 
 
 async def delete(request):
@@ -82,7 +90,7 @@ async def delete(request):
 def routes():
     return [
         Route("/app/v1/enroll", enroll, methods=["POST"]),
-        Route("/app/v1/account/recovery-code", code),
+        Route("/app/v1/account/recovery-code", code, methods=["GET", "POST"]),
         Route("/app/v1/recover", recover, methods=["POST"]),
         Route("/app/v1/account/delete", delete, methods=["POST"]),
     ]

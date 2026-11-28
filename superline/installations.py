@@ -1,9 +1,14 @@
 """Installation credentials, patient allocation and account recovery."""
 import hashlib
 import hmac
+import os
 import re
 import secrets
+import tempfile
 import time
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import db, ids
 from .config import CONFIG
@@ -81,11 +86,49 @@ def _deny(conn, reason, now, status, retry_after=None):
     return {"reason": reason, "retry_after": retry_after}, status
 
 
-def _rotate(conn, patient):
+class RecoveryUnavailable(Exception):
+    pass
+
+
+def _cipher(*, create=False):
+    path = CONFIG.secrets_dir / "account-recovery.key"
+    try:
+        try:
+            key = path.read_bytes()
+        except FileNotFoundError:
+            if not create:
+                raise
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".account-recovery-") as pending:
+                pending.write(AESGCM.generate_key(bit_length=256))
+                pending.flush()
+                os.fsync(pending.fileno())
+                try:
+                    os.link(pending.name, path)
+                except FileExistsError:
+                    pass
+            key = path.read_bytes()
+        if len(key) != 32:
+            raise ValueError("invalid recovery key")
+        return AESGCM(key)
+    except (OSError, ValueError) as exc:
+        raise RecoveryUnavailable from exc
+
+
+def _format_code(raw):
+    return "-".join(raw[offset:offset + 4] for offset in range(0, len(raw), 4))
+
+
+def _rotate(conn, patient, *, legacy_hash=None):
     raw = "".join(secrets.choice(ALPHABET) for _ in range(16))
-    conn.execute(
-        "INSERT OR REPLACE INTO account_recovery(patient,code_hash) VALUES (?,?)", (patient, digest(raw)))
-    return "-".join(raw[offset:offset + 4] for offset in range(0, 16, 4))
+    nonce = secrets.token_bytes(12)
+    encrypted_exists = conn.execute("SELECT 1 FROM account_recovery WHERE code_ciphertext IS NOT NULL LIMIT 1").fetchone()
+    encrypted = nonce + _cipher(create=encrypted_exists is None).encrypt(nonce, raw.encode(), patient.encode())
+    conn.execute("""INSERT INTO account_recovery(patient,code_hash,code_ciphertext,legacy_code_hash) VALUES (?,?,?,?)
+                   ON CONFLICT(patient) DO UPDATE SET code_hash=excluded.code_hash,
+                     code_ciphertext=excluded.code_ciphertext,legacy_code_hash=excluded.legacy_code_hash""",
+                 (patient, digest(raw), encrypted, legacy_hash))
+    return _format_code(raw)
 
 
 def enroll(token, ip, existing_patients):
@@ -114,13 +157,24 @@ def enroll(token, ip, existing_patients):
         return {"patient_id": patient, "recovery_code": _rotate(conn, patient)}, 201
 
 
-def rotate(token):
+def recovery_code(token, *, rotate=False):
     with db.tx() as conn:
         patient = resolve(token)
         if not patient:
             return {"reason": "invalid_installation"}, 401
-        conn.execute("DELETE FROM account_recovery_receipts WHERE patient=?", (patient,))
-        return {"recovery_code": _rotate(conn, patient)}, 200
+        if rotate:
+            conn.execute("DELETE FROM account_recovery_receipts WHERE patient=?", (patient,))
+            return {"recovery_code": _rotate(conn, patient)}, 200
+        row = conn.execute("SELECT code_hash,code_ciphertext FROM account_recovery WHERE patient=?", (patient,)).fetchone()
+        if row is None or row["code_ciphertext"] is None:
+            # Old deployments only stored a hash. Keep that code usable until rotation or transfer.
+            return {"recovery_code": _rotate(conn, patient, legacy_hash=row["code_hash"] if row else None)}, 200
+        encrypted = row["code_ciphertext"]
+        try:
+            raw = _cipher().decrypt(encrypted[:12], encrypted[12:], patient.encode()).decode("ascii")
+        except (InvalidTag, ValueError) as exc:
+            raise RecoveryUnavailable from exc
+        return {"recovery_code": _format_code(raw)}, 200
 
 
 def recover(token, ip, code):
@@ -148,11 +202,12 @@ def recover(token, ip, code):
             return _deny(conn, "recovery_code_hour", now, 429, 3600 - now % 3600)
         rate_count(conn, "recover_code", candidate, now, 3600, take=True)
         row = conn.execute(
-            """SELECT r.patient,r.code_hash,i.digest FROM account_recovery r
+            """SELECT r.patient,r.code_hash,r.legacy_code_hash,i.digest FROM account_recovery r
                JOIN installations i ON i.owner=r.patient
-               WHERE r.code_hash=? AND i.digest NOT IN (SELECT digest FROM account_deletions)""",
-            (candidate,)).fetchone()
-        if not hmac.compare_digest(candidate, row["code_hash"] if row else "0" * 64) or row is None:
+               WHERE (r.code_hash=? OR r.legacy_code_hash=?) AND i.digest NOT IN (SELECT digest FROM account_deletions)""",
+            (candidate, candidate)).fetchone()
+        if row is None or not (hmac.compare_digest(candidate, row["code_hash"])
+                               or hmac.compare_digest(candidate, row["legacy_code_hash"] or "0" * 64)):
             return {"reason": "invalid_recovery_code"}, 401
         patient = row["patient"]
         conn.execute("INSERT INTO retired_installations VALUES (?,'recovered')", (row["digest"],))
