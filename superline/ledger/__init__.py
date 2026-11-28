@@ -7,6 +7,7 @@ from threading import Lock
 from datetime import date, datetime
 
 from .. import bus, clock, db, ids, points, population
+from ..config import HOSPITAL_DIRECTORY
 
 SOURCES = {"seed", "sim", "checkin", "scale", "lab", "doc", "booking", "medication", "correction", "patient_report", "sim_hospital"}
 GROUPS = {
@@ -23,7 +24,7 @@ LAB_GROUPS = {"lab", "labs"}
 LAB_POINTS = {"x_leak_g", "point_409", "point_637", "point_638"} | {
     key for key, point in points.ALL.items() if point.group in LAB_GROUPS
 }
-SOURCE_LABELS = {"patient_report": "你说的", "lab": "化验单", "sim_hospital": "院内报告"}
+SOURCE_LABELS = {"patient_report": "你说的", "lab": "化验单", "sim_hospital": HOSPITAL_DIRECTORY["name"]}
 log = logging.getLogger(__name__)
 _delivery_lock = Lock()
 

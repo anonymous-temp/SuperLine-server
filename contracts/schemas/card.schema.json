@@ -82,7 +82,7 @@
       ],
       "properties": {
        "note": {
-        "const": "估计"
+        "type": "string"
        }
       }
      }

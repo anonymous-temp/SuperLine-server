@@ -61,7 +61,8 @@ def disease_for(rows: list[Fact], data: dict):
 
 
 def model_time(patient):
-    if profile.value(patient, "forecast_spec") or ids.patient_num(patient) > config.CONFIG.pop_n:
+    record = profile.get(patient)
+    if record.get("condition") or record.get("forecast_spec") or ids.patient_num(patient) > config.CONFIG.pop_n:
         return clock.real.now()
     return clock.now()
 
@@ -548,6 +549,8 @@ def attribution(req):
     spec = patient_spec(patient, after_rows, data)
     if spec is None:
         return {"delta": {"weeks_to_goal_median": None}, "contributions": [], "insufficient": True, **metadata(now)}
+    if condition := profile.value(patient, "condition"):
+        data = {"condition": condition}
     derive = family(spec).derive
     before = derive(spec, before_rows, before_ts, data, current=before_ts == now)
     after = derive(spec, after_rows, after_ts, data, current=after_ts == now)

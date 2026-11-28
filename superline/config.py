@@ -1,6 +1,7 @@
 """Configuration from environment variables. Read once at import; tests may call `reload()`."""
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -8,6 +9,7 @@ from pathlib import Path
 from starlette.requests import Request
 
 ROOT = Path(__file__).resolve().parent.parent
+HOSPITAL_DIRECTORY = json.loads((ROOT / "data/hospital/directory.json").read_text(encoding="utf-8"))
 
 
 def _env(name: str, default: str) -> str:

@@ -290,7 +290,7 @@ async def call_tool(request, params):
         log.exception("tool handler failed")
         body = _envelope({"error": {"code": "internal", "message": "没办成，等会儿再试。", "retry": False}}, warnings)
     _record(request, name if isinstance(name, str) else "", req, reason, body["ok"], started)
-    model_body = _care_text(body) if name in {"status_read", "forecast", "peers_compare", "baseline"} else body
+    model_body = _care_text(body) if name in {"status_read", "forecast", "peers_compare", "baseline", "sched_rollout"} else body
     return {"content": [{"type": "text", "text": _json(model_body)}], "structuredContent": body, "isError": not body["ok"]}
 
 

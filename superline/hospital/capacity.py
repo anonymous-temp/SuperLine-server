@@ -1,15 +1,12 @@
 """Clinic schedules, slot capacity, and a seeded visit-queue simulation."""
 import hashlib
 import itertools
-import json
 import math
 import random
 from datetime import date, timedelta
-from pathlib import Path
 
 from .. import clock
-
-DIRECTORY = json.loads((Path(__file__).resolve().parents[2] / "data/hospital/directory.json").read_text(encoding="utf-8"))
+from ..config import HOSPITAL_DIRECTORY as DIRECTORY
 HOSPITAL_NAME = DIRECTORY["name"]
 SERVICES = DIRECTORY["services"]
 DEPARTMENTS = DIRECTORY["departments"]

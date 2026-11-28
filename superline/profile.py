@@ -2,13 +2,14 @@
 schedule and the questionnaires their care plan includes.
 
 Every value is data about one patient: it comes from a seed file (`data/seed/patients/*.json`, operator reseed) or
-from the model (`mem_remember` with `address_as`). Code never holds a patient's name, schedule or plan; a patient
+from the model (`condition_record` or `mem_remember` with `address_as`). Code never holds a patient's name, schedule or plan; a patient
 with no record gets the generic behaviour.
 """
 from __future__ import annotations
 
 import hmac
 import json
+from datetime import date
 
 from . import clock, db, ids, points
 
@@ -27,8 +28,20 @@ def _check(key, value):
         raise ProfileError(f"unknown profile key {key!r}")
     if key == "condition":
         from .wm import specs
-        if not isinstance(value, dict) or value.get("spec_id") not in {"other", *(s.id for s in specs.specs())}:
+        valid = ("other", *(spec.id for spec in specs.specs()))
+        if not isinstance(value, dict) or value.get("spec_id") not in valid:
             raise ProfileError("unknown condition")
+        for field in ("condition_name", "regimen"):
+            if field in value and (not isinstance(value[field], str) or not 0 < len(value[field].strip()) <= 160):
+                raise ProfileError(f"invalid {field}")
+        if "started_on" in value:
+            start = value["started_on"]
+            try:
+                parsed = date.fromisoformat(start)
+                if not value.get("regimen") or parsed.isoformat() != start or parsed > clock.real.today():
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ProfileError("invalid treatment start date") from None
         return value
     if key == "forecast_spec":
         from .wm import specs

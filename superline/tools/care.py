@@ -12,12 +12,13 @@ SCALES = {
     "PFMT": ["point_716", "point_718"],
 }
 INTERVALS = {"ICIQ": 28, "EPIC26": 84, "SSRS": 180, "PFMT": 7}
+
+
 def _condition_record(patient, args):
     def operation(conn, effects):
-        record = profile.get(patient, conn).get("condition") or {}
+        previous = profile.get(patient, conn).get("condition") or {}
         spec_id = args["spec_id"]
-        if record.get("spec_id") != spec_id:
-            record = {"spec_id": spec_id}
+        record = dict(previous) if previous.get("spec_id") == spec_id else {"spec_id": spec_id}
         if regimen := args.get("regimen", "").strip():
             if regimen != record.get("regimen"):
                 record.pop("started_on", None)
@@ -25,15 +26,12 @@ def _condition_record(patient, args):
         if name := args.get("condition_name", "").strip():
             record["condition_name"] = name
         if "started_on" in args:
+            record["started_on"] = args["started_on"]
+        if record != previous:
             try:
-                start = date.fromisoformat(args["started_on"])
-                if start > clock.real.today() or not record.get("regimen"):
-                    raise ValueError
-            except ValueError:
-                raise ledger.RuleError("invalid_argument", "请填写实际治疗方案和有效的开始日期，日期不能晚于今天。") from None
-            record["started_on"] = start.isoformat()
-        if record != profile.get(patient, conn).get("condition"):
-            profile.put(patient, "condition", record, "patient_report", conn)
+                profile.put(patient, "condition", record, "patient_report", conn)
+            except profile.ProfileError as exc:
+                raise ledger.RuleError("invalid_argument", "请填写实际治疗方案和有效的开始日期，日期不能晚于今天。") from exc
             effects.append(ledger.forecast_event(patient, "condition_recorded"))
         return {"data": record, "say": "病情已记下。"}
 

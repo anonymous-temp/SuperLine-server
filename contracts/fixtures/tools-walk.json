@@ -11,5 +11,5 @@
   {"name":"ledger_query","args":{"point":"x_tpsa","since":"2026-11-19"},"expected":{"ok":true,"data":{"facts":[{"point":"x_tpsa","source_kind":"sim_hospital"}]}}},
   {"get":"/app/v1/inbox?wait=0","expected":{"messages":[{"kind":"lab_result"}]}},
   {"name":"forecast","args":{"pfmt_sets_per_day":3},"expected":{"ok":true,"data":{"estimate":true,"scenario":{"pfmt_sets_per_day":3}}},"save":{"forecast_card":"card"}},
-  {"get":"/app/v1/cards/$forecast_card","expected":{"type":"chart.recovery","data":{"note":"估计"}}}
+  {"get":"/app/v1/cards/$forecast_card","expected":{"type":"chart.recovery","data":{"note":"病程推演"}}}
 ]

@@ -48,7 +48,7 @@ test("a trial opens its detail with blocking and missing information", async t =
         {kind: "inclusion", text: "术后时间", effect: "blocks", reason: "超过规定时间"},
         {kind: "exclusion", text: "目前有感染", effect: "blocks", reason: "目前有感染"}]}},
   ]});
-  const module = await import("../web/m/foryou.js");
+  const module = await import("../web/m/foryou.js?sle-trial");
   await setImmediate();
   const [card] = nodes["#trials"].children;
   assert.match(card.text, /试验一[\s\S]*符合 0[\s\S]*不符合 2[\s\S]*病理报告/);

@@ -2,7 +2,7 @@
 import json
 from urllib.parse import urlsplit
 
-from superline import wm
+from superline import clock, wm
 from superline.integrations import frontier
 from tests.s1_support import call, client, rpc, s1_home
 from tests.test_public_launch import _catalogue, _enroll
@@ -112,7 +112,7 @@ def test_upcoming_reminders_returns_only_this_installation_and_horizon(client, w
     assert appointment["data"]["reminder_id"] in ids and direct["data"]["id"] not in ids
 
 
-def test_foryou_waits_for_account_context(client):
+def test_foryou_waits_for_account_context(client, monkeypatch):
     headers, patient = _enroll(client)
     client.portal.call(frontier.poll_once, True)
     assert frontier.stored_items()
@@ -121,3 +121,41 @@ def test_foryou_waits_for_account_context(client):
     assert body["news"] == body["trials"] == []
     assert "告诉 superline" in body["news_empty"]
     assert client.portal.call(frontier.push_cycle, patient) == []
+
+    assert _condition(client, headers, "nsclc_egfr_tki", regimen="奥希替尼", started_on="2026-04-04",
+                      request_id="news-condition")["ok"]
+    assert _lab(client, headers, "x_cea", 7.9, "2026-11-14")["ok"]
+    frontier.upsert_items([
+        {"item_id": "fr:osimertinib", "title": "奥希替尼随访研究", "published_at": clock.real.iso(),
+         "summary": "随访研究报告了治疗后复查情况。", "url": "https://example.test/study"},
+        {"item_id": "fr:marathon", "title": "健康宣传马拉松", "published_at": clock.real.iso(),
+         "summary": "当地本周举行活动。", "url": "https://example.test/event"},
+    ])
+
+    class Memory:
+        async def recall(self, subject, query, limit):
+            return [{"text": "想了解奥希替尼治疗期间的复查"}] if subject == patient else []
+
+    from tests.c2_frontier_test_support import deepseek_transport
+
+    checks = []
+    check = frontier.llm_check
+
+    async def observe(item, context, interests):
+        checks.append((context, interests))
+        return await check(item, context, interests)
+
+    monkeypatch.setattr(frontier, "_llm_transport", deepseek_transport(
+        rewrite_replies=["这项研究观察奥希替尼治疗后的复查。研究记录了随访结果。报道列出了研究来源。"],
+        yes=lambda title: "奥希替尼随访研究" in title,
+    ))
+    monkeypatch.setattr(frontier, "_interest_cache", {})
+    monkeypatch.setattr(frontier, "llm_check", observe)
+    monkeypatch.setattr("superline.integrations.get_memory", Memory)
+    body = client.get("/m/api/foryou").json()
+    assert [row["item_id"] for row in body["news"]] == ["fr:osimertinib"]
+    assert body["news_empty"] is None
+    pushed = client.portal.call(frontier.push_cycle, patient)
+    assert [row["item_id"] for row in pushed] == ["fr:osimertinib"]
+    assert checks and all(context["regimen"] == "奥希替尼" and any(fact["value"] == 7.9 for fact in context["facts"])
+                          and interests == ["想了解奥希替尼治疗期间的复查"] for context, interests in checks)

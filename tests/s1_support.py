@@ -50,7 +50,7 @@ def call(client, name, args=None, headers=DEVICE):
             return [without_model_metadata(item) for item in value]
         return value
 
-    expected = without_model_metadata(body) if name in {"status_read", "forecast", "baseline", "peers_compare"} else body
+    expected = without_model_metadata(body) if name in {"status_read", "forecast", "baseline", "peers_compare", "sched_rollout"} else body
     assert json.loads(result["content"][0]["text"]) == expected
     assert result.get("isError", False) == (not body["ok"])
     assert body["server_time"].endswith("+08:00") and len(body["today"]) == 10

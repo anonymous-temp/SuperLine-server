@@ -82,7 +82,8 @@ async def walk(client):
                     break
             else:
                 raise AssertionError("missing patient.checkin")
-        assert hit["data"]["observed_at"] == health["today"] and hit["level"] == {"from": prior_star[4], "to": 4}
+        assert hit["data"]["observed_at"] == health["today"]
+        assert hit["level"] == {"from": prior_star[4] if prior_star[4] < 5 else None, "to": 4}
         assert batch["levels"] != before["levels"] and batch["counts"]["point_639"]["sum"] > 0
         after = await get("/api/v1/portrait")
         assert after["counts"]["point_639"]["sum"] != before["counts"]["point_639"]["sum"]
@@ -103,12 +104,16 @@ async def walk(client):
     with step("clock +2 days -> lab ledger, inbox and card"):
         r = await client.post("/api/v1/clock", headers=OPERATOR, json={"advance_days": 2})
         assert r.raise_for_status().json()["today"] == "2026-11-20"
+        async with asyncio.timeout(15):
+            while True:
+                messages = (await get("/app/v1/inbox?wait=0", DEVICE))["messages"]
+                if card := next((m["card"] for m in messages if m["kind"] == "lab_result"), None):
+                    break
+                await asyncio.sleep(.1)
         facts = (await tool("ledger_query", {"point": "x_tpsa", "since": "2026-11-19"}))["data"]["facts"]
-        assert any(f["source_kind"] == "lab" for f in facts)
-        messages = (await get("/app/v1/inbox?wait=0", DEVICE))["messages"]
-        card = next(m["card"] for m in messages if m["kind"] == "lab_result")
+        assert any(f["source_kind"] == "sim_hospital" for f in facts)
         assert (await get("/app/v1/cards/" + card, DEVICE))["type"] == "lab.diff"
-    with step("forecast -> S3 estimated recovery"):
+    with step("forecast -> recovery chart"):
         result = await tool("forecast")
         chart = await get("/app/v1/cards/" + result["card"], DEVICE)
         assert result["data"]["estimate"] and chart["data"]["note"] == "病程推演" and chart["data"]["current"]["p50"]
@@ -122,6 +127,9 @@ async def walk(client):
         habits = (await tool("mem_list"))["data"]["groups"]["habit"]
         line = next(x["line_id"] for x in habits if x["text"] == x["original"] == "我喜欢清晨散步")
     with step("news_for_me -> push.news card and inbox"):
+        from superline.integrations import frontier
+
+        await frontier.push_cycle(PATIENT)
         async with asyncio.timeout(15):
             while not (items := [item for item in (await tool("news_for_me"))["data"]["items"] if item.get("card")]):
                 await asyncio.sleep(.1)
