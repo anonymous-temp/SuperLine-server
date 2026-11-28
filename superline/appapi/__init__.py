@@ -120,6 +120,7 @@ async def bootstrap(request):
     refresh_memory(patient)
     stamp = clock.real.now()
     base = CONFIG.public_base_for(request)
+    api_base = CONFIG.app_api_base or request.scope.get("superline.request_base") or str(request.base_url).rstrip("/")
     fields = bootstrap_fields(base, patient)
     persona = persona_for(patient)
     record = profile.get(patient)
@@ -128,7 +129,7 @@ async def bootstrap(request):
         fields["medical_layer"]["quick_actions"] = list(actions)
     return respond({
         **fields,
-        "api_base": request.scope["superline.app_api_base"],
+        "api_base": api_base,
         # `alias` is how the person wants to be addressed (profile record), or the patient id when none is recorded.
         "patient": {"id": patient, "alias": record.get("address_as") or patient},
         "assistant": {"name": "superline", "persona_prompt": persona, "greeting": greeting(patient)},

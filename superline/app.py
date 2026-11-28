@@ -172,12 +172,12 @@ class PublicOriginMiddleware:
         if scope["type"] == "http":
             request = Request(scope)
             base = CONFIG.public_base_for(request)
-            app_api_base = CONFIG.app_api_base or str(request.base_url).rstrip("/")
+            request_base = str(request.base_url).rstrip("/")
             origin = urlsplit(base)
             headers = [(name, value) for name, value in scope["headers"] if name != b"host"]
             headers.append((b"host", origin.netloc.encode("ascii")))
             # Starlette also uses the origin for absolute routing redirects and HTTPS cookies.
-            scope = {**scope, "superline.public_base": base, "superline.app_api_base": app_api_base,
+            scope = {**scope, "superline.public_base": base, "superline.request_base": request_base,
                      "scheme": origin.scheme, "headers": headers}
         await self.app(scope, receive, send)
 
