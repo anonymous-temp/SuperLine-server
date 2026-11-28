@@ -4,7 +4,7 @@ from superline import pages
 from superline.integrations import frontier, memory
 from superline.integrations.trials_v2 import view
 from superline.medical.persona import PERSONA
-from tests.s1_support import DEVICE, call, client, confirm, s1_home
+from tests.s1_support import DEVICE, PATIENT, call, client, confirm, s1_home
 
 
 def test_patient_pages_use_mika_tokens_and_shared_retry():
@@ -51,7 +51,7 @@ def test_nonrecruiting_trial_cannot_look_eligible(recruiting):
     assert view.patient_fit('ineligible', recruiting) == 'ineligible'
 
 
-def test_foryou_default_limits_relevance_and_more(client):
+def test_foryou_default_limits_relevance_and_more(client, monkeypatch):
     from superline.integrations import trials_v2
 
     titles = ["盆底肌训练", "尿垫记录", "复查 PSA", "术后控尿"]
@@ -69,6 +69,12 @@ def test_foryou_default_limits_relevance_and_more(client):
         "source": "期刊", "url": f"https://example.org/uxs{n}", "topics": [], "tags": ["prostatic-neoplasms"],
         "summary": "术后用垫数少了（HR 0.42，95% CI 0.2–0.7）。这项研究也跟踪了恢复时间。",
     } for n, topic in enumerate(titles + [titles[0], "转移性去势抵抗性随访"])])
+    monkeypatch.setattr(frontier, "_interest_cache", {})
+    profile = frontier.profile_for(PATIENT)
+    key = frontier._relevance_key(profile, [])
+    for n in range(6):
+        frontier._save_col(f"fr:uxs{n}", "relevance_json", {key: {"yes": n < 5, "similar": False}})
+
     page_session(client, "foryou")
     initial = client.get("/m/api/foryou").json()
     assert initial["ok"]
@@ -77,9 +83,9 @@ def test_foryou_default_limits_relevance_and_more(client):
     all_trials = client.get("/m/api/foryou?all=trials").json()
     assert len(all_news["news"]) == initial["news_more"] + 3
     assert len(all_trials["trials"]) == initial["trials_more"] + 3
-    public = [item for item in all_news["news"] if item["item_id"].startswith("fr:uxs")]
-    assert len(public) == 6
-    assert all(item["personalized"] is False and "95% CI" in item["sentences"][0] for item in public)
+    related = [item for item in all_news["news"] if item["item_id"].startswith("fr:uxs")]
+    assert len(related) == 4 and all(item["item_id"] != "fr:uxs5" for item in related)
+    assert all(item["relevance"] == 1.0 and "95% CI" in item["sentences"][0] for item in related)
     shown = {item["trial_id"] for item in all_trials["trials"]}
     assert {f"NCT9000000{n}" for n in range(4)} <= shown
     assert "NCT90000004" not in shown and "NCT90000005" in shown
