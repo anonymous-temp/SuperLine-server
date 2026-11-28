@@ -76,15 +76,15 @@ return the `list` result plus per-line provenance; the orbit view uses the categ
 
 ## C2 · Frontier feed
 
-- A poller (every 30 simulated minutes, at most every 5 wall minutes) reads recent items with the
-  dedicated platform account and stores them in `frontier_items`.
-- Relevance per patient: a deterministic score from his disease, drugs (generic + brand), stage,
-  treatment phase and topics of interest (from memory: 关心的话题) — keyword and synonym tables in
-  `superline/integrations/frontier_terms.json` — then an LLM check for the top candidates only
-  ("does this item concern a patient with …? yes/no + why"), cached per item.
+- A poller reads recent items with the dedicated platform account and stores them in `frontier_items`.
+- The personal page and push cycle use the same relevance decision. The model judges each candidate
+  against the patient's recorded condition and regimen, active clinical observations and recalled
+  interests. The decision is cached by item, patient, and context. The personal page asks the
+  patient to describe their condition when the account has no context. Explicit public search
+  remains available through `news_search` with `scope: "public"`.
 - Plain-language rewrite (LLM, DeepSeek through the server's key, cached per item): exactly three
   sentences in plain Chinese, no advice, with the source link in the card’s `source.url`; the card adds "这不是治疗建议".
-- Push pacing: ≤ 2 per patient per day, only when no task is running for him. The simulated quiet
+- Pushes are limited to one per patient per day and wait until the patient has no task running. The quiet
   period starts at 22:00 inclusive and ends at 07:30 exclusive. Feedback `less` halves the daily
   cap for 14 days. `not_this_kind` requires an identifiable topic from a prior push.
 - Population: relevance is also computed in aggregate (how many of the 400k a new item concerns, by

@@ -88,7 +88,7 @@ Rules that every handler follows:
 | care | `scale_due` | R | which questionnaires are due and their items |
 | care | `scale_submit` | W | submit answers of one questionnaire (ICIQ / EPIC26 / SSRS / PFMT) |
 | care | `status_read` | R | current status: level, last values, next injection, next visit, beacons |
-| care | `condition_record` | W | record the reported disease, current regimen and its confirmed ISO start date; `spec_id` is a shipped disease id or `other` |
+| care | `condition_record` | W | record the reported disease, current regimen and its confirmed ISO start date. `spec_id` is a shipped disease id or `other` |
 | care | `forecast` | R | recovery forecast, optionally under a what-if (`pfmt_sets_per_day`); returns summary + card |
 | care | `baseline` | R | his own usual level for one indicator |
 | care | `peers_compare` | R | how similar patients went; his position among them |
@@ -105,7 +105,7 @@ Rules that every handler follows:
 | memory | `mem_update` | W | change one line to a new value in one step (`text`/`line_id` to find it, `old_value`+`new_value` or `new_text`); the new line is written before the old one is let go and a failed write restores the old one. Same `ambiguous` / `not_found` rules; success is `status: updated` |
 | memory | `mem_list` | R | list remembered lines grouped 关于我 / 我的习惯 / 我在办的事 |
 | news | `news_search` | R | search frontier items relevant to him (already filtered and rewritten) |
-| news | `news_for_me` | R | today's pushes for him (≤ 2), each with three plain sentences and a source link |
+| news | `news_for_me` | R | today's push or items relevant to the current record, with dates and source links |
 | news | `news_feedback` | W | "少推点" / "这类不看" → stored as a preference |
 | trials | `trial_prescreen` | R | trials he may fit by structured criteria (fast), with what is unknown |
 | trials | `trial_match_start` | W ✋ | start a per-criterion match on the platform for one trial; requires `confirm_token` (his consent) |

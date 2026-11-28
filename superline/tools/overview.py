@@ -85,7 +85,7 @@ def _appointments(patient, today):
 
 
 def _scales(patient, now):
-    """The questionnaires this patient's care plan includes (profile `scales`), else the ones he has ever filled."""
+    """The spec's questionnaires, narrowed by the patient's care plan when recorded."""
     return care.planned_scales(patient, now)
 
 
