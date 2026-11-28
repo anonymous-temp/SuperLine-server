@@ -337,7 +337,7 @@ def peers(req, *, refresh_after=PEERS_TTL, now=None):
 def _compute_peers(pop, patient, k, now):
     spec, inputs, rows, data, _ = context(patient, now)
     code, message = input_gaps(patient, spec, inputs)
-    if code:
+    if spec is None or (code and (not data or "condition" in data)):
         return {"k": k, "disease": spec.id if spec else None, "match_on": [], "peers": [],
                 "position": {"percentile": None, "of_point": None}, "insufficient": True,
                 "reason": code, "message": message}
