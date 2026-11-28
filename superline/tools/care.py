@@ -12,7 +12,32 @@ SCALES = {
     "PFMT": ["point_716", "point_718"],
 }
 INTERVALS = {"ICIQ": 28, "EPIC26": 84, "SSRS": 180, "PFMT": 7}
-CHECKIN = {"pads": "x_pads", "nocturia": "x_nocturia", "pfmt_sets": "x_pfmt_sets", "symptoms": "x_symptom"}
+def _condition_record(patient, args):
+    def operation(conn, effects):
+        record = profile.get(patient, conn).get("condition") or {}
+        spec_id = args["spec_id"]
+        if record.get("spec_id") != spec_id:
+            record = {"spec_id": spec_id}
+        if regimen := args.get("regimen", "").strip():
+            if regimen != record.get("regimen"):
+                record.pop("started_on", None)
+            record["regimen"] = regimen
+        if name := args.get("condition_name", "").strip():
+            record["condition_name"] = name
+        if "started_on" in args:
+            try:
+                start = date.fromisoformat(args["started_on"])
+                if start > clock.real.today() or not record.get("regimen"):
+                    raise ValueError
+            except ValueError:
+                raise ledger.RuleError("invalid_argument", "请填写实际治疗方案和有效的开始日期，日期不能晚于今天。") from None
+            record["started_on"] = start.isoformat()
+        if record != profile.get(patient, conn).get("condition"):
+            profile.put(patient, "condition", record, "patient_report", conn)
+            effects.append(ledger.forecast_event(patient, "condition_recorded"))
+        return {"data": record, "say": "病情已记下。"}
+
+    return ledger.write(patient, args["request_id"], "condition_record", operation, arguments=args)
 
 
 def _question(key):
@@ -28,11 +53,9 @@ def _question(key):
 
 
 def planned_scales(patient, now):
-    planned = profile.value(patient, "scales")
-    if planned is not None:
-        return planned
-    return [scale for scale, keys in SCALES.items()
-            if any(ledger.patient_facts(patient, key, now=now, limit=1) for key in keys)]
+    allowed = wm.care_plan(patient).get("scales", [])
+    planned = profile.value(patient, "scales", allowed)
+    return [scale for scale in planned if scale in allowed]
 
 
 def due_scales(patient, *, questions=False):
@@ -52,7 +75,10 @@ def due_scales(patient, *, questions=False):
 
 def _checkin(patient, args):
     def operation(conn, effects):
-        entries = {point: args[key] for key, point in CHECKIN.items() if key in args}
+        checkin = wm.care_plan(patient).get("checkin", {})
+        entries = {point: args[key] for key, point in checkin.items() if key in args}
+        if not entries:
+            raise ledger.RuleError("invalid_argument", "请填写当前随访可记录的项目。", allowed=list(checkin))
         when = ledger.observation_date(args.get("observed_at"), args.get("source_text"))
         result = ledger.store_batch(conn, effects, patient, entries, when, "checkin",
                                     source_text=args.get("source_text"), request_id=args["request_id"])
@@ -86,6 +112,8 @@ def _checkin(patient, args):
 def _scale_submit(patient, args):
     def operation(conn, effects):
         scale, answers = args["scale"], args["answers"]
+        if scale not in wm.care_plan(patient).get("scales", []):
+            raise ledger.RuleError("feature_unavailable", "当前病种不使用这份问卷。")
         invalid = next((key for key in answers if key not in SCALES[scale]), None)
         if invalid is not None:
             raise ledger.RuleError("invalid_point", "这一项记不了", point=invalid, allowed=SCALES[scale])
@@ -107,14 +135,15 @@ def _state(patient, args):
     from .overview import reading_points
     latest = {key: ledger.patient_facts(patient, key, now=now, limit=1)[0] for key in reading_points(patient, now)}
     upcoming = bookings.list_bookings(patient, status="booked") if profile.simulated_hospital(patient) else []
-    injection = bookings.next_injection(patient)
-    return {
-        "data": {"state_est": {**estimate, "estimate": True}, "level_est": estimate.get("level"),
-                 "latest": latest, "next_injection": injection["date"] if injection else None,
-                 "next_visit": next((item for item in upcoming if item["service"] == "clinic"), None),
-                 "beacons": population.patient_beacons(patient)},
-        "say": "恢复情况是估计的。",
-    }
+    data = {"state_est": {**estimate, "estimate": True}, "level_est": estimate.get("level"),
+            "latest": latest, "next_visit": next((item for item in upcoming if item["service"] == "clinic"), None),
+            "beacons": population.patient_beacons(patient)}
+    if condition := profile.value(patient, "condition"):
+        data["condition"] = condition
+    if wm.care_plan(patient).get("next_injection"):
+        injection = bookings.next_injection(patient)
+        data["next_injection"] = injection["date"] if injection else None
+    return {"data": data, **({"say": estimate["message"]} if estimate.get("message") else {})}
 
 
 def _known_point(key):
@@ -125,8 +154,7 @@ def _known_point(key):
 def _baseline(patient, args):
     key = args["point"]
     _known_point(key)
-    return {"data": {**wm.baseline({"patient": patient, "point": key}, now=clock.real.now()), "estimate": True},
-            "say": "这是按已有记录算出的估计。"}
+    return {"data": {**wm.baseline({"patient": patient, "point": key}, now=clock.real.now()), "estimate": True}}
 
 
 def _peers(patient, args):
@@ -135,7 +163,8 @@ def _peers(patient, args):
     key = args.get("point") or (result.get("position") or {}).get("of_point")
     if key:
         _known_point(key)
-    return {"data": {**result, "requested_point": key, "estimate": True}, "say": "这是与模拟人群的汇总比较。"}
+    return {"data": {**result, "requested_point": key, "estimate": True},
+            "say": result.get("message") or "这是与模型参考组的比较。"}
 
 
 def _curves(result):
@@ -157,17 +186,17 @@ def _forecast(patient, args):
     disease = result.get("disease")
     data = {key: result[key] for key in ("scenario", "weeks", "n", "start", "goal", "disease", "model")}
     data["estimate"] = True
-    if not disease or result["start"].get("value") is None:
-        return {"data": data, "say": "目前资料不足，无法生成个人病程推演。"}
+    if result.get("reason"):
+        return {"data": {**data, "reason": result["reason"]}, "say": result["message"]}
     # Mobile's legacy recovery card is specific to pad counts.
     card = None
     if disease["outcome"]["id"] == "pads":
         from ..wm import specs
         chart = {"weeks": reference["quantiles"]["weeks"], "current": _curves(reference),
-                 "goal_line": specs.get(disease["id"]).goal["threshold"], "start": reference["start"], "note": "估计"}
+                 "goal_line": specs.get(disease["id"]).goal["threshold"], "start": reference["start"], "note": "病程推演"}
         if scenario is not None:
             chart["scenario"] = {"label": result["scenario_label"], **_curves(result)}
-        card = store.create_card(patient, "chart.recovery", "往后会怎样（估计）", chart)
+        card = store.create_card(patient, "chart.recovery", "病程推演", chart)
     else:
         data["quantiles"] = result["quantiles"]
     if scenario is not None:
@@ -177,7 +206,7 @@ def _forecast(patient, args):
         bus.publish(event)
     if current is not None:
         data["current_goal"] = current["goal"]
-    return {"data": data, **({"card": card} if card else {}), "say": "这是模拟模型按现有记录生成的估计。"}
+    return {"data": data, **({"card": card} if card else {}), "say": "以下是按你的记录和所选情景做的病程推演。"}
 
 
 # Warning signs the model identified in what the patient said (tool field `red_flags`); each maps to the action and
@@ -227,6 +256,6 @@ def _triage(patient, args):
 
 
 HANDLERS = {
-    "checkin": _checkin, "scale_due": _scale_due, "scale_submit": _scale_submit, "status_read": _state,
+    "condition_record": _condition_record, "checkin": _checkin, "scale_due": _scale_due, "scale_submit": _scale_submit, "status_read": _state,
     "forecast": _forecast, "baseline": _baseline, "peers_compare": _peers, "symptom_triage": _triage,
 }

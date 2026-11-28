@@ -40,8 +40,17 @@ def disease_of(patient, now=None):
     return spec
 
 
+def care_plan(patient):
+    if not patient:
+        return {}
+    spec = disease_of(patient, clock.real.now())
+    return spec.raw.get("care", {}) if spec else {}
+
+
 def recorded_disease_id(patient):
     """Identify a patient's selected or recorded disease independently of the synthetic population."""
+    if condition := profile.value(patient, "condition"):
+        return condition["spec_id"] if condition["spec_id"] != "other" else None
     if spec_id := profile.value(patient, "forecast_spec"):
         return spec_id
     keys = {row["point"] for row in ledger.facts(patient, until=clock.real.iso()) if row["source_kind"] != "sim"}

@@ -42,6 +42,7 @@ def _tool_groups(patient):
 
 def bootstrap_fields(base, patient=None):
     from ..recognition import finish_timeout_s
+    from ..wm import care_plan, specs
     from ..appapi.auth import PAGES
     from ..appapi.uploads import ACCEPT
 
@@ -52,10 +53,13 @@ def bootstrap_fields(base, patient=None):
     path = voice.path.rstrip("/") + "/inputbase/voice-input/"
     ws = "wss" if voice.scheme == "https" else "ws"
     enabled = os.environ.get("SUPERLINE_MEDICAL_LAYER", "on").strip().lower() in {"1", "on", "true", "yes"}
+    plan = care_plan(patient)
+    restricted = {skill for spec in specs.specs() for skill in spec.raw.get("care", {}).get("skills", ())}
+    skills = [skill for skill in _skills() if skill["name"] not in restricted or skill["name"] in plan.get("skills", ())]
     return {
         "version": 2,
         "medical_layer": {
-            "enabled": enabled, "persona": PERSONA, "skills": _skills(), "tool_groups": _tool_groups(patient),
+            "enabled": enabled, "persona": PERSONA, "skills": skills, "tool_groups": _tool_groups(patient),
             "quick_actions": QUICK_ACTIONS, "pages": [{"id": page, "title": title} for page, title in PAGES.items()],
             "push": {"news_daily_max": 1, "quiet_hours": ["22:00", "07:30"]},
             "snapshot_url": base + "/app/v1/snapshot",

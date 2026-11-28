@@ -3,6 +3,7 @@ from datetime import date
 
 from .. import clock, ledger, points, profile
 from ..appapi import lab_items, store, uploads
+from ..hospital.capacity import HOSPITAL_NAME
 
 FLAGS = {"↑": "↑", "↓": "↓", "H": "↑", "L": "↓", "高": "↑", "低": "↓", "偏高": "↑", "偏低": "↓"}
 HISTORY = 6
@@ -115,7 +116,7 @@ def import_report(patient, args):
     hospital = args["hospital"].strip()[:30] or "医院"
     title = args.get("title", "").strip()[:60] or "检验报告"
     source_kind = "sim_hospital" if (
-        hospital == ledger.SOURCE_LABELS["sim_hospital"] and profile.simulated_hospital(patient)
+        hospital == HOSPITAL_NAME and profile.simulated_hospital(patient)
     ) else "lab"
 
     def operation(conn, effects):

@@ -81,7 +81,7 @@ def test_trajectory_data_matches_ledger_and_peers(app):
     assert data["history"] == sorted(PAD_FACTS, key=lambda row: (row["observed_at"], row["id"]))
     assert data["peers"]["position"] == PEERS["position"]
     assert data["peers"]["estimate"] is True
-    assert "75%" in data["peers"]["text"] and "模拟个体" in data["peers"]["text"]
+    assert "75%" in data["peers"]["text"] and "模型参考组" in data["peers"]["text"]
     tasks = {(item["kind"], item["done"]): item for item in data["tasks"]}
     assert tasks["inject", False]["date"] == "2026-11-20"
     assert tasks["clinic", False]["date"] == "2026-11-21"
@@ -152,7 +152,7 @@ def test_page_structures_and_required_medical_wording(app):
         trajectory = client.get("/m/trajectory", params={"t": token()}).text
         client.cookies.clear()
         foryou = client.get("/m/foryou", params={"t": token()}).text
-    for text in ("恢复曲线", "照现在这样", "估计", "相似模拟个体", "要办的", "最近化验"):
+    for text in ("恢复曲线", "照现在这样", "模型参考组", "要办的", "最近化验"):
         assert text in trajectory
     for text in ("新进展", "可能适合你的试验", "与你相关"):
         assert text in foryou

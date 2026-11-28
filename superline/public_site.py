@@ -13,7 +13,7 @@ from starlette.routing import Route
 
 from .config import CONFIG, ROOT
 
-LEGAL_VERSION = "2026-11-27"
+LEGAL_VERSION = "2026-11-29"
 TEMPLATES = ROOT / "superline" / "site_templates"
 ASSETS = ROOT / "web" / "site"
 DOWNLOAD_PATH = re.compile(r"/download/[a-zA-Z0-9._-]+\.apk")

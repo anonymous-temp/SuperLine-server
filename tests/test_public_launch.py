@@ -112,7 +112,7 @@ def test_public_site_uses_release_and_media_files(client, tmp_path, monkeypatch)
     assert client.get("/app/v1/version").json() == record
     html = client.get("/").text
     for phrase in (record["url"], record["sha256"], "1.0.1", "1.00 MiB", "Android 10", "病程管理",
-                   "云手机与手机代办", "记忆", "世界模型推演", "前沿与临床试验", "/download-qr.svg",
+                   "手机代办", "Android 12", "无线调试配对", "记忆", "世界模型推演", "前沿与临床试验", "/download-qr.svg",
                    "/static/site/super-line.mp4", "/static/site/super-line-poster.jpg", "/legal/privacy", "/legal/terms"):
         assert phrase in html
     qr_payload = []
@@ -138,7 +138,8 @@ def test_public_site_uses_release_and_media_files(client, tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize(("path", "title", "content"), [
-    ("privacy", "隐私政策", ("7 天", "DeepSeek", "EviMed", "屏幕内容", "恢复码")),
+    ("privacy", "隐私政策", ("IP 地址保留 7 天", "DeepSeek", "EviMed", "屏幕内容", "恢复码", "中国大陆", "短信",
+                           "联系人", "通话", "位置", "日历", "相机", "麦克风", "通知", "安装应用")),
     ("terms", "用户协议", ("医生的诊断", "手机操作授权", "恢复码", "可用性")),
 ])
 def test_public_legal_pages_have_the_app_version(client, path, title, content):
@@ -146,7 +147,7 @@ def test_public_legal_pages_have_the_app_version(client, path, title, content):
     assert policy["version"] == policy["legal_version"] == public_site.LEGAL_VERSION
     response = client.get(f"/legal/{path}")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
-    assert all(phrase in response.text for phrase in (title, *content, "2026-11-27", "superline 团队", "设置 › 关于 › 意见反馈"))
+    assert all(phrase in response.text for phrase in (title, *content, "2026-11-29", "superline 团队", "设置 › 关于 › 意见反馈"))
 
 
 def test_feedback_auth_rate_limits_operator_view_and_deletion(client, monkeypatch):

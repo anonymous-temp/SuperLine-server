@@ -67,8 +67,8 @@ Rules that every handler follows:
   he means (exact `line_id`, else `status: choose` with all candidates), warning signs in a symptom
   (`symptom_triage.red_flags`, `temperature_c`, `course`) and the day of an observation are fields the
   model fills. Code checks only ids, ISO dates, numbers, units and enums.
-- **Forecast numbers are estimates**: any field from the placeholder model sits under a key ending
-  in `_est` or inside an object with `"estimate": true`, and `say` uses the word 估计.
+- Forecast responses keep `estimate: true` in MCP structured content. The model reads the text
+  content, which explains the scenario and uses plain-language messages for missing inputs.
 - `card` (optional) is a card id the model may show by writing a fenced block
   ```` ```superline-card card_a1b2c3d4e5f6``` ```` on its own line; the app renders it (A3); stock Mika
   shows it as text, which is acceptable before A3.
@@ -88,6 +88,7 @@ Rules that every handler follows:
 | care | `scale_due` | R | which questionnaires are due and their items |
 | care | `scale_submit` | W | submit answers of one questionnaire (ICIQ / EPIC26 / SSRS / PFMT) |
 | care | `status_read` | R | current status: level, last values, next injection, next visit, beacons |
+| care | `condition_record` | W | record the reported disease, current regimen and its confirmed ISO start date; `spec_id` is a shipped disease id or `other` |
 | care | `forecast` | R | recovery forecast, optionally under a what-if (`pfmt_sets_per_day`); returns summary + card |
 | care | `baseline` | R | his own usual level for one indicator |
 | care | `peers_compare` | R | how similar patients went; his position among them |
@@ -171,3 +172,15 @@ the request-id cache before invoking a write handler.
 Cards are created with `superline.appapi.cards.create(patient, type, title, data) -> card_id`.
 Inbox messages use `superline.appapi.inbox.post(patient, kind, speak, prompt_hint, *, card=None,
 priority="normal", due_at=None) -> id`. Both accept a keyword-only `conn` for transactional delivery.
+
+### Patient condition and care features
+
+`condition_record` writes the caller's current condition in an idempotent transaction. The model selects
+the spec from the patient's own account of their condition and current treatment. Repeating the same
+spec with additional fields completes that record. Changing the regimen drops the prior start date
+unless the new date is supplied. Changing the spec clears the prior condition details. Existing
+operator profiles still select the model until the patient records their condition.
+
+The active spec's `care` block controls check-in fields, scales, skills and legacy snapshot aliases.
+An explicit `other` yields `reason: "unavailable"` for prediction and comparison. A supported
+condition with missing required inputs yields `reason: "missing_input"` and names those inputs.

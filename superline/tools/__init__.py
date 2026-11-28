@@ -14,7 +14,7 @@ from weakref import WeakValueDictionary
 
 from starlette.responses import JSONResponse, Response
 
-from .. import clock, db, ids, ledger, profile
+from .. import clock, db, ids, ledger, profile, wm
 from ..appapi.audit import AuditRoute as Route
 from ..appapi import activity, audit, confirmations
 from ..appapi.auth import PRIVATE, device_required
@@ -27,7 +27,7 @@ CATALOGUE = json.loads((ROOT / "contracts/tools.json").read_text(encoding="utf-8
 SCHEMAS = {tool["name"]: tool for tool in CATALOGUE}
 HANDLERS = {}
 ATOMIC = {"ledger_add", "ledger_correct", "report_import", "checkin", "scale_submit",
-          "booking_propose", "booking_submit", "reminder_set", "appointment_record"}
+          "booking_propose", "booking_submit", "reminder_set", "appointment_record", "condition_record"}
 HOSPITAL_FEATURE = "simulated_hospital"
 VERSIONS = ("2025-03-26", "2025-06-18")
 MAX_REQUEST = 2 * 1024 * 1024
@@ -35,9 +35,12 @@ RESULT_FIELDS = {"ok", "data", "say", "card", "cards", "warnings", "duplicate", 
 
 
 def catalogue(patient):
-    if patient and profile.simulated_hospital(patient):
-        return CATALOGUE
-    return [tool for tool in CATALOGUE if tool.get("feature") != HOSPITAL_FEATURE]
+    plan = wm.care_plan(patient)
+    hospital = patient and profile.simulated_hospital(patient)
+    return [tool for tool in CATALOGUE if (
+        hospital if tool.get("feature") == HOSPITAL_FEATURE else
+        not tool.get("feature") or plan.get(tool["feature"])
+    )]
 
 
 def register(name, handler):
@@ -199,6 +202,14 @@ def _record(request, name, request_id, reason, ok, started):
     audit.record("tool_call", **fields)
 
 
+def _care_text(value):
+    if isinstance(value, dict):
+        return {key: _care_text(item) for key, item in value.items() if key not in {"estimate", "model"}}
+    if isinstance(value, list):
+        return [_care_text(item) for item in value]
+    return value
+
+
 async def call_tool(request, params):
     started = time.monotonic()
     name, raw = params.get("name"), params.get("arguments", {})
@@ -213,6 +224,8 @@ async def call_tool(request, params):
             raise ledger.RuleError("not_found", "找不到这项工具")
         if spec.get("feature") == HOSPITAL_FEATURE:
             schedule.bookings.require_access(request.state.patient)
+        elif (feature := spec.get("feature")) and not wm.care_plan(request.state.patient).get(feature):
+            raise ledger.RuleError("feature_unavailable", "这项工具不适用于当前病种。")
         schema = spec["inputSchema"]
         args = {key: value for key, value in raw.items() if key in schema["properties"] and key != "reason"}
         if "reason" in schema["properties"] and isinstance(reason, str):
@@ -277,7 +290,8 @@ async def call_tool(request, params):
         log.exception("tool handler failed")
         body = _envelope({"error": {"code": "internal", "message": "没办成，等会儿再试。", "retry": False}}, warnings)
     _record(request, name if isinstance(name, str) else "", req, reason, body["ok"], started)
-    return {"content": [{"type": "text", "text": _json(body)}], "structuredContent": body, "isError": not body["ok"]}
+    model_body = _care_text(body) if name in {"status_read", "forecast", "peers_compare", "baseline"} else body
+    return {"content": [{"type": "text", "text": _json(model_body)}], "structuredContent": body, "isError": not body["ok"]}
 
 
 def _reject_constant(value):

@@ -63,4 +63,4 @@ profile `address_as`, from a seed file or from what he told 小茵) is shown onl
 When the two inputs disagree take the worse level. Patients with no continence data are level
 `null` and drawn in their own grey group ("未评估").
 
-Every number that comes from the placeholder forecast model is labelled 估计 wherever it is shown.
+Forecast copy distinguishes recorded values from outcomes under the selected scenario.

@@ -38,7 +38,7 @@ Both text fields identify it as missed. Reminders due on the current simulated d
 
 | type | data |
 |---|---|
-| `chart.recovery` | `{weeks: [...], current: {p50: [...], p10: [...], p90: [...]}, scenario?: {label, p50, p10, p90}, goal_line: 1, start: {week, pads}, note: "估计"}` |
+| `chart.recovery` | `{weeks: [...], current: {p50: [...], p10: [...], p90: [...]}, scenario?: {label, p50, p10, p90}, goal_line: 1, start: {week, pads}, note: "病程推演"}` |
 | `confirm.booking` | `{proposal_id, items: [{service, label, date, time, place, prep}], total_on_site_min_est}` |
 | `confirm.trial` | `{trial_id, title, what_happens, duration_min_est}` |
 | `push.news` | `{item_id, sentences: [3], source: {name, url, date}, disclaimer: "这不是治疗建议"}` |
@@ -115,3 +115,20 @@ minimum rows. Keep the native title and the three web bottom tabs.
   This request no longer creates a separate `receipt` card.
 - A `chart.recovery` card also exposes `p25` and `p75` under `current` and, when
   present, `scenario`. These are the 50% band bounds. The earlier quantiles remain.
+
+## Upcoming reminders for local alarms
+
+`GET /app/v1/reminders/upcoming` accepts the installation bearer and returns the account's
+unfired reminders from now through seven days ahead, ordered by due time and ID. Both
+`reminder_set` and `appointment_record` write to this list.
+
+```json
+{
+  "reminders": [{"id": 34, "due_at": "2026-11-29T09:30:00+08:00", "title": "预约提醒", "body": "2026-11-29 10:30 · 眼科 · 复诊"}],
+  "server_time": "2026-11-28T08:00:00+08:00",
+  "today": "2026-11-28"
+}
+```
+
+The app can use the offset-aware due time to schedule local alarms independently of inbox polling.
+The same reminder ID is returned as `reminder_id` by the inbox, so the app can reconcile notifications.

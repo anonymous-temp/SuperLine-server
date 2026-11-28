@@ -72,11 +72,15 @@ def test_hospital_logic_contains_no_department_doctor_or_disease_literals():
     assert not findings
 
 
-def test_personal_frontier_keeps_other_diseases_out_even_with_a_cached_push(client):
+def test_personal_frontier_keeps_other_diseases_out_even_with_a_cached_push(client, monkeypatch):
     from superline import clock
+    from tests.c2_frontier_test_support import deepseek_transport
+
+
     from superline.integrations import frontier
     from tests.s1_support import DEVICE
 
+    monkeypatch.setattr(frontier, "_llm_transport", deepseek_transport())
     client.portal.call(profile.put, PATIENT, "forecast_spec", "nsclc_egfr_tki", "seed")
     client.portal.call(profile.put, "P000044", "forecast_spec", "prostate_post_rp", "seed")
     fixtures = client.portal.call(frontier.FakeAdapter().recent, None, 20)

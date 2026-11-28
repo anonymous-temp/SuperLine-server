@@ -19,7 +19,7 @@
         <div class="card-body">
           <div class="section-title">
             <h2 id="recovery-title">恢复曲线</h2>
-            <span class="badge">模拟估计</span>
+            <label id="trend-choice" hidden>查看 <select id="trend-select" aria-label="查看指标"></select></label>
           </div>
           <div class="legend" aria-label="图例">
             <span><i class="line history"></i>已经记录</span>
@@ -33,7 +33,7 @@
       </section>
       <section class="card" aria-labelledby="peers-title">
         <div class="card-body">
-          <h2 id="peers-title">相似模拟个体</h2>
+          <h2 id="peers-title">模型参考组</h2>
           <p id="peers-text"></p>
           <div id="peers-status"></div>
           <svg id="peers-chart" class="peer-chart" role="img" aria-label="指标比较"></svg>
@@ -56,6 +56,6 @@
     <a href="/m/memory">我的记忆</a>
     <a href="/m/foryou">与你相关</a>
   </nav>
-  <script type="module" src="/static/m/trajectory.js?v=6"></script>
+  <script type="module" src="/static/m/trajectory.js?v=7"></script>
 </body>
 </html>

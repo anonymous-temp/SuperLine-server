@@ -40,7 +40,7 @@ def test_snapshot_uses_its_patient_profile_and_dated_history(client, wall_clock)
     assert call(client, "health_overview")["data"]["due"]["next_injection"] == injection
     assert call(client, "today")["data"]["next_injection"] == injection["date"]
     assert call(client, "sched_constraints")["data"]["next_injection"] == injection["date"]
-    assert call(client, "patient_snapshot", headers=OTHER)["data"]["next_injection"] is None
+    assert call(client, "patient_snapshot", headers=OTHER)["data"].get("next_injection") is None
     assert all(fact["recorded_at"] <= clock.real.iso() and "虚构" not in (fact["source_text"] or "")
                for fact in ledger.facts(PATIENT))
 

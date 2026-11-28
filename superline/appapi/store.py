@@ -20,8 +20,12 @@ def get_card(patient, card_id):
                                (card_id, patient)).fetchone()
     if row is None:
         return None
-    return {"card_id": row["id"], "type": row["type"], "title": plain_text(row["title"] or ""), "created_at": row["created_at"],
-            "data": display_value(json.loads(row["data_json"]))}
+    title = plain_text(row["title"] or "")
+    data = display_value(json.loads(row["data_json"]))
+    if row["type"] == "chart.recovery":
+        title = "病程推演"
+        data["note"] = title
+    return {"card_id": row["id"], "type": row["type"], "title": title, "created_at": row["created_at"], "data": data}
 
 
 def _inbox_id(conn):

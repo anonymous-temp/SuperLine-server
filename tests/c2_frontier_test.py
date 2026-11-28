@@ -218,8 +218,8 @@ def test_handlers(env, wall_clock):
     seed_items()
     wall_clock.set("2026-11-18T09:00:00+08:00")
     r = run(news.news_for_me(Ctx(), {}))
-    assert r["data"]["items"] and "个人推送" in r["say"]
-    assert all(not item["personalized"] and item["source"]["url"] for item in r["data"]["items"])
+    assert r["data"]["items"] and "出处" in r["say"]
+    assert all(item["relevance"] == 1.0 and item["source"]["url"] for item in r["data"]["items"])
     run(frontier.push_cycle(P))
     r = run(news.news_for_me(Ctx(), {}))
     assert len(r["data"]["items"]) == 1 and r["card"] and len(r["data"]["items"][0]["sentences"]) == 3

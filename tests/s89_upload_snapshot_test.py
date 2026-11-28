@@ -156,7 +156,8 @@ def test_snapshot_and_overview_read_dated_local_sources(client, monkeypatch):
                for name in ("doc_recognize", "patient_snapshot", "health_overview"))
 
     empty = overview.patient_snapshot("P000999")
-    for field in ("pads", "psa", "testosterone", "next_injection", "bookings", "trial_checks", "memory"):
+    assert not {"pads", "psa", "testosterone", "next_injection"}.intersection(empty)
+    for field in ("bookings", "trial_checks", "memory"):
         assert empty[field] is None
     assert empty["scales_due"] is None
 

@@ -73,8 +73,8 @@
   },
   "time_on": {
     "zh": "用药周数",
-    "anchor": "first_marker",
-    "note": "Without a structured start date the first marker on record marks the start of treatment."
+    "anchor": "treatment_start",
+    "note": "Use the recorded regimen start date. Older profiles without a structured condition use their first marker date."
   },
   "horizon": {
     "default": 52,

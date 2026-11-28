@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .. import bus, clock, db, wm
+from .. import bus, clock, db, profile, wm
 from ..config import CONFIG
 from .base import Unavailable, response_object
 
@@ -42,6 +42,7 @@ MODEL_TIMEOUT = 8.0
 SEARCH_CONCURRENCY = 5
 INTEREST_TIMEOUT = 2.0
 PUSH_CANDIDATES = 5
+NEED_CONTEXT = "告诉 superline 你的健康情况，就能在这里看与你相关的医学进展。"
 
 # --------------------------------------------------------------------------- normalisation
 
@@ -342,13 +343,21 @@ def profile_for(patient: str) -> dict:
     from .trials_v2.screening import facts_for
 
     spec_id = wm.recorded_disease_id(patient)
+    record = profile.value(patient, "condition") or {}
     return {"patient": patient, "facts": facts_for(patient), "spec_id": spec_id,
-            "condition": specs.get(spec_id).raw["name"]["zh"] if spec_id else None}
+            "condition": specs.get(spec_id).raw["name"]["zh"] if spec_id else record.get("condition_name"),
+            "reported_condition": record.get("condition_name") if spec_id else None,
+            "regimen": record.get("regimen"), "started_on": record.get("started_on")}
 
 
 def profile_hash(prof: dict, interests: list[str]) -> str:
-    core = {"facts": prof.get("facts") or [], "spec_id": prof.get("spec_id"), "interests": sorted(interests)}
+    core = {key: value for key, value in prof.items() if key != "patient" and value}
+    core["interests"] = sorted(interests)
     return hashlib.sha1(json.dumps(core, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
+
+
+def has_context(prof, interests):
+    return bool(prof.get("facts") or prof.get("condition") or prof.get("regimen") or interests)
 
 
 _interest_cache: dict[str, tuple[float, list[str]]] = {}
@@ -476,6 +485,11 @@ def _describe(prof: dict, interests: list[str]) -> str:
     record = "\n".join(lines) or "（健康记录里还没有病情资料）"
     if condition := prof.get("condition"):
         record = f"随访背景：{condition}\n{record}"
+    if reported := prof.get("reported_condition"):
+        record = f"本人告知的病情：{reported}\n{record}"
+    if regimen := prof.get("regimen"):
+        started = prof.get("started_on") or ""
+        record += f"\n{started} 当前治疗：{regimen}"
     cares = "；".join(interests) or "（没说过）"
     return f"读者的健康记录：\n{record}\n读者说过关心的事：{cares}"
 
@@ -741,7 +755,7 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
         return []
     prof = profile_for(patient)
     interests = await interests_of(patient)
-    if not prof.get("facts") and not prof.get("spec_id") and not interests:
+    if not has_context(prof, interests):
         return []
     blocked = blocked_topics(patient)
     pushed_ids = {r[0] for r in db.connect().execute("SELECT item_id FROM frontier_pushes WHERE patient=?", (patient,))}
@@ -955,14 +969,6 @@ def general_articles(items=None):
             for it in rows]
 
 
-def fallback_articles(patient):
-    """Offer dated source items within a known patient's scope when no personal verdict is available."""
-    spec_id = wm.recorded_disease_id(patient)
-    items = stored_items(FEED_DAYS)
-    items = [item for item in items if _in_scope(item, spec_id) and (not spec_id or _item_scopes(item))]
-    return general_articles(items)
-
-
 def news_tool_items(articles):
     return [{**it, "source": {"name": it["source"], "date": it["date"], "url": it["url"]}} for it in articles]
 
@@ -995,10 +1001,10 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
     deadline = asyncio.get_running_loop().time() + SEARCH_TIMEOUT
     prof = profile_for(patient)
     interests = _cached_interests(patient) or []
-    if not prof.get("facts") and not prof.get("spec_id") and not interests:
+    if not has_context(prof, interests):
         if query:
             return await search_public(query, limit)
-        return news_tool_items(fallback_articles(patient)[:limit]), False
+        return [], False
     key = _relevance_key(prof, interests)
     literal = query.casefold() if query else ""
     days = FEED_DAYS if query else 8
@@ -1081,10 +1087,18 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
 
 def todays_pushes(patient: str) -> list[dict]:
     out = []
-    spec_id = wm.recorded_disease_id(patient)
+    prof = profile_for(patient)
+    interests = _cached_interests(patient) or []
+    if not has_context(prof, interests):
+        return out
+    key = _relevance_key(prof, interests)
+    blocked = blocked_topics(patient)
     for r in pushes_on(patient, clock.real.today()):
         it = get_item(r["item_id"])
-        if not it or not r["sentences_json"] or not _in_scope(it, spec_id):
+        if not it or not r["sentences_json"] or not _in_scope(it, prof["spec_id"]):
+            continue
+        verdict = _json_col(r["item_id"], "relevance_json").get(key)
+        if not verdict or not verdict["yes"] or verdict.get("topic") in blocked:
             continue
         d = _card_item(it, {"sentences": json.loads(r["sentences_json"])})
         d.update({"card": r["card_id"], "pushed_at": r["pushed_at"], "feedback": r["feedback"]})
@@ -1092,11 +1106,25 @@ def todays_pushes(patient: str) -> list[dict]:
     return out
 
 
-def foryou_view(patient: str) -> list[dict]:
+async def personal_news(patient):
+    prof = profile_for(patient)
+    interests = await interests_of(patient)
+    if not has_context(prof, interests):
+        return [], NEED_CONTEXT
+    news = foryou_view(patient, prof=prof, interests=interests)
+    if not news:
+        await search_for(patient, None)
+        news = foryou_view(patient, prof=prof, interests=interests)
+    return news, None
+
+
+def foryou_view(patient: str, *, prof=None, interests=None) -> list[dict]:
     """Rank dated, personally relevant articles without making model calls for the page."""
-    profile = profile_for(patient)
-    interests = _cached_interests(patient) or []
-    relevance_key = _relevance_key(profile, interests)
+    prof = prof if prof is not None else profile_for(patient)
+    interests = interests if interests is not None else _cached_interests(patient) or []
+    if not has_context(prof, interests):
+        return []
+    relevance_key = _relevance_key(prof, interests)
     rows = db.connect().execute(
         """SELECT p.item_id, p.feedback, m.sentences_json
            FROM frontier_pushes p LEFT JOIN frontier_push_meta m USING(patient, item_id)
@@ -1107,13 +1135,12 @@ def foryou_view(patient: str) -> list[dict]:
     eligible = []
     blocked = blocked_topics(patient)
     for item in stored_items(FEED_DAYS):
-        if not _in_scope(item, profile["spec_id"]):
+        if not _in_scope(item, prof["spec_id"]):
             continue
         item_id = item["item_id"]
-        # Only what the model has already judged relevant for this patient's current profile, or what was pushed.
+        # Recheck previously pushed items against the current record before showing them again.
         verdict = _json_col(item_id, "relevance_json").get(relevance_key)
-        push = pushes.get(item_id)
-        if not (push or (verdict and verdict["yes"])) or (verdict and verdict.get("topic") in blocked):
+        if not verdict or not verdict["yes"] or verdict.get("topic") in blocked:
             continue
         similar = bool(verdict and verdict.get("similar"))
         rewrite_data = _rewrite_variant(_json_col(item_id, "rewrite_json"), similar, item)
@@ -1125,9 +1152,9 @@ def foryou_view(patient: str) -> list[dict]:
             continue
         if not sentences:
             continue
-        eligible.append({**item, "one_line": sentences[0], "sentences": sentences, "relevance": 1.0 if verdict else 0.5})
+        eligible.append({**item, "one_line": sentences[0], "sentences": sentences, "relevance": 1.0})
     out, titles = [], set()
-    for item in _patient_news(eligible, profile["spec_id"]):
+    for item in _patient_news(eligible, prof["spec_id"]):
         key = title_key(item["title"])
         if key in titles:
             continue

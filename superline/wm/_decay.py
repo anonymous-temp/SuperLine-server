@@ -60,6 +60,10 @@ class DecayInputs:
         return self.pads is not None
 
     @property
+    def missing(self) -> tuple[str, ...]:
+        return () if self.known else ("一天的用垫片数或一次 1 小时漏尿量记录",)
+
+    @property
     def start(self) -> dict:
         value = round(self.pads, 1) if self.pads is not None else None
         result = {"week": int(self.week) if self.week is not None else 0, "level": self.level,

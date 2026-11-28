@@ -23,7 +23,7 @@ LAB_GROUPS = {"lab", "labs"}
 LAB_POINTS = {"x_leak_g", "point_409", "point_637", "point_638"} | {
     key for key, point in points.ALL.items() if point.group in LAB_GROUPS
 }
-SOURCE_LABELS = {"patient_report": "你说的", "lab": "化验单", "sim_hospital": "临江医院"}
+SOURCE_LABELS = {"patient_report": "你说的", "lab": "化验单", "sim_hospital": "院内报告"}
 log = logging.getLogger(__name__)
 _delivery_lock = Lock()
 
@@ -267,7 +267,7 @@ def patient_event(patient, kind, data, text, **extra):
 
 def forecast_event(patient, reason):
     return {"kind": "system.forecast", "source": "system", "actor": {"type": "system", "id": "forecast"},
-            "target": {"type": "patient", "id": patient}, "data": {"reason": reason}, "text": "恢复推演的数据已更新。"}
+            "target": {"type": "patient", "id": patient}, "data": {"reason": reason}, "text": "病程推演的数据已更新。"}
 
 
 def _natural(conn, patient, point, day, source_kind, exclude=None):
@@ -440,8 +440,8 @@ def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel,
             answers.update(item)
         _scale_event(effects, patient, scale, answers, deltas_flat)
     elif source == "booking":
-        visit = event_data or {"type": "booked", "dept": "临江医院", "date": when}
-        effects.append(patient_event(patient, "visit", {**visit, "points": entries}, "临江医院预约已提交。", **(event_extra or {})))
+        visit = event_data or {"type": "booked", "date": when}
+        effects.append(patient_event(patient, "visit", {**visit, "points": entries}, "院内预约已提交。", **(event_extra or {})))
     elif source == "medication" or "x_injection" in entries:
         drug = entries.get("x_injection", next(iter(entries.values())))
         effects.append(patient_event(patient, "medication", {"drug": drug, "route": "injection", "dose": None, "points": entries},

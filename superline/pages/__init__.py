@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import defaultdict
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -22,6 +23,7 @@ log = logging.getLogger("superline.pages")
 ASSETS = ROOT / "web" / "m"
 # Keep the version in the page links and ES module imports in sync.
 ASSET_VERSION = "6"
+ASSET_VERSIONS = {"trajectory.js": "7", "foryou.js": "7"}
 CATEGORIES = {"about", "habit", "doing"}
 SERVICE_LABELS = {"inject": "打针", "clinic": "复诊", "lab": "抽血"}
 
@@ -76,7 +78,7 @@ class PatientAssets(StaticFiles):
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
         if path.endswith((".css", ".js")) and response.status_code in (200, 304):
-            versioned = Request(scope).query_params.get("v") == ASSET_VERSION
+            versioned = Request(scope).query_params.get("v") == ASSET_VERSIONS.get(path, ASSET_VERSION)
             response.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if versioned
                                                  else "public, max-age=0, must-revalidate")
         return response
@@ -84,6 +86,17 @@ class PatientAssets(StaticFiles):
 
 def unavailable(message="没打开，等会儿再试。"):
     return {"code": "unavailable", "message": message, "retry": True}
+
+
+def lab_trends(patient, now):
+    by_point = defaultdict(dict)
+    for row in ledger.patient_facts(patient, group="labs", now=now):
+        value = row["value"]
+        if row["source_kind"] != "sim" and type(value) in (int, float):
+            by_point[row["point"]].setdefault(row["observed_at"][:10], row)
+    return [{"point": key, "label": points.ALL[key].name, "unit": points.ALL[key].unit,
+             "history": list(reversed(rows.values()))}
+            for key, rows in by_point.items() if len(rows) >= 2]
 
 
 async def trajectory_data(request):
@@ -97,9 +110,11 @@ async def trajectory_data(request):
         spec = wm.disease_of(patient, now)
         history = ledger.patient_facts(patient, point=spec.outcome["points"][0], now=now) if spec else []
         history.sort(key=lambda row: (row["observed_at"], row["id"]))
+        trends = lab_trends(patient, now)
     except Exception:
         log.exception("patient trajectory facts unavailable")
-        history, problems["history"] = [], unavailable("以前的指标记录暂时打不开。")
+        history, trends = [], []
+        problems["history"] = unavailable("以前的指标记录暂时打不开。")
     try:
         timeline = ledger.timeline(patient, as_of=now.isoformat())
         tasks = task_list(timeline)
@@ -109,7 +124,7 @@ async def trajectory_data(request):
     labs = [task for task in tasks if task["id"].startswith("lab:")]
     labs.sort(key=lambda row: row["date"] or "", reverse=True)
     data = {"patient": patient, "history": history, "disease": spec.public if spec else None, "tasks": tasks,
-            "labs": labs[:12], "errors": problems}
+            "labs": labs[:12], "lab_trends": trends, "errors": problems}
     if request.query_params.get("include_peers") != "0":
         data["peers"] = await peer_comparison(patient, problems)
     return data_response(request, {**data, "ok": not problems})
@@ -120,9 +135,9 @@ async def peer_comparison(patient, problems):
         peers = await run_in_threadpool(wm.peers, {"patient": patient}, now=clock.real.now())
         position = peers.get("position") or {}
         percentile = position.get("percentile")
-        text = "暂时比不了。"
+        text = peers.get("message") or "暂时比不了。"
         if isinstance(percentile, (int, float)):
-            text = f"在模型选取的相似模拟个体中，约 {percentile:g}% 的指标值高于你（相同值按一半计）。"
+            text = f"在模型参考组中，{percentile:g}% 的指标值高于你的这项记录（相同值按一半计）。"
         return {"position": position, "estimate": True, "text": text}
     except Exception:
         log.exception("patient peers unavailable")
@@ -151,7 +166,7 @@ def task_list(timeline):
             status = data.get("status")
             tasks.append({
                 "id": f"booking:{data.get('id')}", "kind": service, "label": SERVICE_LABELS[service],
-                "date": data.get("date"), "time": data.get("time"), "detail": data.get("dept") or "临江医院",
+                "date": data.get("date"), "time": data.get("time"), "detail": data.get("dept") or "",
                 "done": status in {"attended", "completed", "done", "finished"}, "status": status,
             })
         elif item.get("kind") == "fact":
@@ -358,15 +373,14 @@ async def foryou_data(request):
             return error_response(request, "not_found", "这项试验找不到了。", 404)
         return data_response(request, {"ok": True, "patient": patient, "trial": trial, "notice": result["notice"]})
     problems = {}
+    news_empty = None
     try:
-        news = frontier.foryou_view(patient)
-        if not news:
-            news = frontier.fallback_articles(patient)
+        news, news_empty = await frontier.personal_news(patient)
     except Exception:
         log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("新进展暂时打不开。")
     try:
-        trial_result = trials.trials_view(patient)
+        trial_result = {"trials": []} if news_empty else trials.trials_view(patient)
         # Fit to the patient is the per-patient screening's verdict (fit_status), not a keyword match on the title.
         trial_items = [item for item in trial_result["trials"] if recruiting_now(item.get("recruiting"))
                        and item["fit_status"] in {"possible", "unknown"}]
@@ -383,7 +397,7 @@ async def foryou_data(request):
                                    "news": news if show_all == "news" else news[:3],
                                    "trials": trial_items if show_all == "trials" else trial_items[:3],
                                    "news_more": max(0, len(news) - 3), "trials_more": max(0, len(trial_items) - 3),
-                                   "notice": notice, "errors": problems})
+                                   "notice": notice, "news_empty": news_empty, "errors": problems})
 
 
 async def foryou_feedback(request):

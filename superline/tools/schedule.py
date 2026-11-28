@@ -1,7 +1,7 @@
 """Scheduling and time tools backed by the hospital and durable reminders."""
 from datetime import date, datetime, timedelta
 
-from .. import clock, db, ledger, profile
+from .. import clock, db, ledger, profile, wm
 from ..appapi.date_context import weekday
 from ..hospital import bookings, capacity, care_team
 from . import appointments
@@ -73,7 +73,7 @@ def rollout(patient, args):
         service, day, department=department, doctor=doctor, now=now))
     closed = next((reason for service in services if (reason := capacity.closed_reason(
         when, service, doctor if capacity.is_clinic(service) else None, department=department))), None)
-    say = "排队多久、几点能走，都是估计。" if data["routes"] else closed or "这天排不开，换一天吧。"
+    say = "可以比较各条走法的在院时间和来回趟数。" if data["routes"] else closed or "这天排不开，换一天吧。"
     return {"data": data, "say": say}
 
 
@@ -135,7 +135,9 @@ def today(patient, args):
     simulated = bookings.list_bookings(patient, status="booked") if profile.simulated_hospital(patient) else []
     return {"data": {"date": now.date().isoformat(), "bookings": simulated,
                      "appointments": appointments.upcoming(patient, now.date()),
-                     "next_injection": injection["date"] if injection else None, "reminders": [dict(row) for row in reminders],
+                     **({"next_injection": injection["date"] if injection else None}
+                        if wm.care_plan(patient).get("next_injection") else {}),
+                     "reminders": [dict(row) for row in reminders],
                      "next_reminder_cursor": offset + REMINDER_PAGE if more else None}}
 
 

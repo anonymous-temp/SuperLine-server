@@ -12,7 +12,7 @@ import json
 
 from . import clock, db, ids, points
 
-KEYS = {"forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login", "care_team", "simulated_hospital"}
+KEYS = {"condition", "forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login", "care_team", "simulated_hospital"}
 SCALE_IDS = ("ICIQ", "EPIC26", "SSRS", "PFMT")
 ACTION_KINDS = {"camera", "fill", "send"}
 
@@ -25,6 +25,11 @@ def _check(key, value):
     """Shape checks only (types, lengths, closed ids); what the values say is the patient's own data."""
     if key not in KEYS:
         raise ProfileError(f"unknown profile key {key!r}")
+    if key == "condition":
+        from .wm import specs
+        if not isinstance(value, dict) or value.get("spec_id") not in {"other", *(s.id for s in specs.specs())}:
+            raise ProfileError("unknown condition")
+        return value
     if key == "forecast_spec":
         from .wm import specs
         if value not in {spec.id for spec in specs.specs()}:

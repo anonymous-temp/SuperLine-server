@@ -111,7 +111,7 @@ async def walk(client):
     with step("forecast -> S3 estimated recovery"):
         result = await tool("forecast")
         chart = await get("/app/v1/cards/" + result["card"], DEVICE)
-        assert result["data"]["estimate"] and chart["data"]["note"] == "估计" and chart["data"]["current"]["p50"]
+        assert result["data"]["estimate"] and chart["data"]["note"] == "病程推演" and chart["data"]["current"]["p50"]
         raw = await client.post("/wm/v1/predict", json={"patient": PATIENT, "weeks": 16, "n": 1000}, headers=OPERATOR)
         prediction = raw.raise_for_status().json()
         assert prediction["model"]["estimate"] and prediction["quantiles"]["p50"] == chart["data"]["current"]["p50"]
@@ -123,7 +123,7 @@ async def walk(client):
         line = next(x["line_id"] for x in habits if x["text"] == x["original"] == "我喜欢清晨散步")
     with step("news_for_me -> push.news card and inbox"):
         async with asyncio.timeout(15):
-            while not (items := (await tool("news_for_me"))["data"]["items"]):
+            while not (items := [item for item in (await tool("news_for_me"))["data"]["items"] if item.get("card")]):
                 await asyncio.sleep(.1)
         news_card = items[0]["card"]
         assert (await get("/app/v1/cards/" + news_card, DEVICE))["type"] == "push.news"
@@ -159,9 +159,10 @@ async def run(home):
                       SUPERLINE_MEMORY="fake", SUPERLINE_FRONTIER="fake", SUPERLINE_MATCHING="fake",
                       SUPERLINE_POP_N="20000", SUPERLINE_DOC_N="15000", SUPERLINE_DETAIL_N="1000",
                       SUPERLINE_ENGINE="1", SUPERLINE_SEED="20261118", SUPERLINE_START="2026-11-18T08:00:00+08:00")
-    from superline import profile
+    from superline import clock, profile
     from superline.app import create_app
     profile.put(PATIENT, "simulated_hospital", True, "smoke")
+    clock.real.now = clock.now
     from superline.integrations import frontier
     sys.path.insert(0, str(ROOT))
     from tests.c2_frontier_test_support import deepseek_transport

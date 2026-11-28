@@ -83,7 +83,7 @@ def test_reminder_requires_exactly_one_valid_timing(client, timing):
     assert result["error"]["code"] == "invalid_argument"
 
 
-def test_foryou_keeps_public_reports_without_personal_fit_claims(client):
+def test_foryou_omits_public_reports_without_personal_relevance(client):
     reports = [
         ("darolutamide-journal", "达罗他胺将前列腺癌进展风险降低58%", "NEJM", "journal", ""),
         ("darolutamide-media", "前列腺癌治疗有新数据，死亡或进展风险减少 58％", "健康报道", "news",
@@ -113,8 +113,7 @@ def test_foryou_keeps_public_reports_without_personal_fit_claims(client):
     rows = client.get("/m/api/foryou?all=news&" + urlsplit(link).query).json()["news"]
     tested_ids = {f"fr:{key}" for key, *_ in reports}
     selected = [row for row in rows if row["item_id"] in tested_ids]
-    assert {row["item_id"] for row in selected} == tested_ids
-    assert all(row["personalized"] is False and row["url"] and row["date"] for row in selected)
+    assert selected == []
 
 
 @pytest.mark.parametrize(("name", "expected"), [
