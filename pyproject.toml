@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Super-Line server: ledger, tools, population engine, forecast interface, integrations, web"
 requires-python = ">=3.12"
 dependencies = [
+  "cryptography==49.0.0",
   "starlette==0.46.2",
   "uvicorn==0.34.3",
   "numpy==2.2.6",

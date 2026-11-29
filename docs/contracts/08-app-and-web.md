@@ -16,6 +16,10 @@
 | `POST /app/v1/uploads` | multipart image/PDF upload → `{doc_id}` (for `doc_recognize`) |
 | `GET /app/v1/today` | `{server_time, today}` — the app's prompt date (A1 "日期以服务端为准") |
 
+`api_base` in bootstrap gives the configured public app origin, or the request base when the public
+app origin is unset. Upload errors include a stable `reason` and display-ready Chinese `message`; a
+spent model budget returns HTTP 429 with `daily_budget_exhausted`.
+
 `assistant.greeting` is a patient-facing opening message. The app prefers it when present and can retain its local greeting for older servers.
 
 `Message` (`contracts/schemas/message.schema.json`):
@@ -55,7 +59,7 @@ device token is checked and replaced. Allowed models: `deepseek-flash` (default)
 alias → `deepseek-flash`. Usage (prompt, completion, cached tokens) is logged per call and
 summed per day in `model_calls`; `GET /api/v1/usage` (operator) shows it. The request body limit is
 16 MiB, sized for DeepSeek's 1,000,000-token window (a full window JSON-escaped is about 8 MiB); the read
-timeout per chunk is 600 s for a near-full prefill. The proxy sets no `max_tokens` or context cap of its own. Confirmation-token strings matching `cfm_[A-Za-z0-9_-]{32}` are redacted from the outgoing
+timeout per chunk is 600 s for a near-full prefill. The proxy preserves the upstream context limit and reduces the output cap only when necessary to fit the daily quota. Confirmation-token strings matching `cfm_[A-Za-z0-9_-]{32}` are redacted from the outgoing
 payload, including tool arguments carried in history. For upstream 4xx/5xx the proxy preserves
 the HTTP status, returns a fixed Chinese JSON error, and logs only call metadata. A numeric
 `Retry-After` may be forwarded.

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from superline import auth, db, ids, installations, profile, purge
 from superline.config import CONFIG, ROOT
 from superline.tools import memory
-from tests.s1_support import client, s1_home  # noqa: F401
+from tests.s1_support import OPERATOR, client, s1_home  # noqa: F401
 
 ENROLL = "/app/v1/enroll"
 RECOVER = "/app/v1/recover"
@@ -90,8 +90,11 @@ def test_recovery_rotates_code_and_revokes_old_bearer_and_page_links(client):
     assert auth.check_page_token(page) == patient
     code = client.get(CODE, headers=old)
     assert code.status_code == 200 and code.headers["Cache-Control"] == "no-store"
-    current = code.json()["recovery_code"]
+    assert code.json()["recovery_code"] == enrolled["recovery_code"]
+    assert client.get(CODE, headers=old).json()["recovery_code"] == enrolled["recovery_code"]
+    current = client.post(CODE, headers=old).json()["recovery_code"]
     assert current != enrolled["recovery_code"]
+    assert client.get(CODE, headers=old).json()["recovery_code"] == current
     assert client.post(RECOVER, headers=new, json={"recovery_code": enrolled["recovery_code"]}).status_code == 401
     body = {"recovery_code": current.lower().replace("-", " ")}
     assert client.post(RECOVER, headers=old, json=body).status_code == 409
@@ -99,6 +102,7 @@ def test_recovery_rotates_code_and_revokes_old_bearer_and_page_links(client):
     assert recovered.status_code == 200
     assert recovered.json()["patient_id"] == patient
     assert recovered.json()["recovery_code"] != current
+    assert client.get(CODE, headers=new).json()["recovery_code"] == recovered.json()["recovery_code"]
     assert client.post(RECOVER, headers=new, json=body).json()["patient_id"] == patient
     assert client.post(RECOVER, headers=device(), json=body).status_code == 401
     assert client.get(BOOTSTRAP, headers=old).status_code == 401
@@ -172,7 +176,7 @@ def test_deletion_purges_patient_and_retries_platform_failure(client, monkeypatc
 def test_online_backup_retention_and_health(client, tmp_path, monkeypatch):
     backup_dir = tmp_path / "snapshots"
     monkeypatch.setenv("SUPERLINE_BACKUPS_DIR", str(backup_dir))
-    assert client.get("/healthz").json()["last_backup_at"] is None
+    assert client.get("/api/v1/health", headers=OPERATOR).json()["last_backup_at"] is None
     backup_dir.mkdir()
     expired = backup_dir / "superline-20000101T030000Z.db"
     expired.touch()
@@ -191,7 +195,24 @@ def test_online_backup_retention_and_health(client, tmp_path, monkeypatch):
         shutil.copyfileobj(src, dst)
     with closing(sqlite3.connect(snapshot)) as conn:
         assert conn.execute("SELECT value FROM meta WHERE key='backup_probe'").fetchone() == ("committed",)
-    status = client.get("/healthz").json()
+    status = client.get("/api/v1/health", headers=OPERATOR).json()
     assert status["db_size_bytes"] == CONFIG.db_path.stat().st_size
     assert status["disk_free_bytes"] > 0
     assert re.fullmatch(r".+\+00:00", status["last_backup_at"])
+
+
+def test_legacy_hash_remains_usable_after_first_read_and_key_is_private(client):
+    old, new = device(), device()
+    enrolled = client.post(ENROLL, headers=old).json()
+    original = enrolled["recovery_code"]
+    conn = db.connect()
+    conn.execute("UPDATE account_recovery SET code_ciphertext=NULL WHERE patient=?", (enrolled["patient_id"],))
+    current = client.get(CODE, headers=old).json()["recovery_code"]
+    assert current != original and client.get(CODE, headers=old).json()["recovery_code"] == current
+    encrypted = conn.execute("SELECT code_ciphertext FROM account_recovery WHERE patient=?",
+                             (enrolled["patient_id"],)).fetchone()[0]
+    assert current.replace("-", "").encode() not in encrypted
+    assert (CONFIG.secrets_dir / "account-recovery.key").stat().st_mode & 0o777 == 0o600
+    result = client.post(RECOVER, headers=new, json={"recovery_code": original})
+    assert result.status_code == 200 and result.json()["patient_id"] == enrolled["patient_id"]
+    assert client.post(RECOVER, headers=device(), json={"recovery_code": current}).status_code == 401

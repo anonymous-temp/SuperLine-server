@@ -27,6 +27,7 @@ class Config:
     bind: str = field(default_factory=lambda: _env("SUPERLINE_BIND", "0.0.0.0"))
     port: int = field(default_factory=lambda: int(_env("SUPERLINE_PORT", "8791")))
     public_base: str = field(default_factory=lambda: _env("SUPERLINE_PUBLIC_BASE", "http://172.17.0.1:8791"))
+    app_api_base: str = field(default_factory=lambda: _env("SUPERLINE_PUBLIC_BASE", "").strip().rstrip("/"))
     public_bases: tuple[str, ...] = field(init=False)
     home: Path = field(default_factory=lambda: Path(_env("SUPERLINE_HOME", str(ROOT / "var"))))
     secrets_dir: Path = field(default_factory=lambda: Path(_env("SUPERLINE_SECRETS_DIR", str(ROOT / "var" / "secrets"))))
@@ -49,8 +50,10 @@ class Config:
 
     feedback_per_account_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_FEEDBACK_PER_ACCOUNT_HOUR", "5")))
     feedback_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_FEEDBACK_PER_IP_HOUR", "30")))
-    model_account_daily_tokens: int = field(default_factory=lambda: int(_env("SUPERLINE_MODEL_ACCOUNT_DAILY_TOKENS", "3000000")))
-    model_global_daily_tokens: int = field(default_factory=lambda: int(_env("SUPERLINE_MODEL_GLOBAL_DAILY_TOKENS", "300000000")))
+    model_account_daily_tokens: int = field(default_factory=lambda: int(_env("SUPERLINE_MODEL_ACCOUNT_DAILY_TOKENS", "4000000")))
+    model_global_daily_tokens: int = field(default_factory=lambda: int(_env("SUPERLINE_MODEL_GLOBAL_DAILY_TOKENS", "400000000")))
+    model_cached_weight: float = field(default_factory=lambda: float(_env("SUPERLINE_MODEL_CACHED_WEIGHT", "0.1")))
+    trial_daily_limit: int = field(default_factory=lambda: int(_env("SUPERLINE_TRIAL_DAILY_LIMIT", "5")))
     site_media_at_edge: bool = field(default_factory=lambda: _env("SUPERLINE_SITE_MEDIA_AT_EDGE", "0") == "1")
     release_manifest: Path = field(default_factory=lambda: Path(_env("SUPERLINE_RELEASE_MANIFEST", str(ROOT / "data" / "release.json"))))
 
@@ -59,6 +62,10 @@ class Config:
         return Path(_env("SUPERLINE_BACKUPS_DIR", str(self.home.parent / "backups")))
 
     def __post_init__(self) -> None:
+        if not 0 <= self.model_cached_weight <= 1:
+            raise ValueError("SUPERLINE_MODEL_CACHED_WEIGHT must be between 0 and 1")
+        if self.trial_daily_limit < 0:
+            raise ValueError("SUPERLINE_TRIAL_DAILY_LIMIT must be nonnegative")
         bases = _env("SUPERLINE_PUBLIC_BASES", self.public_base)
         self.public_bases = tuple(base.strip().rstrip("/") for base in bases.split(",") if base.strip())
 

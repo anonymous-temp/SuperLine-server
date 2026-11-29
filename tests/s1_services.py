@@ -92,7 +92,8 @@ def test_evimed_paths_filters_and_missing_evidence(client, s1_home, monkeypatch)
             }] if args["query"] == "测试药物" else [{}],
                 "fda": [{"medicalInsurance": "无关记录"}]}
         elif path.endswith("/guide-block"):
-            evidence = {"list": [{"text": "测试指南片段"}]}
+            evidence = {"total": 10, "guides": [{"guideId": 7, "title": "测试指南", "formulator": "测试机构",
+                                                "blocks": [{"blockContent": "测试指南片段"}]}]}
         else:
             evidence = {"list": [{"title": "测试文献", "year": 2024}], "total": 1}
         return httpx.Response(200, json={"code": 200, "data": evidence})
@@ -100,7 +101,9 @@ def test_evimed_paths_filters_and_missing_evidence(client, s1_home, monkeypatch)
     monkeypatch.setattr(knowledge, "transport", httpx.MockTransport(upstream))
     result = call(client, "kb_literature", {"query": "术后", "limit": 2})
     assert result["data"]["results"]["total"] == 1 and "as_of" in result
-    assert call(client, "kb_guideline", {"query": "尿控"})["data"]["results"]["list"][0]["text"] == "测试指南片段"
+    guides = call(client, "kb_guideline", {"query": "尿控"})["data"]["results"]
+    assert guides["total"] == 10
+    assert guides["list"][0]["text"] == "测试指南片段" and guides["list"][0]["source"] == "测试机构"
     result = call(client, "kb_label", {"drug": "测试药物", "section": "indication"})
     assert result["data"]["results"][0]["indication"] == "索引中的适应症"
     item = call(client, "kb_insurance", {"drug": "测试药物", "region": "杭州"})["data"]["results"][0]

@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import timedelta
 
-from .. import bus, clock
+from .. import bus, clock, db
+from ..config import CONFIG
 from ..integrations import base, matching, trials_v2 as v2
 from ..integrations.trials_v2 import screening
 from ..integrations import trials_catalogue as cat
@@ -261,7 +263,6 @@ async def trial_match_start(ctx, args: dict) -> dict:
             data["force"] = summary["force"] = True
         card = cards_mod.create(ctx.patient, "confirm.trial", summary["title"], summary)
         return {"data": data, "card": card, "cards": [card], "say": "要不要一条条核对，点下面卡片选一下。"}
-    confirmations.consume(ctx.patient, "trial", trial_id, args["confirm_token"])
     minutes = cat.match_duration(trial, store)
     title = trial["title_zh"]
     if store is not None and not force:
@@ -269,10 +270,21 @@ async def trial_match_start(ctx, args: dict) -> dict:
             if not _current(j, trial=trial):
                 continue
             if j["status"] in ("queued", "running"):
+                confirmations.consume(ctx.patient, "trial", trial_id, args["confirm_token"])
                 return {"data": {**_run_summary(j), "already": True, "historical": False, "duration_min_est": minutes},
                         "say": f"《{title}》已经在核对了，不用重新开始。",
                         "as_of": clock.real.iso()}
     summary = cat.patient_summary(ctx.patient)
+    today = clock.real.today()
+    with db.tx() as conn:
+        confirmations.consume(ctx.patient, "trial", trial_id, args["confirm_token"], conn=conn)
+        usage = conn.execute("SELECT count FROM trial_start_limits WHERE patient=? AND day=?",
+                             (ctx.patient, today.isoformat())).fetchone()
+        if (usage[0] if usage else 0) >= CONFIG.trial_daily_limit:
+            raise ToolError("daily_trial_limit", f"今天的试验核对次数已用完（每天最多 {CONFIG.trial_daily_limit} 次），明天可以再试。")
+        conn.execute("DELETE FROM trial_start_limits WHERE day<?", ((today - timedelta(days=1)).isoformat(),))
+        conn.execute("""INSERT INTO trial_start_limits(patient,day,count) VALUES (?,?,1)
+                        ON CONFLICT(patient,day) DO UPDATE SET count=count+1""", (ctx.patient, today.isoformat()))
     try:
         async with asyncio.timeout(START_TIMEOUT):
             r = await ad.start(summary, trial, patient=ctx.patient)

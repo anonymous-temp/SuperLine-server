@@ -25,6 +25,8 @@ CONFIRM_TOKEN = re.compile(rb"cfm_[A-Za-z0-9_-]{32}")
 ERROR_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
 ERROR_BODY_MAX = 16 * 1024
 ERROR_READ_TIMEOUT = 1.0
+BUDGET_CODE = "daily_budget_exhausted"
+BUDGET_MESSAGE = "今天的使用额度已用完，明天会自动恢复。"
 transport = None
 
 
@@ -37,9 +39,13 @@ def _tokens(data):
         return None, None, None
     details = data.get("prompt_tokens_details")
     cached = details.get("cached_tokens") if isinstance(details, dict) else None
-    return tuple(value if type(value) is int and 0 <= value <= 2 ** 63 - 1 else None
-                 for value in (data.get("prompt_tokens"), data.get("completion_tokens"),
-                               cached if cached is not None else data.get("prompt_cache_hit_tokens")))
+    def count(value):
+        return value if type(value) is int and 0 <= value <= budget.CONTEXT else None
+
+    cached = count(cached)
+    if cached is None:
+        cached = count(data.get("prompt_cache_hit_tokens"))
+    return count(data.get("prompt_tokens")), count(data.get("completion_tokens")), cached
 
 
 def _record(model, start, status, usage, **error_fields):
@@ -175,19 +181,21 @@ async def chat(request):
     if not key:
         return _error("现在取不到模型服务", 503)
     requested = budget.completion_cap(data)
-    reservation = budget.reserve(request.state.patient, budget.estimate(data, len(payload)), requested)
+    explicit = data.get("max_tokens")
+    invalid_limit = explicit is not None and (type(explicit) is not int or not 1 <= explicit <= budget.MAX_OUTPUT)
+    estimate = budget.CONTEXT if invalid_limit else budget.estimate(data, len(payload))
+    reservation = budget.reserve(request.state.patient, estimate, requested)
     if reservation is None:
-        return JSONResponse({"error": {"code": "daily_budget_exhausted",
-                                       "message": "今天的使用额度已用完，明天会自动恢复。"}}, 429, headers=PRIVATE)
-    if reservation.output_cap < requested and (data.get("max_tokens") is None or data["max_tokens"] == requested):
+        return JSONResponse({"error": {"code": BUDGET_CODE, "message": BUDGET_MESSAGE}}, 429, headers=PRIVATE)
+    if reservation.output_cap < requested:
         data["max_tokens"] = reservation.output_cap
         payload = CONFIRM_TOKEN.sub(b"[redacted]", json.dumps(data, ensure_ascii=False, allow_nan=False).encode())
     return await _forward(payload, key, stream, reservation)
 
 
 def _settle(reservation, model, started, status, usage, may_have_billed, **error_fields):
-    prompt, completion, _ = _tokens(usage)
-    reservation.settle(prompt, completion, may_have_billed=may_have_billed)
+    prompt, completion, cached = _tokens(usage)
+    reservation.settle(prompt, completion, cached, may_have_billed=may_have_billed)
     _record(model, started, status, usage, **error_fields)
 
 

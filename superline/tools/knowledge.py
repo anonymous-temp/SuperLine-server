@@ -39,7 +39,7 @@ DOCUMENT_FIELDS = {
     "literature": ("doi", "pmid", "id"),
     "label": ("approvalNumber", "approvalNo", "id"),
 }
-GUIDE_TEXT_FIELDS = ("text", "blockText", "blockContent", "content", "excerpt", "abstract")
+GUIDE_TEXT_FIELDS = ("text", "blockText", "blockContent", "content", "excerpt", "abstract", "introduction")
 TEXT_SECTIONS = re.compile(r"\n\s*\n|(?<=[。！？!?])|(?<=[.])\s+")
 
 
@@ -141,7 +141,7 @@ def _metadata(row, kind):
         source = _first(row, "enterpriseName", "manufacturer") or "NMPA"
     elif kind == "guideline":
         title = _first(row, "guideTitle", "guidelineTitle", "guideName", "title", "name")
-        source = _first(row, "publisher", "guidePublisher", "organization", "journal", "source")
+        source = _first(row, "publisher", "guidePublisher", "organization", "formulator", "journal", "source")
     else:
         title = _first(row, "title", "articleTitle")
         source = _first(row, "journal", "journalTitle", "source", "publisher")
@@ -169,6 +169,12 @@ def _compact(rows, kind, query, limit, *, section="all"):
     documents = {}
     for index, row in enumerate(rows):
         passages = list(_passages(row, fields))
+        if kind == "guideline" and isinstance(blocks := row.get("blocks"), list):
+            for block in blocks:
+                if isinstance(block, dict):
+                    passages.extend(_passages(block, GUIDE_TEXT_FIELDS))
+                elif isinstance(block, str) and block.strip():
+                    passages.append(block.strip())
         if kind == "label" and section != "all" and not passages:
             continue
         meta = _metadata(row, kind)
@@ -195,7 +201,9 @@ def _compact(rows, kind, query, limit, *, section="all"):
 async def _research(args, endpoint, kind):
     query, limit = _query(args["query"]), args.get("limit", 5)
     evidence = await _search(endpoint, {"query": query, "count": limit})
-    rows, truncated = _compact(_rows(evidence), kind, query, limit)
+    rows = (_rows(evidence["guides"]) if kind == "guideline" and isinstance(evidence, dict) and "guides" in evidence
+            else _rows(evidence))
+    rows, truncated = _compact(rows, kind, query, limit)
     results = {"list": rows}
     if isinstance(evidence, dict) and type(evidence.get("total")) is int:
         results["total"] = evidence["total"]

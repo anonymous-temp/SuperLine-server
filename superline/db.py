@@ -34,6 +34,14 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
                 conn.execute("ALTER TABLE inbox ADD COLUMN reminder_id INTEGER")  # Round 3: native reminders reconcile by id
             if "sim_time" not in {row[1] for row in conn.execute("PRAGMA table_info(model_calls)")}:
                 conn.execute("ALTER TABLE model_calls ADD COLUMN sim_time TEXT")
+            if "lab_json" not in {row[1] for row in conn.execute("PRAGMA table_info(facts)")}:
+                conn.execute("ALTER TABLE facts ADD COLUMN lab_json TEXT")
+            recovery = {row[1] for row in conn.execute("PRAGMA table_info(account_recovery)")}
+            if "code_ciphertext" not in recovery:
+                conn.execute("ALTER TABLE account_recovery ADD COLUMN code_ciphertext BLOB")
+            if "legacy_code_hash" not in recovery:
+                conn.execute("ALTER TABLE account_recovery ADD COLUMN legacy_code_hash TEXT")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS recovery_legacy_hash ON account_recovery(legacy_code_hash)")
             _applied.add(path)
         conns[path] = conn
     return conn

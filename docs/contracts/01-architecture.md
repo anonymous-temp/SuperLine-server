@@ -25,7 +25,8 @@ SQLite file (WAL mode). No other services.
 | Patient pages `/m/*` | `?t=<page token>` once, then cookie `sl_page` | page token = HMAC(device token, patient, expiry 12 h); minted by `GET /app/v1/page-link` |
 | Line 星图 `/line/`, admin `/admin/*`, operator APIs `/api/v1/*`, `/wm/v1/*` and star-map assets `/static/vendor/*` | `?k=<operator token>` once, then cookie `sl_op` | operator token in `secrets/operator.token` |
 | Hospital `/hospital/*` | none for browsing; booking needs 就诊卡号 + 姓名 on the site | final submission additionally needs a confirm token (see `04-tools.md`) |
-| `/healthz` | none | returns `ok`, `server_time`, `today`, `rate`, and `integrations` with the current `memory`, `frontier` and `matching` modes |
+| `/healthz` | none | returns `ok`, `server_time` and `today` |
+| `/api/v1/health` | operator | adds the simulation rate, storage and backup status, and `memory`, `frontier` and `matching` modes |
 
 ## Python package layout and ownership
 

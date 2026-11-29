@@ -120,6 +120,7 @@ async def bootstrap(request):
     refresh_memory(patient)
     stamp = clock.real.now()
     base = CONFIG.public_base_for(request)
+    api_base = CONFIG.app_api_base or request.scope.get("superline.request_base") or str(request.base_url).rstrip("/")
     fields = bootstrap_fields(base, patient)
     persona = persona_for(patient)
     record = profile.get(patient)
@@ -128,6 +129,7 @@ async def bootstrap(request):
         fields["medical_layer"]["quick_actions"] = list(actions)
     return respond({
         **fields,
+        "api_base": api_base,
         # `alias` is how the person wants to be addressed (profile record), or the patient id when none is recorded.
         "patient": {"id": patient, "alias": record.get("address_as") or patient},
         "assistant": {"name": "superline", "persona_prompt": persona, "greeting": greeting(patient)},
@@ -309,6 +311,10 @@ async def turns(request):
     return respond(result, 202)
 
 
+def upload_problem(reason, message, status=400):
+    return respond({"error": message, "reason": reason, "message": message}, status)
+
+
 @device_required
 async def upload(request):
     started = time.monotonic()
@@ -316,11 +322,11 @@ async def upload(request):
     try:
         body_size = int(request.headers.get("content-length", "0"))
     except ValueError:
-        return respond({"error": "文件大小有误"}, 400)
+        return upload_problem("invalid_upload", "文件大小有误，请重新上传。")
     if body_size > body_limit:
-        return respond({"error": "文件太大了，换张小点的照片。"}, 413)
+        return upload_problem("too_large", "文件超过 10 MB，请压缩或分开上传。", 413)
     if request.headers.get("content-type", "").split(";", 1)[0].lower() != "multipart/form-data":
-        return respond({"error": "请用 file 字段上传报告"}, 400)
+        return upload_problem("invalid_upload", "没有收到报告文件，请重新上传。")
 
     class BodyTooLarge(MultiPartException):
         pass
@@ -339,20 +345,25 @@ async def upload(request):
         try:
             file = form.get("file")
             if not isinstance(file, UploadFile):
-                return respond({"error": "请用 file 字段上传报告"}, 400)
+                return upload_problem("invalid_upload", "没有收到报告文件，请重新上传。")
             content = await file.read(uploads.MAX_UPLOAD + 1)
             if len(content) > uploads.MAX_UPLOAD:
-                return respond({"error": "文件太大了，换张小点的照片。"}, 413)
+                return upload_problem("too_large", "文件超过 10 MB，请压缩或分开上传。", 413)
             name, mime = file.filename, file.content_type
         finally:
             await form.close()
         result = await uploads.process(request, name, mime, content)
     except BodyTooLarge:
-        return respond({"error": "文件太大了，换张小点的照片。"}, 413)
+        return upload_problem("too_large", "文件超过 10 MB，请压缩或分开上传。", 413)
     except (MultiPartException, MultipartParseError):
-        return respond({"error": "文件没传上，再发一次。"}, 400)
+        return upload_problem("invalid_upload", "文件上传不完整，请重新上传。")
     except ledger.RuleError as exc:
-        return problem(exc)
+        reason = exc.error["reason"]
+        status = {"daily_budget_exhausted": 429, "too_large": 413}.get(reason, 503 if exc.code == "unavailable" else 400)
+        return respond({"error": exc.error, "reason": reason, "message": exc.message}, status)
+    except OSError:
+        log.exception("upload processing failed")
+        return upload_problem("storage_unavailable", "文件暂时无法保存，请稍后再试。", 503)
     return respond({**result, "elapsed_ms": round((time.monotonic() - started) * 1000, 2)}, 201)
 
 

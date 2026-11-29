@@ -213,13 +213,13 @@ def test_model_budget_counts_json_and_sse_per_account_and_global(client, s1_home
     third, _ = _enroll(client)
     assert client.post(CHAT, headers=third, json=data).status_code == 429
     usage = client.get("/api/v1/usage", headers=OPERATOR).json()["today_budget"]
-    assert usage["day_utc"] == "2026-11-18"
+    assert (usage["day"], usage["timezone"]) == ("2026-11-18", "Asia/Shanghai")
     assert usage["accounts"][0] == {"patient": PATIENT, "used": 410, "reserved": 0}
     assert usage["global"] == {"used": 470 + seen[1]["max_tokens"], "reserved": 0}
     assert client.get("/api/v1/usage", headers=third).status_code == 401
-    wall_clock.set("2026-11-19T07:59:59+08:00")
+    wall_clock.set("2026-11-18T23:59:59+08:00")
     assert client.post(CHAT, headers=third, json=data).status_code == 429
-    wall_clock.set("2026-11-19T08:00:00+08:00")
+    wall_clock.set("2026-11-19T00:00:00+08:00")
     assert client.post(CHAT, headers=third, json=data).status_code == 200
 
 
@@ -285,3 +285,28 @@ def test_managed_model_text_addresses_the_current_speaker_directly(client):
     assert "你曾经提到的长期记忆" in opening_text(None, ["字放大一点"], [], [])
     assert "直接称呼" in client.get("/app/v1/bootstrap", headers=public).json()["assistant"]["persona_prompt"]
 
+
+
+def test_cache_discounts_json_and_stream_usage(client, s1_home, monkeypatch):
+    def handler(request):
+        data = json.loads(request.content)
+        hit = {"prompt_tokens_details": {"cached_tokens": 90}} if data.get("stream") else {"prompt_cache_hit_tokens": 80}
+        result = {"usage": {"prompt_tokens": 100, "completion_tokens": 5, **hit}}
+        if data.get("stream"):
+            return httpx.Response(200, content=f"data: {json.dumps(result)}\n\n",
+                                  headers={"Content-Type": "text/event-stream"})
+        return httpx.Response(200, json=result)
+
+    _model(s1_home, monkeypatch, handler)
+    for stream in (False, True):
+        assert client.post(CHAT, headers=DEVICE, json={"messages": [], "stream": stream}).status_code == 200
+    usage = proxy.budget.today()
+    assert usage["global"] == {"used": 57, "reserved": 0}
+    assert usage["accounts"] == [{"patient": PATIENT, "used": 57, "reserved": 0}]
+
+
+def test_bootstrap_app_api_base_uses_public_configuration_then_request(client, monkeypatch):
+    monkeypatch.setattr(CONFIG, "app_api_base", "https://new-api.example")
+    assert client.get("/app/v1/bootstrap", headers=DEVICE).json()["api_base"] == "https://new-api.example"
+    monkeypatch.setattr(CONFIG, "app_api_base", "")
+    assert client.get("https://entry.example/app/v1/bootstrap", headers=DEVICE).json()["api_base"] == "https://entry.example"

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import re
+from urllib.parse import urljoin
 
 import pytest
 
@@ -241,3 +242,31 @@ def test_the_capture_script_opens_the_memory_page(tmp_path):
     with pytest.raises(SystemExit):
         parse_args(["--url", "http://127.0.0.1:8000/", "--operator-token-file", str(token), "--page", "memory",
                     "--seconds", "2", "--out", str(tmp_path / "b.mp4")])
+
+
+def test_patient_ring_loads_its_entire_module_graph(two):
+    client = two
+    token = page_cookie(client, ONE)
+    entry = client.get(f"/m/ring?t={token}")
+    assert entry.status_code == 200
+    import_map = json.loads(re.search(r'<script type="importmap">(.*?)</script>', entry.text)[1])["imports"]
+    pending = re.findall(r'(?:href|src)="(/static/[^"]+)"', entry.text)
+    fetched = set()
+    while pending:
+        path = pending.pop()
+        if path in fetched:
+            continue
+        response = client.get(path)
+        assert response.status_code == 200, path
+        fetched.add(path)
+        if path.endswith(".js"):
+            for specifier in re.findall(r"""(?:\bfrom|\bimport)\s*['"]((?:three(?:/[^'"]+)?|\.[^'"]+\.js))['"]""", response.text):
+                if specifier.startswith("three/addons/"):
+                    specifier = import_map["three/addons/"] + specifier.removeprefix("three/addons/")
+                pending.append(urljoin(path, import_map.get(specifier, specifier)))
+    assert "/static/vendor/three/three.core.min.js" in fetched
+    for path in ("/static/line/index.html", "/static/line/memory/index.html",
+                 "/static/vendor/three/OrbitControls.js", "/static/line/memory/../index.html"):
+        assert client.get(path).status_code == 401, path
+    client.cookies.clear()
+    assert all(client.get(path).status_code == 401 for path in fetched)

@@ -1,6 +1,6 @@
 """Atomic daily admission and settlement for device-authenticated model requests."""
 from dataclasses import dataclass
-from datetime import UTC
+from math import floor
 
 from .. import clock, db
 from ..config import CONFIG
@@ -12,7 +12,7 @@ MAX_OUTPUT = 393_216
 
 
 def day():
-    return clock.real.now().astimezone(UTC).date().isoformat()
+    return clock.real.now().astimezone(clock.WALL_TZ).date().isoformat()
 
 
 def init():
@@ -39,12 +39,7 @@ def completion_cap(data):
     explicit = data.get("max_tokens")
     if type(explicit) is int and 1 <= explicit <= MAX_OUTPUT:
         return explicit
-    thinking = data.get("thinking")
-    effort = data.get("reasoning_effort")
-    mode = thinking.get("type") if isinstance(thinking, dict) else None
-    if mode == "disabled" or (mode != "enabled" and effort == "none"):
-        return 8192
-    return 131072 if effort == "max" else 65536
+    return MAX_OUTPUT
 
 
 @dataclass(frozen=True)
@@ -54,9 +49,10 @@ class Reservation:
     tokens: int
     output_cap: int
 
-    def settle(self, prompt, completion, *, may_have_billed):
+    def settle(self, prompt, completion, cached, *, may_have_billed):
         if prompt is not None and completion is not None:
-            charge = prompt + completion
+            hits = cached if cached is not None and cached <= prompt else 0
+            charge = prompt - hits + hits * CONFIG.model_cached_weight + completion
         elif may_have_billed:
             charge = self.tokens
         else:
@@ -80,7 +76,7 @@ def reserve(patient, estimated_prompt, requested_output):
         if available >= CONTEXT:
             cap = requested_output
         else:
-            cap = min(requested_output, available - estimated_prompt)
+            cap = min(requested_output, floor(available - estimated_prompt))
         if cap < 1:
             return None
         tokens = min(CONTEXT, estimated_prompt + cap)
@@ -99,7 +95,7 @@ def today():
     accounts = conn.execute(
         "SELECT patient,used,reserved FROM model_budget_accounts WHERE day=? ORDER BY used DESC,patient", (current,)
     )
-    return {"day_utc": current, "global_limit": CONFIG.model_global_daily_tokens,
+    return {"day": current, "timezone": clock.WALL_TZ.key, "global_limit": CONFIG.model_global_daily_tokens,
             "account_limit": CONFIG.model_account_daily_tokens,
             "global": dict(total) if total else {"used": 0, "reserved": 0},
             "accounts": [dict(row) for row in accounts]}

@@ -21,8 +21,12 @@ use `SELECT key, count FROM account_limits WHERE kind='denied' AND expires>unixe
 from the trusted reverse proxy. The lab nginx instance appends its observed peer to `X-Forwarded-For`, and the server's
 Uvicorn instance trusts its loopback peer by default.
 
-`GET /app/v1/account/recovery-code` rotates the code and returns the replacement with `Cache-Control: no-store`. The old
-code immediately stops working. A successful transfer revokes the previous installation and its signed patient page links.
+`GET /app/v1/account/recovery-code` reads the current code and creates one if needed. `POST` rotates it.
+Both responses use `Cache-Control: no-store`. On the first read of a pre-upgrade account, the server issues a
+displayable code and keeps the older hash valid until rotation or transfer. Successful transfer rotates the code
+and revokes the previous installation and its signed patient page links. Back up the mode-0600
+`account-recovery.key` file from `SUPERLINE_SECRETS_DIR` with the operator secrets. The service creates it
+on first use and uses it to decrypt the recovery codes in the database.
 A confirmed deletion disables normal access immediately. The client can retry the same deletion request until it reports
 `deleted`. The service resumes pending deletions after a restart and retries transient platform memory failures.
 
@@ -49,7 +53,9 @@ the copy, publishes it gzip-compressed (`superline-<UTC>.db.gz`, about a quarter
 than `--keep-days` (default 7) after a successful backup. Restore with `gunzip -c <snapshot> > superline.db` while the service is stopped. The installer also
 enables daily rotation of the app audit log via the distro logrotate timer. Server stdout and stderr go to journald.
 
-`/healthz` reports `disk_free_bytes` on the database volume, `db_size_bytes` for the database file, and `last_backup_at`
+The public `/healthz` returns `ok`, `server_time` and `today`. Use the operator-authenticated
+`GET /api/v1/health` for the integration modes, simulation rate, `disk_free_bytes` on the database volume,
+`db_size_bytes` for the database file, and `last_backup_at`
 in UTC. It reports a null timestamp until the first successful snapshot. Check space for seven days of snapshots and the
 next in-progress copy before enabling the timer. Historical copies and audit logs age out on their retention schedules.
 
@@ -85,12 +91,16 @@ addresses before opening enrollment. Do not trust arbitrary incoming forwarding 
 
 | Environment variable | Default |
 | --- | ---: |
-| `SUPERLINE_MODEL_ACCOUNT_DAILY_TOKENS` | 3000000 |
-| `SUPERLINE_MODEL_GLOBAL_DAILY_TOKENS` | 300000000 |
+| `SUPERLINE_MODEL_ACCOUNT_DAILY_TOKENS` | 4000000 |
+| `SUPERLINE_MODEL_GLOBAL_DAILY_TOKENS` | 400000000 |
+| `SUPERLINE_MODEL_CACHED_WEIGHT` | 0.1 |
+| `SUPERLINE_TRIAL_DAILY_LIMIT` | 5 |
 | `SUPERLINE_FEEDBACK_PER_ACCOUNT_HOUR` | 5 |
 | `SUPERLINE_FEEDBACK_PER_IP_HOUR` | 30 |
 
-The model quota counts input and output, including cached input, in UTC calendar days.
+The model quota charges uncached input and output at full weight and cached input at the configured weight.
+Model quota and trial starts reset at midnight in Asia/Shanghai. Trial confirmations that dispatch a
+new upstream request count toward the trial limit.
 `GET /api/v1/usage` adds `today_budget` with per-account and global usage and in-flight reservations.
 A request that cannot fit in the remaining allowance receives HTTP 429. The proxy reserves conservatively
 before dispatch and reconciles with the reported usage. If a call may have incurred charges without a usage

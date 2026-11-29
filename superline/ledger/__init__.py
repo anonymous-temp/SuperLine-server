@@ -6,7 +6,7 @@ import math
 from threading import Lock
 from datetime import date, datetime
 
-from .. import bus, clock, db, ids, points, population
+from .. import bus, clock, db, ids, lab_flags, points, population
 
 SOURCES = {"seed", "sim", "checkin", "scale", "lab", "doc", "booking", "medication", "correction", "patient_report", "sim_hospital"}
 GROUPS = {
@@ -98,6 +98,10 @@ def validate(point, value):
 def fact_from_row(row):
     fact = dict(row)
     fact["value"] = json.loads(fact.pop("value_json"))
+    if metadata := fact.pop("lab_json", None):
+        lab = json.loads(metadata)
+        fact.update(lab, **lab_flags.flag(fact["value"], lab.get("reference_range"),
+                                          qualifier=lab.get("qualifier"), report_flag=lab.get("report_flag")))
     point = points.ALL.get(fact["point"])
     fact["name"] = point.name if point else {"x_age": "年龄"}.get(fact["point"], fact["point"])
     if label := SOURCE_LABELS.get(fact["source_kind"]):
@@ -371,7 +375,7 @@ def _lab_points(entries):
 
 def store_batch(conn, effects, patient, entries, when, source_kind, *, source_ref=None,
                 source_text=None, request_id=None, old=None, scale=None, panel="随访检验",
-                event_data=None, event_extra=None):
+                event_data=None, event_extra=None, lab_metadata=None):
     """Store one dated observation or an all-or-nothing group of observations."""
     if not isinstance(patient, str) or not ids.PATIENT_RE.fullmatch(patient):
         raise RuleError("invalid_argument", "就诊人编号有误")
@@ -394,20 +398,28 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
             return {"status": "already_recorded", "existing": fact_from_row(existing), "observed_at": when}
     level_before = _level(conn, patient) if entries.keys() & LEVEL_POINTS else None
     records, deltas = [], []
+    lab_metadata = lab_metadata or {}
     for point, value in entries.items():
+        metadata = lab_metadata.get(point) or lab_metadata.get(LAB_MIRRORS.get(point))
+        encoded_lab = json.dumps(metadata, ensure_ascii=False) if metadata else None
         get_delta = _delta(conn, patient, point, value)
         if old is not None:
             conn.execute("UPDATE facts SET status='superseded' WHERE id=?", (old["id"],))
         row_id = conn.execute(
             """INSERT INTO facts(patient,point,value_json,observed_at,recorded_at,source_kind,source_ref,source_text,
-                                 request_id,supersedes) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                                 request_id,supersedes,lab_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (patient, point, json.dumps(value, ensure_ascii=False, allow_nan=False), when, clock.real.iso(),
-             source_kind, source_ref, source_text, request_id if not records else None, old["id"] if old else None),
+             source_kind, source_ref, source_text, request_id if not records else None, old["id"] if old else None, encoded_lab),
         ).lastrowid
         records.append(fact_from_row(conn.execute("SELECT * FROM facts WHERE id=?", (row_id,)).fetchone()))
         deltas.append(get_delta())
     # The care-team ledger record is private scheduling data.
     if source_kind not in {"seed", "sim"} and entries.keys() != {"x_care_team"}:
+        if event_data is None and original in SOURCE_LABELS:
+            event_data = [{"point": fact["point"], "value": fact["value"],
+                           "unit": fact.get("unit", points.ALL[fact["point"]].unit), "flag": fact.get("flag", ""),
+                           **{key: fact[key] for key in ("flag_source", "flag_label") if key in fact}}
+                          for fact in records]
         _queue_events(conn, effects, patient, entries, original, deltas, scale, panel, level_before, when, event_data, event_extra)
     return {"recorded": [fact["id"] for fact in records], "facts": records, "observed_at": when}
 
@@ -415,8 +427,7 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
 def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel, level_before, when, event_data, event_extra):
     first = len(effects)
     if source in SOURCE_LABELS:
-        items = event_data or [{"point": k, "value": v, "unit": points.ALL[k].unit, "flag": ""}
-                               for k, v in entries.items()]
+        items = event_data
         deltas_flat = [delta for group in deltas for delta in group]
         for start in range(0, len(items), 6):
             group = items[start:start + 6]
@@ -504,8 +515,15 @@ def correct(conn, effects, patient, args):
     source = "patient_report" if lab else "correction"
     # Only linked facts share this reference. Give direct writes their own correction chain.
     ref = old["source_ref"] or (f"fact:{old['id']}" if lab else None)
+    def metadata(row):
+        fields = json.loads(row["lab_json"]) if row["lab_json"] else {}
+        if "value" in args:
+            fields.pop("report_flag", None)
+            fields.pop("qualifier", None)
+        return {row["point"]: fields}
+
     result = store_batch(conn, effects, patient, {old["point"]: value}, when, source, source_ref=ref,
-                         source_text=why, request_id=args["request_id"], old=old)
+                         source_text=why, request_id=args["request_id"], old=old, lab_metadata=metadata(old))
     if "facts" not in result:
         return result
     if lab and old["source_ref"]:
@@ -519,7 +537,7 @@ def correct(conn, effects, patient, args):
             ).fetchone()
             if previous is not None:
                 mirrored = store_batch(conn, effects, patient, {point: adjusted}, when, source,
-                                       source_ref=ref, source_text=why, old=previous)
+                                       source_ref=ref, source_text=why, old=previous, lab_metadata=metadata(previous))
                 if mirrored.get("status") == "already_recorded":
                     raise RuleError("invalid_argument", "所选日期已有对应的检验记录")
     return {"fact": result["facts"][0], "observed_at": result["observed_at"]}

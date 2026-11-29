@@ -16,6 +16,7 @@ class Element {
   replaceChildren(...children) { this.children = children; this.draws++; }
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(event, callback) { this.handlers[event] = callback; }
+  closest() { return this.parentElement ??= new Element("section"); }
   querySelector(selector) { return this.children.find(node => node.attributes?.id === selector.slice(1)); }
 
   get text() {
@@ -47,7 +48,7 @@ test("a trial opens its detail with blocking and missing information", async t =
         {kind: "inclusion", text: "术后时间", effect: "blocks", reason: "超过规定时间"},
         {kind: "exclusion", text: "目前有感染", effect: "blocks", reason: "目前有感染"}]}},
   ]});
-  const module = await import("../web/m/foryou.js");
+  const module = await import("../web/m/foryou.js?trajectory-tests");
   await setImmediate();
   const [card] = nodes["#trials"].children;
   assert.match(card.text, /试验一[\s\S]*符合 0[\s\S]*不符合 2[\s\S]*病理报告/);
@@ -59,14 +60,20 @@ test("a trial opens its detail with blocking and missing information", async t =
 });
 
 test("trajectory draws history before either stream or peers and draws only the median and interquartile band", async t => {
-  const nodes = mockPage(t, ["#status", "#forecast-status", "#recovery-chart", "#forecast-summary", "#peers-text", "#peers-chart", "#tasks", "#labs", "#page-loading", "#trajectory-content", "#peers-status"]);
+  const nodes = mockPage(t, ["#status", "#forecast-status", "#recovery-chart", "#forecast-summary", "#peers-text", "#peers-chart", "#tasks", "#labs", "#page-loading", "#trajectory-content", "#peers-status", "#recovery-title", ".legend .training"]);
+  nodes[".legend .training"].parentElement = {lastChild: {textContent: ""}};
   const peers = Promise.withResolvers();
   const streams = new Map();
   const requests = [];
   globalThis.fetch = async url => {
     requests.push(url);
     if (url === "/m/api/trajectory?include_peers=0") {
-      return json({history: [{value: 2}], tasks: [{id: "booking:B", kind: "lab", label: "抽血", date: "2026-11-19"}]});
+      return json({
+        disease: {outcome: {zh: "随访指标", unit: "片"}, forks: [{zh: "训练情景"}]},
+        history: [{value: 2}], tasks: [{id: "booking:B", kind: "lab", label: "抽血", date: "2026-11-19"}],
+        labs: [{detail: "癌胚抗原 7.9 ↑", date: "2026-11-18", reference: "ng/mL · 参考 0–5"},
+          {detail: "血红蛋白 128", date: "2026-11-18", reference: "g/L · ↓（报告标注）"}],
+      });
     }
     if (url === "/m/api/trajectory/peers") return peers.promise;
     if (url.startsWith("/m/api/forecast?")) {
@@ -81,9 +88,11 @@ test("trajectory draws history before either stream or peers and draws only the 
   assert.equal(requests[0], "/m/api/trajectory?include_peers=0");
   assert.equal(streams.size, 2);
   assert.equal(chart.draws, 1);
-  assert.match(chart.text, /过去 31 天/);
+  assert.match(chart.text, /最近记录（按次）/);
   assert.ok(chart.children.some(node => node.tag === "circle"));
   assert.match(nodes["#tasks"].text, /抽血/);
+  assert.match(nodes["#labs"].text, /7.9 ↑[\s\S]*0–5/);
+  assert.match(nodes["#labs"].text, /128[\s\S]*↓（报告标注）/);
   assert.equal(nodes["#peers-chart"].draws, 1);
 
   const encoder = new TextEncoder();
@@ -97,7 +106,7 @@ test("trajectory draws history before either stream or peers and draws only the 
 
   peers.resolve(json({ok: true, peers: {text: "估计位置", position: {percentile: 75}}}));
   for (const stream of streams.values()) {
-    stream.enqueue(encoder.encode('{"type":"summary","quantiles":{"p25":[2,1],"p50":[2,1.5],"p75":[2,2]},"goal":{"weeks_to_goal":{"median":9}}}\n{"type":"end"}\n'));
+    stream.enqueue(encoder.encode('{"type":"summary","quantiles":{"p25":[2,1],"p50":[2,1.5],"p75":[2,2]},"goal":{"headline":{"text":"约 9 周能达到目标"}}}\n{"type":"end"}\n'));
     stream.close();
   }
   await setImmediate();
@@ -106,7 +115,7 @@ test("trajectory draws history before either stream or peers and draws only the 
   assert.equal(paths.filter(node => node.tag === "polygon").length, 2);
   assert.equal(paths.filter(node => node.tag === "path").length, 2);
   assert.match(chart.text, /往后 26 周/);
-  assert.match(nodes["#forecast-summary"].text, /大约 9 周能做到/);
+  assert.match(nodes["#forecast-summary"].text, /约 9 周能达到目标/);
   assert.equal(nodes["#forecast-status"].textContent, "");
   assert.equal(nodes["#forecast-status"].children.length, 0);
   assert.match(nodes["#peers-text"].text, /估计位置/);

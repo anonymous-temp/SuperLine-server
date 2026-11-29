@@ -20,8 +20,22 @@ def get_card(patient, card_id):
                                (card_id, patient)).fetchone()
     if row is None:
         return None
+    data = json.loads(row["data_json"])
+    if row["type"] == "lab.diff":
+        from .. import lab_flags
+        from .lab_items import split_reference, split_value
+
+        for item in data["items"]:
+            if "flag_source" in item:
+                continue
+            value, _, _ = split_value(str(item.get("value", "")))
+            reference, _ = split_reference(item.get("reference") or "")
+            item.update(lab_flags.flag(value, reference, report_flag=item.get("report_flag", item.get("flag"))))
+        if "abnormal" in data:
+            data["abnormal"] = [item["name"] for item in data["items"]
+                                if item.get("flag") and item.get("flag_source") == "reference_range"]
     return {"card_id": row["id"], "type": row["type"], "title": plain_text(row["title"] or ""), "created_at": row["created_at"],
-            "data": display_value(json.loads(row["data_json"]))}
+            "data": display_value(data)}
 
 
 def _inbox_id(conn):
