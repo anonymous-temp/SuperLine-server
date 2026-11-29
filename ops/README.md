@@ -87,7 +87,7 @@ addresses before opening enrollment. Do not trust arbitrary incoming forwarding 
 - For the production data paths documented in the privacy policy, configure the platform adapters and
   credentials for EviMed and DeepSeek. The device opens its authenticated speech socket on the HTTPS application origin. The public upload
   endpoint accepts each device's own files. Configure the private recognition workers using the
-  [recognition deployment notes](recognition/README.md). Install and verify the daily seven-day backup rotation on the application host.
+  [recognition deployment notes](recognition/README.md). Install and verify the daily seven-day backup rotation on the application host. Verify that nginx access logs containing IP addresses expire after seven days on every public proxy.
 
 | Environment variable | Default |
 | --- | ---: |

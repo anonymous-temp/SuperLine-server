@@ -4,7 +4,7 @@ Every number comes from the disease spec. Used today by data/diseases/nsclc_egfr
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from math import exp, isfinite, log
 
 import numpy as np
@@ -23,7 +23,8 @@ class CourseInputs:
     slope: float | None           # log change per week since the nadir
     hr: float                     # progression hazard multiplier from the marker trend
     marker_fact: Fact | None = field(default=None, compare=False)
-    known: bool = True            # False when nothing on record describes the disease state
+    known: bool = True
+    missing: tuple[str, ...] = ()
 
     @property
     def level(self) -> int | None:
@@ -76,7 +77,17 @@ def derive(spec, rows: list[Fact], as_of: datetime, data: dict, *, current: bool
     series = _series(rows, model["marker_points"]["primary"])
 
     week = None
-    if series:
+    missing = []
+    condition = data.get("condition")
+    if condition is not None and spec.raw["time_on"]["anchor"] == "treatment_start":
+        if not condition.get("regimen"):
+            missing.append("当前治疗方案")
+        start = condition.get("started_on")
+        if not start or date.fromisoformat(start) > as_of.date():
+            missing.append("当前治疗的开始日期")
+        else:
+            week = (as_of.date() - date.fromisoformat(start)).days / 7
+    elif series:
         week = max(0.0, (as_of - series[0][0]).total_seconds() / 604800)
     elif current and number(data.get("weeks_on")) is not None:
         week = max(0.0, number(data["weeks_on"]))
@@ -91,7 +102,9 @@ def derive(spec, rows: list[Fact], as_of: datetime, data: dict, *, current: bool
         else:
             known = True
             probs = tuple(float(i == state) for i in range(n_states))
-        return CourseInputs(week, probs, marker, marker, None, 1.0, None, known)
+        if not known:
+            missing.append(f"一项带日期的 {spec.outcome['zh']} 化验结果")
+        return CourseInputs(week, probs, marker, marker, None, 1.0, None, known and not missing, tuple(missing))
 
     baseline, marker = series[0][1], series[-1][1]
     nadir = min(value for _, value in series)
@@ -122,7 +135,7 @@ def derive(spec, rows: list[Fact], as_of: datetime, data: dict, *, current: bool
         hr = min(hazard["max_hr"],
                  1 + (hazard["hr_at_reference"] - 1) * hazard["reference_doubling_weeks"] / doubling * level)
     fact = next((f for f in reversed(rows) if f.point == model["marker_points"]["primary"]), None)
-    return CourseInputs(week, tuple(probs), marker, nadir, slope, hr, fact, True)
+    return CourseInputs(week, tuple(probs), marker, nadir, slope, hr, fact, not missing, tuple(missing))
 
 
 def validate_scenario(spec, scenario) -> dict | None:

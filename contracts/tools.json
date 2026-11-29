@@ -388,7 +388,8 @@
     "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true
-   }
+   },
+   "feature": "checkin"
   },
   {
    "name": "scale_due",
@@ -404,7 +405,8 @@
    "annotations": {
     "title": "到期问卷",
     "readOnlyHint": true
-   }
+   },
+   "feature": "scales"
   },
   {
    "name": "scale_submit",
@@ -450,13 +452,14 @@
     "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true
-   }
+   },
+   "feature": "scales"
   },
   {
    "name": "status_read",
    "title": "读状态",
    "group": "care",
-   "description": "读本人当前的记录、可用的状态估计、下次预约与需要留意的事项。",
+   "description": "读本人当前的记录、可用的病程推演状态、下次预约与需要留意的事项。",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -469,10 +472,59 @@
    }
   },
   {
+   "name": "condition_record",
+   "title": "记录病情",
+   "group": "care",
+   "description": "记录本人明确告知的病情。由你选择匹配病种和治疗的 spec_id，不自行诊断。nsclc_egfr_tki 用于接受奥希替尼治疗的 EGFR 突变非小细胞肺癌；prostate_post_rp 用于前列腺癌根治术后随访；其余选 other 并填写病种名称。如果本人提供用药或开始日期，一起填写；只说用了多久时，先核对日期。再次调用可补充同一病种的资料。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "spec_id": {
+      "type": "string",
+      "enum": [
+       "nsclc_egfr_tki",
+       "prostate_post_rp",
+       "other"
+      ]
+     },
+     "condition_name": {
+      "type": "string",
+      "maxLength": 160,
+      "description": "本人告知的病种或诊断名称"
+     },
+     "regimen": {
+      "type": "string",
+      "maxLength": 160,
+      "description": "本人告知的当前治疗方案，包括已知的药名"
+     },
+     "started_on": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "本人确认的治疗开始日期"
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{8,80}$",
+      "description": "本次写入的唯一编号，同一件事重试时用同一个编号"
+     }
+    },
+    "required": [
+     "spec_id",
+     "request_id"
+    ],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "记录病情",
+    "readOnlyHint": false,
+    "idempotentHint": true
+   }
+  },
+  {
    "name": "forecast",
    "title": "轨迹推演",
    "group": "care",
-   "description": "按当前病程模型推演未来数周，情景选项取自该病种。返回模拟估计与适用的图卡。",
+   "description": "用已记录的病种和所需数据推演病程。先用 condition_record 保存本人提供的病情和治疗，再用 ledger_add 保存化验。缺哪项就问哪项。解读时区分已记录的事实和未来情景，不承诺结果；治疗决定由医生做。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -529,7 +581,7 @@
    "name": "peers_compare",
    "title": "和同伴比",
    "group": "care",
-   "description": "查看相似人群的恢复情况和本人在其中的位置。",
+   "description": "与病程模型的参考组比较，查看本人记录的指标在参考组中的位置。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -649,7 +701,7 @@
    "feature": "simulated_hospital",
    "title": "排期推演",
    "group": "schedule",
-   "description": "给某天要办的几件事推演几条走法（每条模拟 1000 次），比较在院时间和来回趟数，推荐一条。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
+   "description": "给某天要办的几件事推演几条走法，比较在院时间和来回趟数，推荐一条。 门诊回执若给出 clinic_choices，请让本人选择科室或医生后再排期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -865,7 +917,7 @@
    "name": "mem_remember",
    "title": "记住",
    "group": "memory",
-   "description": "保存本人明确要求记住的一件事（习惯、偏好、家里情况、称呼）。分类由你按 category 填；本人给出希望使用的称呼时一并填 address_as。病程数据（化验、用药、症状）用账本工具记。回执的 save_stage 区分正在保存、服务端接收待同步和平台确认可读；无法保存时如实说明。",
+   "description": "保存本人明确要求记住的一件事（习惯、偏好、家里情况、称呼）。分类由你按 category 填；本人给出希望使用的称呼时一并填 address_as。病程数据（化验、用药、症状）用账本工具记。回执的 save_stage 区分正在保存、服务端接收待同步和平台确认可读；无法保存时如实说明。用独立完整的一句话写清要记的事项。涉及有日期的量值，每句话都写全名称、数值、单位和年月日。化验数值只进健康记录，不另存为记忆。",
    "inputSchema": {
     "type": "object",
     "properties": {

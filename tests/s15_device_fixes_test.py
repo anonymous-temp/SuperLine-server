@@ -122,7 +122,7 @@ async def test_trial_translation_shares_call_and_cache(tmp_db):
     assert trials_v2.make_card(store.get(rows[0]["trial_id"]), store=store, patient="P000044")["arms_zh"] == card["arms_zh"]
 
 
-def test_public_frontier_page_keeps_linked_sources(client):
+def test_explicit_public_search_keeps_linked_sources(client):
     def item(key, title, *, source="news", summary="研究报告了前列腺癌根治术后患者的盆底训练随访结果。", **metadata):
         return frontier.normalize_item({"id": key, "titleZh": title, "summary": summary,
                                         "publishedAt": clock.real.iso(), "sourceType": source,
@@ -140,12 +140,11 @@ def test_public_frontier_page_keeps_linked_sources(client):
         item("human", "前列腺癌术后尿失禁康复的临床随访", summary="人体研究延续此前小鼠研究的发现，报告了患者的控尿恢复。"),
     ]
     frontier.upsert_items(items)
-    link = client.get("/app/v1/page-link", headers=DEVICE, params={"page": "foryou"}).json()["url"]
-    news = client.get("/m/api/foryou?all=news&" + urlsplit(link).query).json()["news"]
+    news, _ = client.portal.call(frontier.search_public, None, 30)
     tested_ids = {item["item_id"] for item in items}
     public = [article for article in news if article["item_id"] in tested_ids]
     assert {article["item_id"] for article in public} == tested_ids
-    assert all(article["personalized"] is False and article["url"] for article in public)
+    assert all(article["personalized"] is False and article["source"]["url"] for article in public)
 
 
 def test_patient_tool_compatibility_timestamp_uses_wall_clock(client, wall_clock):

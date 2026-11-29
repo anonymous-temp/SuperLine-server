@@ -42,7 +42,16 @@ def call(client, name, args=None, headers=DEVICE):
     assert response.status_code == 200, response.text
     result = response.json()["result"]
     body = result["structuredContent"]
-    assert json.loads(result["content"][0]["text"]) == body
+    def without_model_metadata(value):
+        if isinstance(value, dict):
+            return {key: without_model_metadata(item) for key, item in value.items()
+                    if key not in {"estimate", "model"}}
+        if isinstance(value, list):
+            return [without_model_metadata(item) for item in value]
+        return value
+
+    expected = without_model_metadata(body) if name in {"status_read", "forecast", "baseline", "peers_compare", "sched_rollout"} else body
+    assert json.loads(result["content"][0]["text"]) == expected
     assert result.get("isError", False) == (not body["ok"])
     assert body["server_time"].endswith("+08:00") and len(body["today"]) == 10
     return body

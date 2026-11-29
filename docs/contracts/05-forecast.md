@@ -1,8 +1,9 @@
 # 05 · Forecast and the world-model interface
 
-Six fixed endpoints answer every forecasting question. Today a placeholder model answers them; when
-the trained world model exists it replaces the implementation behind the same endpoints and the
-app, the tools and the star map do not change. Training is out of scope.
+The six forecast endpoints use the model and clinical inputs described by the selected disease spec.
+A public account selects the spec through `condition_record`. Its forecast uses the account's own
+dated ledger observations and, for time on treatment, the recorded regimen start date. Operator
+profiles written before this tool was added retain their prior behavior.
 
 All endpoints: `POST /wm/v1/<name>`, JSON in/out, operator auth or an internal call through
 `superline.wm`. Every response carries `model: {"name": "placeholder", "version": "…", "estimate": true}`
@@ -47,14 +48,13 @@ Pages must draw whatever has arrived; a slow model only delays later batches. S3
 `SUPERLINE_WM_DELAY_MS` setting (per-batch artificial delay) so V2/S4 can prove they draw batches as
 they come.
 
-## Placeholder model (S3)
+## Continence recovery model
 
 - **Individual**: weekly expected pads `p(t+1) = p(t) · exp(−k_eff) + noise`, where
   `k_eff = k_recovery · (0.6 + 0.15 · pfmt_sets_per_day)` and `k_recovery` comes from the hidden
-  variable of the population (or, for 周叔, from his ledger: recent pad trend, training adherence,
+  variable of the population (or from the patient's ledger: recent pad trend, training adherence,
   weeks since surgery, age). Noise: log-normal, σ = 0.18 per week, plus a 5 % weekly chance of a
-  setback (+30 %). Floor 0. The parameters are set by direction, not learned — say so in `model.version`
-  notes.
+  setback (+30 %). Floor 0. The parameters and their provenance are in the disease spec.
 - **Population**: a 5×5 weekly transition matrix between continence levels, modulated by each
   patient's `k_recovery` and adherence (06-population.md). The engine uses it to move people.
 - Deterministic for a given `(patient, ledger version, scenario, seed)`.

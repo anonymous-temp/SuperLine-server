@@ -307,7 +307,7 @@ def test_mapped_lab_correction_and_forecast_keep_patient_source(client):
     forecast = call(client, "forecast", {"weeks": 4})
     source = forecast["data"]["start"]["lab_input"]
     assert source["source_label"] == "你说的" and source["observed_at"] == DATE
-    assert "估计" in forecast["say"]
+    assert "情景" in forecast["say"]
 
 
 def test_identical_lab_rows_from_two_samples_are_display_only(client, monkeypatch):

@@ -46,9 +46,12 @@ async def news_for_me(ctx, args: dict) -> dict:
         if items[-1].get("card"):
             res["card"] = items[-1]["card"]
     else:
-        general = frontier.fallback_articles(ctx.patient)[:3]
-        res["data"]["items"] = frontier.news_tool_items(general)
-        res["say"] = "今天还没有个人推送。这里是近期公开的前沿动态。" if general else "暂时没有可展示的新进展。"
+        try:
+            related, empty = await frontier.personal_news(ctx.patient)
+        except Unavailable:
+            raise _unavailable()
+        res["data"]["items"] = frontier.news_tool_items(related[:3])
+        res["say"] = "这几条与你相关，附有日期和出处。" if related else empty or "暂时没有与你相关的新进展。"
     return res
 
 

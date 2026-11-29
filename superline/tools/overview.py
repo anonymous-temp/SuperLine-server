@@ -1,7 +1,7 @@
 """Patient-scoped snapshots and recent trends assembled from local records."""
 from datetime import date, datetime, timedelta
 
-from .. import clock, db, ledger, points, profile
+from .. import clock, db, ledger, points, profile, wm
 from ..appapi.date_context import WEEKDAYS, date_table
 from ..hospital import bookings
 from ..integrations import trials_catalogue
@@ -14,8 +14,11 @@ TRIAL_LABELS = {"eligible": "符合", "ineligible": "不符合", "uncertain": "�
 DUE_WINDOW_DAYS = 7
 TREND_DAYS = 90
 # Field names consumed by the original mobile snapshot and trend clients.
-LEGACY_READINGS = {"pads": ("x_pads", "point_639"), "psa": ("x_tpsa",),
-                   "testosterone": ("x_testosterone",), "glucose": ("x_glucose", "point_409")}
+LEGACY_READINGS = {"glucose": ("x_glucose", "point_409")}
+
+
+def snapshot_fields(plan):
+    return {**LEGACY_READINGS, **plan.get("snapshot", {})}
 
 
 def phone_now():
@@ -82,7 +85,7 @@ def _appointments(patient, today):
 
 
 def _scales(patient, now):
-    """The questionnaires this patient's care plan includes (profile `scales`), else the ones he has ever filled."""
+    """The spec's questionnaires, narrowed by the patient's care plan when recorded."""
     return care.planned_scales(patient, now)
 
 
@@ -148,12 +151,18 @@ def _summary(data):
     context = "\n".join([f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）。", "未来14天日期表",
                          *date_table(now.date()), ""])
     phrases = []
+    if condition := data.get("condition"):
+        if name := condition.get("condition_name"):
+            phrases.append(f"你说的病情：{name}")
+        if regimen := condition.get("regimen"):
+            started = f"（{condition['started_on']} 开始）" if condition.get("started_on") else ""
+            phrases.append(f"当前治疗：{regimen}{started}")
     for item in data["readings"] or ():
         source = f"（{item['source_label']}）" if item.get("source_label") else ""
         phrases.append(f"{item['date']} {item['label']}{source} {item['value']} {item.get('unit', '')}".strip())
-    if item := data["next_injection"]:
+    if item := data.get("next_injection"):
         drug = f"（{item['drug']}）" if item["drug"] else ""
-        label = "已约打针" if item["source"] == "booking" else "按间隔估的打针日期"
+        label = "已约打针" if item["source"] == "booking" else "按间隔推算的打针日期"
         phrases.append(f"{label} {item['date']}{drug}")
     for item in data["scales_due"] or ():
         when = f"{item['due']} 到期" if item["due"] else "到期日还说不准"
@@ -183,10 +192,17 @@ def patient_snapshot(patient, *, now=None):
     data = {"as_of": clock.iso(now),
             "readings": [_reading(_rows(patient, (point,), now)[0]) for point in reading_points(patient, now)] or None}
     readings = data["readings"] or ()
-    for key, aliases in LEGACY_READINGS.items():
+    plan = wm.care_plan(patient)
+    if condition := profile.value(patient, "condition"):
+        spec_id = condition["spec_id"]
+        if spec_id != "other" and "condition_name" not in condition:
+            condition["condition_name"] = wm.specs.get(spec_id).raw["name"]["zh"]
+        data["condition"] = condition
+    for key, aliases in snapshot_fields(plan).items():
         data[key] = next((item for item in readings if item["point"] in aliases), None)
-    data.update(next_injection=bookings.next_injection(patient, now=now),
-                scales_due=_scales_due(patient, now) or None,
+    if plan.get("next_injection"):
+        data["next_injection"] = bookings.next_injection(patient, now=now)
+    data.update(scales_due=_scales_due(patient, now) or None,
                 bookings=_appointments(patient, now.date()) or None,
                 trial_checks=_checks(patient, now) or None,
                 memory=_memory(patient))
@@ -221,13 +237,13 @@ def health_overview(patient, *, now=None):
                            for item in snapshot["readings"] or ()} or None,
               "scales": _scale_trends(patient, now, since)}
     series = trends["readings"] or {}
-    for key, aliases in LEGACY_READINGS.items():
+    for key, aliases in snapshot_fields(wm.care_plan(patient)).items():
         values = [item for point in aliases for item in series.get(point, ())]
         trends[key] = sorted(values, key=lambda item: item["date"], reverse=True)[:3] or None
     # Every symptom he reported in the window; whether one is a side effect is the model's reading, not a word list.
     trends["symptoms"] = [_reading(row, unit=False)
                           for row in ledger.patient_facts(patient, "x_symptom", since=since, now=now)] or None
-    due = {key: snapshot[key] for key in ("scales_due", "next_injection", "bookings")}
+    due = {key: snapshot[key] for key in ("scales_due", "next_injection", "bookings") if key in snapshot}
     due["reminders"] = _reminders(patient, now) or None
     return {"snapshot": snapshot, "due": due, "trends": trends}
 

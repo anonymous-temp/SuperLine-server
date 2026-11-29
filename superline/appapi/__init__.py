@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import time
+from datetime import timedelta
 
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -150,6 +151,21 @@ async def page_link(request):
     base = CONFIG.public_base_for(request)
     token = mint_page_token(request.state.patient, device_token=request.state.device_token)
     return respond({"url": f"{base}/m/{page}?t={token}"})
+
+
+@device_required
+async def upcoming_reminders(request):
+    now = clock.real.now()
+    rows = db.connect().execute(
+        """SELECT r.id,r.at,r.text,a.id AS appointment_id
+           FROM reminders r LEFT JOIN external_appointments a ON a.reminder_id=r.id AND a.patient=r.patient
+           WHERE r.patient=? AND r.fired_at IS NULL AND r.at BETWEEN ? AND ?
+           ORDER BY r.at,r.id""",
+        (request.state.patient, clock.real.iso(now), clock.real.iso(now + timedelta(days=7))),
+    )
+    reminders = [{"id": row["id"], "due_at": row["at"], "title": "预约提醒" if row["appointment_id"] else "提醒",
+                  "body": row["text"]} for row in rows]
+    return respond({"reminders": reminders}, stamp=now)
 
 
 @device_required
@@ -377,6 +393,7 @@ def routes():
 
     return [
         Route("/app/v1/bootstrap", bootstrap), Route("/app/v1/page-link", page_link),
+        Route("/app/v1/reminders/upcoming", upcoming_reminders),
         Route("/app/v1/inbox", get_inbox), Route("/app/v1/inbox/{id:int}/ack", ack, methods=["POST"]),
         Route("/app/v1/cards/{card_id}", card), Route("/app/v1/proposals/{proposal_id}", proposal),
         Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),

@@ -524,7 +524,7 @@ export function render(data) {
   trialsSection.hidden = Boolean(trial) || section === "news";
   detailSection.replaceChildren();
   if (trial) detailSection.append(backButton("返回"), trialDetail(trial));
-  renderSection("news", data.news || [], newsCard, "最近一个月没有跟你相关的新进展。", data.news_more, data.errors);
+  renderSection("news", data.news || [], newsCard, data.news_empty || "最近一个月没有跟你相关的新进展。", data.news_more, data.errors);
   renderSection("trials", data.trials || [], trialCard, "现在没有合适的试验可看。", data.trials_more, data.errors);
 }
 

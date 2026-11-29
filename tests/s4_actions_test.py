@@ -28,7 +28,10 @@ def app(tmp_path, monkeypatch):
     clock.init("2026-11-18T08:00:00+08:00")
     with db.tx() as conn:
         ledger.store_batch(conn, [], PATIENT, {"point_182": SURGERY_NAME}, "2026-08-23", "doc")
-    monkeypatch.setattr(frontier, "foryou_view", lambda patient: NEWS)
+    async def relevant_news(patient):
+        return NEWS, None
+
+    monkeypatch.setattr(frontier, "personal_news", relevant_news)
     monkeypatch.setattr(trials, "trials_view", lambda patient: {"trials": TRIALS, "notice": "能不能参加，最后由研究医生定"})
     return Starlette(routes=pages.routes())
 

@@ -56,7 +56,7 @@ def item(suffix, title, age, wall):
             "source": "期刊", "topics": []}
 
 
-def test_foryou_returns_ranked_30_day_news_with_push_flags(s1_home, wall):
+def test_foryou_returns_only_relevant_30_day_news_with_push_flags(s1_home, wall):
     with TestClient(create_app()) as client:
         frontier.upsert_items([
             item("lower", "前列腺癌术后盆底肌训练", 20, wall),
@@ -66,17 +66,18 @@ def test_foryou_returns_ranked_30_day_news_with_push_flags(s1_home, wall):
             item("unrelated", "牙科新材料", 1, wall),
         ])
         profile = frontier.profile_for(PATIENT)
-        frontier._save_col("fr:s56-higher", "relevance_json", {
-            frontier._relevance_key(profile, []): {"yes": True, "similar": False, "why": "有关"}})
+        for key in ("higher", "lower"):
+            frontier._save_col(f"fr:s56-{key}", "relevance_json", {
+                frontier._relevance_key(profile, []): {"yes": True, "similar": False, "why": "有关"}})
         db.connect().execute("INSERT INTO frontier_pushes(patient,item_id,pushed_at) VALUES(?,?,?)",
                              (PATIENT, "fr:s56-lower", clock.real.iso()))
         get_page(client, "foryou")
         news = [row for row in client.get("/m/api/foryou?all=news").json()["news"] if row["item_id"].startswith("fr:s56-")]
-        assert [row["item_id"] for row in news] == ["fr:s56-higher", "fr:s56-lower"]
-        assert news[0]["relevance"] > news[1]["relevance"]
-        assert [row["pushed"] for row in news] == [False, True]
-        assert news[0]["one_line"] == "研究记录了术后的恢复过程。"
-        assert news[0]["date"] == "2026-10-22" and news[0]["source"] == "期刊"
+        assert [row["item_id"] for row in news] == ["fr:s56-lower", "fr:s56-higher"]
+        assert all(row["relevance"] == 1.0 for row in news)
+        assert [row["pushed"] for row in news] == [True, False]
+        assert news[1]["one_line"] == "研究记录了术后的恢复过程。"
+        assert news[1]["date"] == "2026-10-22" and news[1]["source"] == "期刊"
 
 
 async def test_one_push_per_wall_day_and_quiet_boundaries(s1_home, wall, monkeypatch):

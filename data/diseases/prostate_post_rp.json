@@ -73,6 +73,13 @@
     "state_field": "level",
     "cluster_unassessed": {"zh": "未评估"}
   },
+  "care": {
+    "checkin": {"pads": "x_pads", "nocturia": "x_nocturia", "pfmt_sets": "x_pfmt_sets", "symptoms": "x_symptom"},
+    "scales": ["ICIQ", "EPIC26", "SSRS", "PFMT"],
+    "skills": ["continence-followup"],
+    "snapshot": {"pads": ["x_pads", "point_639"], "psa": ["x_tpsa"], "testosterone": ["x_testosterone"]},
+    "next_injection": true
+  },
   "trial_conditions": ["prostate_cancer"],
   "regimen": [],
   "sources": [

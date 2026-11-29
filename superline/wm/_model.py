@@ -25,8 +25,7 @@ def family(spec):
 
 def model_version(spec=None) -> str:
     specs = (spec,) if spec else _spec.specs()
-    versions = "；".join(f"{s.id} {s.model['version']}" for s in specs)
-    return f"{versions}（占位模型：参数取自疾病规格，方向设定或按文献中位数校准，未经数据训练）"
+    return "；".join(f"{s.id} {s.model['version']}" for s in specs)
 
 
 def metadata(now, spec=None) -> dict:
@@ -46,6 +45,8 @@ class Forecast:
     seed: int
     inputs: object
     spec: object | None
+    reason: str | None = None
+    message: str | None = None
 
     @property
     def known(self) -> bool:
@@ -56,6 +57,8 @@ class Forecast:
         start = self.inputs.start if self.inputs is not None else {"week": 0, "level": None, "value": None, "pads": None}
         result = {"patient": self.patient, "weeks": self.weeks, "n": self.n, "scenario": self.scenario, "start": start,
                   "disease": self.spec.public if self.spec else None}
+        if self.reason:
+            result.update(reason=self.reason, message=self.message)
         if self.spec:
             result["scenario_label"] = self.spec.scenario_label(self.scenario)
         return result

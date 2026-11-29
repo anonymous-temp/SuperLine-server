@@ -11,13 +11,15 @@ const peerChart = document.querySelector("#peers-chart");
 const summary = document.querySelector("#forecast-summary");
 let disease;
 let scenarios = {};
-const HORIZON_WEEKS = 40;
+let selectedTrend;
+const trendSelect = document.querySelector("#trend-select");
 let history = [];
 let forecasts = {};
 let percentile;
 
 function redraw() {
-  drawRecovery(chart, history, forecasts, disease?.outcome.unit || "");
+  drawRecovery(chart, selectedTrend ? selectedTrend.history : history,
+    selectedTrend ? {} : forecasts, selectedTrend?.unit || disease?.outcome.unit || "");
   drawPeers(peerChart, percentile);
 }
 
@@ -53,7 +55,7 @@ function renderRows(selector, records, isLab = false) {
     const note = item.status === "pending_confirmation" ? " · 打了没？跟superline说一声" : "";
     if (!isLab) row.append(calendarIcon());
     body.append(element("div", isLab ? `${item.detail}（${date}）` : item.label + note, "row-title"));
-    const sub = isLab ? item.reference : `${when} · ${item.detail || "临江医院"}`;
+    const sub = isLab ? item.reference : [when, item.detail].filter(Boolean).join(" · ");
     if (sub) body.append(element("div", sub, "row-sub"));
     row.append(body);
     list.append(row);
@@ -91,9 +93,10 @@ async function loadForecasts() {
   forecastStatus.replaceChildren(element("p", "正在算…", "quiet"));
   const results = await Promise.allSettled(Object.keys(scenarios).map(async name => {
     const forecast = {};
-    await readLines(`/m/api/forecast?scenario=${name}&weeks=${HORIZON_WEEKS}&n=1000`, line => {
+    const weeks = disease.horizon.default;
+    await readLines(`/m/api/forecast?scenario=${name}&weeks=${weeks}&n=1000`, line => {
       if (line.error) throw new Error(line.error.message);
-      if (line.type === "meta") forecast.labInput = line.start?.lab_input;
+      if (line.type === "meta") forecast.message = line.message;
       if (line.type === "summary") forecast.summary = line;
     });
     if (!forecast.summary) throw new Error();
@@ -101,10 +104,24 @@ async function loadForecasts() {
   }));
   redraw();
   renderSummaries();
-  forecastStatus.replaceChildren();
+  const message = forecasts.current?.message;
+  forecastStatus.replaceChildren(...(message ? [element("p", message, "quiet")] : []));
   if (results.some(result => result.status === "rejected")) {
     retryCard(forecastStatus, loadForecasts, "往后会怎样，暂时算不出来。");
   }
+}
+
+function chooseTrend(trends, forecast) {
+  const showForecast = Boolean(disease) && forecast;
+  selectedTrend = showForecast ? null : trends.find(trend => trend.point === trendSelect.value) || trends[0];
+  const metric = showForecast ? [disease.outcome.zh, disease.outcome.unit] : [selectedTrend?.label, selectedTrend?.unit];
+  const label = metric.filter(Boolean).join(" · ");
+  document.querySelector("#recovery-title").textContent = label;
+  chart.setAttribute("aria-label", label);
+  forecastStatus.hidden = summary.hidden = !showForecast;
+  document.querySelector(".legend .current").parentElement.hidden = !showForecast;
+  document.querySelector(".legend .training").parentElement.hidden = !showForecast || !disease.forks?.[0];
+  redraw();
 }
 
 async function load() {
@@ -115,25 +132,31 @@ async function load() {
     if (data.errors?.history || data.errors?.tasks) throw new Error();
     history = data.history || [];
     disease = data.disease;
-    chart.closest("section").hidden = !disease;
+    const trends = data.lab_trends || [];
+    chart.closest("section").hidden = !disease && !trends.length;
     peerChart.closest("section").hidden = !disease;
     scenarios = {current: "当前情景"};
     const fork = disease?.forks?.[0];
     if (fork) scenarios["fork-0"] = fork.zh;
-    if (disease) {
-      const metric = [disease.outcome.zh, disease.outcome.unit].filter(Boolean).join(" · ");
-      document.querySelector("#recovery-title").textContent = metric;
-      chart.setAttribute("aria-label", metric);
-      const legend = document.querySelector(".legend .training").parentElement;
-      legend.hidden = !fork;
-      if (fork) legend.lastChild.textContent = fork.zh;
-    }
     renderRows("#tasks", (data.tasks || []).filter(item =>
       ["lab", "clinic", "inject"].includes(item.kind) && !item.done &&
       !["cancelled", "no_show"].includes(item.status) && !item.id.startsWith("lab:")));
     renderRows("#labs", data.labs || [], true);
     content.hidden = false;
-    redraw();
+    if (fork) document.querySelector(".legend .training").parentElement.lastChild.textContent = fork.zh;
+    if (disease || trends.length) {
+      const options = trends.map(trend => ({label: trend.label, value: trend.point}));
+      if (disease) options.unshift({label: "病程推演", value: ""});
+      const choices = options.map(({label, value}) => {
+        const option = element("option", label);
+        option.value = value;
+        return option;
+      });
+      trendSelect.replaceChildren(...choices);
+      document.querySelector("#trend-choice").hidden = choices.length < 2;
+      trendSelect.onchange = () => chooseTrend(trends, trendSelect.value === "");
+      chooseTrend(trends, Boolean(disease));
+    }
     if (disease) { void loadPeers(); void loadForecasts(); }
   } catch {
     retryCard(status, load);

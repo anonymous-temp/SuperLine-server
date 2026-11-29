@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 from copy import deepcopy
+from dataclasses import replace
 from math import log
 from time import monotonic
 from weakref import WeakKeyDictionary
@@ -60,15 +61,17 @@ def disease_for(rows: list[Fact], data: dict):
 
 
 def model_time(patient):
-    if profile.value(patient, "forecast_spec") or ids.patient_num(patient) > config.CONFIG.pop_n:
+    record = profile.get(patient)
+    if record.get("condition") or record.get("forecast_spec") or ids.patient_num(patient) > config.CONFIG.pop_n:
         return clock.real.now()
     return clock.now()
 
 
 def patient_spec(patient, visible, data):
-    selected = profile.value(patient, "forecast_spec")
+    record = profile.get(patient)
+    selected = (record.get("condition") or {}).get("spec_id") or record.get("forecast_spec")
     if selected:
-        return _spec.get(selected)
+        return _spec.get(selected) if selected != "other" else None
     if ids.patient_num(patient) > config.CONFIG.pop_n:
         # Clinical model selection for a real account requires an explicit care profile.
         return None
@@ -109,8 +112,21 @@ def context(patient, as_of, *, history=False, current=True, assume=None, omit=No
     visible = snapshot(rows, as_of, omit=omit)
     data = cohort(patient) if data is None else data
     spec = patient_spec(patient, visible, data)
+    if condition := profile.value(patient, "condition"):
+        data = {"condition": condition}
     inputs = family(spec).derive(spec, visible, as_of, data, current=current) if spec else None
     return spec, inputs, visible, data, rows
+
+
+def input_gaps(patient, spec, inputs):
+    if spec is None:
+        condition = profile.value(patient, "condition")
+        if condition and condition["spec_id"] == "other":
+            return "unavailable", "目前不支持这个病种的推演或比较。"
+        return "condition", "还缺你的病种记录。"
+    if inputs.missing:
+        return "missing_input", "还缺" + "、".join(inputs.missing) + "。"
+    return None, None
 
 
 def inputs_for(patient, now, assume=None):
@@ -139,13 +155,15 @@ def state(req, *, now=None):
     spec, inputs, rows, _, _ = context(patient, as_of, history=not current, current=current)
     result = {"patient": patient, "as_of": clock.iso(as_of), "disease": spec.public if spec else None,
               "drivers": _drivers(spec, rows), **metadata(now, spec)}
-    if spec is None or inputs is None:
-        return {**result, "level": None, "level_probs": None, "insufficient": True,
-                "message": "记录里还没有能判断病种和病情的数据。"}
+    code, message = input_gaps(patient, spec, inputs)
+    if code:
+        result.update(reason=code, message=message, insufficient=True)
+    if spec is None:
+        return {**result, "level": None, "level_probs": None}
     if spec.kind == "log_decay":
         n_states = len(spec.states)
         return {**result, "level": inputs.level,
-                "level_probs": [float(inputs.level == level) for level in range(n_states)],
+                "level_probs": [float(inputs.level == level) for level in range(n_states)] if inputs.known else None,
                 "k_recovery": {"mean": inputs.k, "lo": inputs.k * 0.75, "hi": inputs.k * 1.25},
                 "adherence": {"mean": inputs.adherence, "lo": max(0.0, inputs.adherence - 0.15),
                               "hi": min(1.0, inputs.adherence + 0.15)}}
@@ -160,7 +178,9 @@ def state(req, *, now=None):
 # --- predict ---------------------------------------------------------------------------------------
 
 def _prepare(req, now):
-    return prepare(req, now, inputs_for)
+    forecast = prepare(req, now, inputs_for)
+    code, message = input_gaps(forecast.patient, forecast.spec, forecast.inputs)
+    return replace(forecast, reason=code, message=message)
 
 
 def predict(req, *, now=None):
@@ -296,8 +316,13 @@ def peers(req, *, refresh_after=PEERS_TTL, now=None):
     pop = population.get_state()
     with pop.lock:
         cache = _peer_caches.setdefault(pop, OrderedDict())
-        last_fact = db.connect().execute("SELECT max(id) FROM facts").fetchone()[0]
-        key = (patient, now.date(), k, last_fact, pop.external_revision)
+        conn = db.connect()
+        last_fact = conn.execute("SELECT max(id) FROM facts WHERE patient=? AND status='active'", (patient,)).fetchone()[0]
+        selection = tuple(row[0] for row in conn.execute(
+            "SELECT value_json FROM patient_profile WHERE patient=? AND key IN ('condition', 'forecast_spec') ORDER BY key",
+            (patient,),
+        ))
+        key = (patient, now.date(), k, last_fact, selection, pop.external_revision)
         stamp = monotonic()
         cached = cache.get(key)
         if cached is None or stamp - cached[0] >= refresh_after:
@@ -311,9 +336,11 @@ def peers(req, *, refresh_after=PEERS_TTL, now=None):
 
 def _compute_peers(pop, patient, k, now):
     spec, inputs, rows, data, _ = context(patient, now)
-    if spec is None:
-        return {"k": k, "disease": None, "match_on": [], "peers": [], "position": {"percentile": None, "of_point": None},
-                "insufficient": True}
+    code, message = input_gaps(patient, spec, inputs)
+    if spec is None or (code and (not data or "condition" in data)):
+        return {"k": k, "disease": spec.id if spec else None, "match_on": [], "peers": [],
+                "position": {"percentile": None, "of_point": None}, "insufficient": True,
+                "reason": code, "message": message}
     if spec.kind == "markov_marker":
         return {"disease": spec.id, **_course_peers(pop, patient, k, now, spec, inputs, rows, data)}
     return {"disease": spec.id, **_decay_peers(pop, patient, k, now, spec, inputs, rows, data)}
@@ -522,6 +549,8 @@ def attribution(req):
     spec = patient_spec(patient, after_rows, data)
     if spec is None:
         return {"delta": {"weeks_to_goal_median": None}, "contributions": [], "insufficient": True, **metadata(now)}
+    if condition := profile.value(patient, "condition"):
+        data = {"condition": condition}
     derive = family(spec).derive
     before = derive(spec, before_rows, before_ts, data, current=before_ts == now)
     after = derive(spec, after_rows, after_ts, data, current=after_ts == now)

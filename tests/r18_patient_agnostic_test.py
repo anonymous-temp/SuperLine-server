@@ -25,7 +25,7 @@ def _devices(s1_home):
 def _read_tools():
     return [("ledger_query", {}), ("ledger_timeline", {}), ("patient_snapshot", {}), ("health_overview", {}),
             ("today", {}), ("mem_open", {}), ("mem_list", {}), ("mem_recall", {"query": MARK}),
-            ("news_for_me", {}), ("trial_match_result", {}), ("scale_due", {}),
+            ("news_for_me", {}), ("trial_match_result", {}),
             ("trial_prescreen", {})]
 
 
@@ -38,7 +38,7 @@ def test_a_patient_with_no_data_outside_the_cohort_uses_every_read_path(client, 
     assert body["assistant"]["greeting"].startswith("你好")
     assert "周叔" not in json.dumps(body, ensure_ascii=False) and "林叔" not in json.dumps(body, ensure_ascii=False)
     snap = client.get("/app/v1/snapshot", headers=DEV_NEW).json()
-    assert snap["readings"] is None and snap["next_injection"] is None and snap["scales_due"] is None
+    assert snap["readings"] is None and "next_injection" not in snap and snap["scales_due"] is None
     for name, args in _read_tools():
         result = call(client, name, args, headers=DEV_NEW)
         assert result["ok"] or result["error"]["code"] in ("not_found",), (name, result)
