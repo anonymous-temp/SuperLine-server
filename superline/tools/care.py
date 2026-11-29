@@ -217,7 +217,18 @@ RED_FLAGS = {
     "injection_site_pus": "打针的地方流脓，或者越来越红肿，要尽快去看。",
     "breathing_chest_or_consciousness": "喘不上气、胸口疼或人发迷糊，要马上去急诊。",
     "heavy_bleeding": "出血止不住，要马上去急诊。",
+    "chest_pain": "胸口疼、发紧或压着疼，还出冷汗，可能是心脏的急症。",
+    "stroke_signs": "一侧手脚没劲或发麻、嘴歪、说话不清，可能是中风，越早送医越好。",
+    "unconscious_or_seizure": "叫不醒、晕倒或抽搐，要马上急救。",
+    "severe_allergy": "嘴唇、舌头或喉咙肿起来，或起疹子还喘不上气，是严重过敏。",
+    "sudden_severe_headache": "突然头痛得厉害，像这辈子最疼的一次，要马上急救。",
+    "low_blood_sugar": "心慌、出汗、手抖、发迷糊，可能是低血糖：能吞咽就先吃糖或喝含糖饮料，十五分钟不缓解或人不清醒就打 120。",
+    "vomiting_blood_or_black_stool": "吐血或拉黑便、血便，要马上去急诊。",
+    "self_harm_thoughts": "有伤害自己的念头，请马上告诉身边的人，打 120 或去急诊。",
 }
+# Signs that need an ambulance rather than a trip to the clinic: the reply starts with calling 120.
+EMERGENCY_FLAGS = {"breathing_chest_or_consciousness", "chest_pain", "stroke_signs", "unconscious_or_seizure",
+                   "severe_allergy", "sudden_severe_headache", "self_harm_thoughts"}
 FEVER_C = 38.5
 COURSE = {
     "mild_or_resolved": ("self_care", "可以先看看。要是一直不好、又犯了或更重了，就给门诊打电话。",
@@ -244,7 +255,9 @@ def _triage(patient, args):
     reasons = [RED_FLAGS[flag] for flag in dict.fromkeys(flags)]
     if temperature is not None and temperature >= FEVER_C:
         reasons.insert(0, f"体温到了 {temperature:g} ℃，要尽快看医生。")
-    if reasons:
+    if any(flag in EMERGENCY_FLAGS for flag in flags):
+        action, say = "call_emergency", "马上打 120。"
+    elif reasons:
         action, say = "go_now", "马上去医院。"
     else:
         action, say, reason = COURSE[args.get("course") or "unclear"]

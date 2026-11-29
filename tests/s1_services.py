@@ -300,6 +300,13 @@ def test_questionnaires_scheduling_and_world_model_adapters(client, monkeypatch)
     (["cannot_urinate"], None, "unclear", "go_now"),
     (["severe_abdominal_pain"], None, "unclear", "go_now"),
     (["injection_site_pus"], None, "unclear", "go_now"),
+    (["low_blood_sugar"], None, "unclear", "go_now"),
+    (["vomiting_blood_or_black_stool"], None, "unclear", "go_now"),
+    (["chest_pain"], None, "unclear", "call_emergency"),
+    (["stroke_signs"], None, "unclear", "call_emergency"),
+    (["blood_in_urine", "unconscious_or_seizure"], None, "unclear", "call_emergency"),
+    (["severe_allergy"], None, "unclear", "call_emergency"),
+    (["self_harm_thoughts"], None, "unclear", "call_emergency"),
     ([], 38.4, "persistent_or_worse", "call_clinic"),
     ([], None, "mild_or_resolved", "self_care"),
 ])

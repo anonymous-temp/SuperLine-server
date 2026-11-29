@@ -624,10 +624,18 @@
         "severe_abdominal_pain",
         "injection_site_pus",
         "breathing_chest_or_consciousness",
-        "heavy_bleeding"
+        "heavy_bleeding",
+        "chest_pain",
+        "stroke_signs",
+        "unconscious_or_seizure",
+        "severe_allergy",
+        "sudden_severe_headache",
+        "low_blood_sugar",
+        "vomiting_blood_or_black_stool",
+        "self_harm_thoughts"
        ]
       },
-      "description": "当前描述中确实出现的危险信号（明确说“没有”的不算）：尿里有血、完全尿不出、剧烈腹痛、打针处流脓或越来越红肿、喘不上气/胸痛/意识不清、出血止不住；没有就给空数组"
+      "description": "当前描述中确实出现的危险信号（明确说“没有”的不算）：尿里有血、完全尿不出、剧烈腹痛、打针处流脓或越来越红肿、喘不上气/胸痛/意识不清、出血止不住、胸口压榨样疼伴出冷汗、一侧手脚无力或口角歪斜说话不清、叫不醒或抽搐、严重过敏（嘴唇舌头喉咙肿或起疹伴喘不上气）、突发剧烈头痛、低血糖表现、呕血或黑便、有伤害自己的念头；没有就给空数组"
      },
      "temperature_c": {
       "type": "number",
