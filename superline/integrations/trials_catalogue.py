@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -183,6 +184,47 @@ def _day(s) -> date | None:
 
 def _num(v) -> float | None:
     return float(v) if type(v) in (int, float) else None
+
+
+def _condition_key(label):
+    return " ".join(unicodedata.normalize("NFKC", label).casefold().split())
+
+
+def patient_conditions(patient):
+    """Use an explicit profile or a recorded diagnosis, without inferring disease from biomarkers."""
+    from .. import profile
+    from ..wm import specs
+
+    patient_profile = profile.get(patient)
+    record = patient_profile.get("condition") or {}
+    if record:
+        names = [record["condition_name"]] if record.get("condition_name") else []
+        selected = record["spec_id"]
+    else:
+        selected = patient_profile.get("forecast_spec")
+        ledger_points = _by_point(fact for fact in _facts(patient) if fact["source_kind"] != "sim")
+        names = _vals(ledger_points.get("point_141"))
+        if ledger_points.get("point_171") and _latest(ledger_points.get("point_579")) in CODES["prostate_site"]:
+            names.extend(CODES["prostate_diagnoses"])
+    keys = {_condition_key(name) for name in names if isinstance(name, str) and name.strip()}
+    exact = set(keys)
+    for spec in specs.specs():
+        aliases = {_condition_key(name) for name in
+                   (*spec.raw.get("trial_condition_aliases", ()), *spec.raw["name"].values())}
+        if spec.id == selected or exact & aliases:
+            keys.update(aliases)
+            keys.update(spec.raw.get("trial_conditions", ()))
+    return keys
+
+
+def matches_conditions(trial, conditions):
+    labels = trial.get("conditions") or ()
+    if isinstance(labels, str):
+        labels = [labels]
+    if labels:
+        return any(_condition_key(label) in conditions for label in labels)
+    legacy = get_legacy(trial["trial_id"])
+    return bool(legacy and legacy["criteria"].get("condition") in conditions)
 
 
 def patient_attributes(patient: str, today: date | None = None) -> dict:

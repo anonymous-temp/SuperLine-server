@@ -159,3 +159,24 @@ def test_foryou_waits_for_account_context(client, monkeypatch):
     assert [row["item_id"] for row in pushed] == ["fr:osimertinib"]
     assert checks and all(context["regimen"] == "奥希替尼" and any(fact["value"] == 7.9 for fact in context["facts"])
                           and interests == ["想了解奥希替尼治疗期间的复查"] for context, interests in checks)
+
+
+def test_prescreen_requires_recorded_condition_and_scopes_local_catalogue(client):
+    diabetes, _ = _enroll(client)
+    lung, _ = _enroll(client)
+    assert _lab(client, diabetes, "x_cyfra211", 3.2, "2026-11-16")["ok"]
+    missing = call(client, "trial_prescreen", headers=diabetes)
+    assert missing["data"]["reason"] == "condition_required" and missing["data"]["trials"] == []
+    assert _condition(client, diabetes, "other", condition_name="2型糖尿病", request_id="condition-diabetes")["ok"]
+    response = call(client, "trial_prescreen", headers=diabetes)["data"]
+    assert response["reason"] == "no_catalogue_trials"
+    assert response["trials"] == [] and response["matching_total"] == 0 and response["registry_search_url"]
+    assert _condition(client, lung, "nsclc_egfr_tki", request_id="condition-lung")["ok"]
+    result = call(client, "trial_prescreen", headers=lung)["data"]
+    assert result["trials"]
+    ids = {trial["trial_id"] for trial in result["trials"]}
+
+    # Registry labels in another language resolve to the same exact scope.
+    assert _condition(client, lung, "other", condition_name="非小细胞肺癌", request_id="condition-free-text")["ok"]
+    listed = call(client, "trial_prescreen", headers=lung)["data"]["trials"]
+    assert {trial["trial_id"] for trial in listed} == ids

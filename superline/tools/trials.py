@@ -219,15 +219,24 @@ async def trial_prescreen(ctx, args: dict) -> dict:
     # the last page.
     limit = max(1, min(10, int(args.get("limit") or 5)))
     offset = max(0, int(args.get("cursor") or 0))
-    res = trials_view(ctx.patient, with_match=False)
+    conditions = cat.patient_conditions(ctx.patient)
+    res = trials_view(ctx.patient, with_match=False, conditions=conditions)
     fits = [card for card in res["trials"] if card["fit_status"] != "ineligible"
             and v2.view.recruiting_now(card.get("recruiting"))]
     shown = fits[offset:offset + limit]
     data = {"trials": [v2.summary(card) for card in shown], "counts": res["counts"], "total_trials": len(res["trials"]),
             "matching_total": len(fits), "next_cursor": offset + limit if offset + limit < len(fits) else None,
             "notice": NOTICE}
-    say = (f"按现在的资料粗看，有 {len(fits)} 个试验你可能合适，或者还说不准。" if fits
-           else "按现在的资料粗看，暂时没有适合你的试验。")
+    if not conditions:
+        data["reason"] = "condition_required"
+        say = "你想查哪一种病的临床试验？告诉我你的病情，我再按记录初筛。"
+    elif not res["trials"]:
+        data.update(reason="no_catalogue_trials", registry_search_url="https://clinicaltrials.gov/search")
+        say = "本地目录里没有与你记录的病情相符的试验。你可以到 ClinicalTrials.gov 按病名继续查找。"
+    elif fits:
+        say = f"按现在的资料粗看，有 {len(fits)} 个试验你可能合适，或者还说不准。"
+    else:
+        say = "本地目录里暂时没有与你的情况相符、且正在招人的试验。"
     out = {"data": data, "say": say, "as_of": clock.real.iso()}
     if shown and (card := _make_card(ctx.patient, "push.trial", shown[0]["title"], shown[0])):
         out["card"] = card
@@ -450,7 +459,7 @@ def _latest_runs(patient: str) -> dict[str, dict]:
     return {j["trial_id"]: j for j in store.for_patient(patient, latest_only=True)} if store is not None else {}
 
 
-def trials_view(patient: str, *, with_match=True) -> dict:
+def trials_view(patient: str, *, with_match=True, conditions=None) -> dict:
     """Return uncapped trial v2 cards in patient screening order."""
     store = v2.catalogue()
     jobs = _store(adapter()) if with_match else None
@@ -467,6 +476,8 @@ def trials_view(patient: str, *, with_match=True) -> dict:
     seen = {row["trial_id"] for row in rows}
     rows.extend(row for tid in runs.keys() - seen if (row := _legacy_record(tid)) is not None)
     for row in rows:
+        if conditions is not None and not cat.matches_conditions(row, conditions):
+            continue
         attempts = runs.get(row["trial_id"], [])
         if row["relevance_tier"] == "C" and not attempts:
             continue

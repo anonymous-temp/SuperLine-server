@@ -216,6 +216,7 @@ def test_foryou_mcp_detail_and_push_use_v2(client):
     assert push["type"] == "push.trial"
     validator("trial.v2").validate(push["data"])
     assert push["data"]["eligibility"] == card["eligibility"]
+    assert call(client, "condition_record", {"spec_id": "prostate_post_rp", "request_id": "record-condition"})["ok"]
     listing = call(client, "trial_prescreen", {"limit": 2})
     assert len(listing["data"]["trials"]) == 2
     assert all("fit_status" in t and "plain" in t and "eligibility" not in t for t in listing["data"]["trials"])
