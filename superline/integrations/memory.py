@@ -453,7 +453,9 @@ class PlatformAdapter:
         said_at = said_at or now_iso()
         category = category if category in CATEGORIES else None
         message_id = remember_message_id(request_id) if request_id else _new_message_id(subject, statement, said_at)
-        session_id = _session_id(subject, said_at)
+        # One session per explicit statement: the platform extracts over a whole session, and with a day's statements
+        # in one session it attached quotes to the wrong memories.
+        session_id = f"{_session_id(subject, said_at)}-{message_id[-12:]}"
         await self._ensure_subject(subject)
         save_source(subject, message_id, session_id, statement, said_at, category)
         data = await self._request("POST", "/remember", subject, json_body={
