@@ -11,7 +11,9 @@ async def test_long_memory_is_grouped_in_one_view(tmp_db, monkeypatch):
     async def fake_chat(messages, max_tokens=400):
         lines = messages[1]["content"].splitlines()
         calls.append(len(lines))
-        return json.dumps(["health" if "血压" in line else "family" for line in lines], ensure_ascii=False)
+        groups = ["health" if "血压" in line else "family" for line in lines]
+        # The model sometimes wraps each name in an object.
+        return json.dumps(groups if len(lines) == 40 else [{"group": g} for g in groups], ensure_ascii=False)
 
     monkeypatch.setattr(frontier, "llm_chat", fake_chat)
     items = [{"text": f"第{n}条：{'血压' if n % 2 else '女儿'}"} for n in range(95)]

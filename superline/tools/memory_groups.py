@@ -38,7 +38,12 @@ async def _ask(batch):
         log.info("memory groups deferred: %s", exc)
         return None
     parsed = frontier._json_obj(out)
-    return parsed if isinstance(parsed, list) and len(parsed) == len(batch) else None
+    if isinstance(parsed, dict):  # {"groups": [...]} or similar single-key wrapper
+        parsed = next((value for value in parsed.values() if isinstance(value, list)), None)
+    if not isinstance(parsed, list) or len(parsed) != len(batch):
+        return None
+    # Names, or objects carrying the name: [{"group": "health"}, ...].
+    return [entry.get("group") if isinstance(entry, dict) else entry for entry in parsed]
 
 
 async def assign(patient, items):
