@@ -175,7 +175,7 @@ def perform_action(page, action):
 
 
 def capture_frames(page, args, write_frame):
-    page.wait_for_function("() => Boolean(window.__lineCapture)", polling=50)
+    page.wait_for_function("() => Boolean(window.__lineCapture)", polling=50, timeout=300_000)
     timed_call(page, "window.__lineCapture.ready()")
     if args.tour:
         page.evaluate("() => { void window.__lineCapture.tour(); }")
