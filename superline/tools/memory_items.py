@@ -94,7 +94,9 @@ def public(lines):
         source = line.get('source') or {}
         item = {'line_id': line['line_id'], 'text': line['text'], 'date': source.get('date') or _stamp(line)[:10] or None,
                 'said': 'you' if line['explicit'] else 'chat', 'pending': bool(line.get('pending'))}
-        if original := source.get('text'):
+        # The person's own sentence is shown only while it is the line we saved for it: once the platform has
+        # rewritten a line, its evidence is per memory file and often names another statement.
+        if (original := source.get('text')) and line.get('pending'):
             item['original'] = plain_text(original)
         items.append(item)
     return items
