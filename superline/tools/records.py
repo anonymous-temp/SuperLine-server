@@ -16,7 +16,7 @@ def add(patient, args):
         unit = args.get("unit")
         value = args["value"]
         pair = lab_items.paired_points(name)
-        point = name if name in points.ALL else lab_items.point_for(name)
+        point = name if name in points.ALL else lab_items.point_for(name, unit)
         if pair:
             match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*/\s*([0-9]+(?:\.[0-9]+)?)",
                                  unicodedata.normalize("NFKC", value).strip() if isinstance(value, str) else "")
@@ -113,8 +113,8 @@ def _report_rows(patient, items, day):
     for raw in items:
         name = str(raw.get("name") or "").strip()[:60]
         shown = str(raw.get("value") or "").strip()[:40]
-        point = lab_items.point_for(name) if name else None
         unit, _ = lab_items.clean_unit(raw.get("unit"))
+        point = lab_items.point_for(name, unit) if name else None
         value, comparator, _ = lab_items.split_value(shown) if shown else (None, None, None)
         number, reason = lab_items._ledger_value(point, value or "", unit, day)
         if not name or not shown:

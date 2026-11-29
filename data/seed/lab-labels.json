@@ -1384,6 +1384,18 @@
       "kind": "lab",
       "unit": "ng/mL",
       "unit_aliases": []
+    },
+    "point_270": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_leak_g": {
+      "kind": "lab",
+      "unit": "g",
+      "unit_aliases": [
+        "克"
+      ]
     }
   },
   "paired_measurements": {
@@ -1398,5 +1410,31 @@
         "x_diastolic_bp"
       ]
     }
+  },
+  "unit_qualified_labels": {
+    "PCT": [
+      "x_pct",
+      "x_plateletcrit"
+    ],
+    "NEUT": [
+      "x_neut",
+      "x_neut_pct"
+    ],
+    "LYMPH": [
+      "x_lymph",
+      "x_lymph_pct"
+    ],
+    "MONO": [
+      "x_mono",
+      "x_mono_pct"
+    ],
+    "EOS": [
+      "x_eos",
+      "x_eos_pct"
+    ],
+    "BASO": [
+      "x_baso",
+      "x_baso_pct"
+    ]
   }
 }

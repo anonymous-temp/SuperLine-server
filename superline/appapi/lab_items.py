@@ -76,21 +76,32 @@ def paired_points(name):
     return PAIRED_BY_NAME.get(_normalized(name))
 
 
-def point_for(name):
+QUALIFIED_BY_NAME = {_normalized(label): keys for label, keys in LABELS["unit_qualified_labels"].items()}
+
+
+def _exact_point(label, unit):
+    default = POINT_BY_NAME.get(label)
+    if unit and label in QUALIFIED_BY_NAME:
+        return next((key for key in QUALIFIED_BY_NAME[label] if unit_divisor(key, unit)), default)
+    return default
+
+
+def point_for(name, unit=None):
     """Resolve exact aliases and equivalent labels with matching units, abbreviations or assay annotations."""
     whole = _normalized(name)
-    if whole in POINT_BY_NAME:
-        return POINT_BY_NAME[whole]
+    if point := _exact_point(whole, unit):
+        return point
     label = unicodedata.normalize("NFKC", name)
     bare = _normalized(PAREN.sub("", label))
     base = POINT_BY_NAME.get(bare)
     if base and all(_normalized(part) in ASSAYS or POINT_BY_NAME.get(_normalized(part)) == base
+                    or base in QUALIFIED_BY_NAME.get(_normalized(part), ())
                     or unit_divisor(base, part) is not None for part in PAREN.findall(label)):
         return base
     # OCR may put the abbreviation next to the name instead of enclosing it in parentheses.
     for position in range(1, len(whole)):
-        left = POINT_BY_NAME.get(whole[:position])
-        if left and POINT_BY_NAME.get(whole[position:]) == left:
+        left = _exact_point(whole[:position], unit)
+        if left and _exact_point(whole[position:], unit) == left:
             return left
     return None
 
@@ -118,7 +129,6 @@ COMPARATORS = {"<": ("<", "＜"), ">": (">", "＞"), "≤": ("≤", "≦", "<=",
 VALUE_HEAD = re.compile(rf"^(<=|>=|[<>≤≥≦≧])?\s*({lab_flags.NUMBER})(?=$|[\s(（\[【|↑↓*,，;；])")
 UNIT_CHARACTERS = r"[A-Za-zμµ%°/·^*×0-9⁰¹²³⁴⁵⁶⁷⁸⁹.\-]"
 UNIT_TOKEN = rf"(?:[×*]?[0-9]+(?:\^[0-9]+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|[A-Za-zμµ%°]){UNIT_CHARACTERS}*"
-UNIT_RUN = re.compile(rf"(?:(?<=[\d\s|:：])|^)({UNIT_TOKEN})")
 SIMPLE_UNITS = {"%", "fl", "pg", "u", "iu", "g", "mg", "ug", "ng", "s", "ml"}
 REPORT_UNIT_SPELLINGS = sorted(
     {unit for meta in MEASUREMENTS.values()
@@ -126,11 +136,14 @@ REPORT_UNIT_SPELLINGS = sorted(
     key=lambda unit: (-len(unit), unit),
 )
 REPORT_UNIT = re.compile("|".join(map(re.escape, REPORT_UNIT_SPELLINGS)), re.I)
+REPORT_UNIT_KEYS = {unit_key(unit) for unit in REPORT_UNIT_SPELLINGS}
+UNIT_FIELD = rf"(?:{REPORT_UNIT.pattern}|{UNIT_TOKEN})(?:\s+(?:FEU|DDU))?"
+UNIT_RUN = re.compile(rf"(?:(?<=[\d\s|:：])|^)({UNIT_FIELD})(?=$|[\s|,;，；()])", re.I)
 FLAG_TEXT = re.compile(r"^(?:[↑↓*]|[HL]|偏高|偏低|高|低|是|否|正常|异常)+$")
 
 
 def _unit_like(token):
-    return "/" in token or "%" in token or _normalized(token) in SIMPLE_UNITS
+    return "/" in token or "%" in token or unit_key(token) in REPORT_UNIT_KEYS | SIMPLE_UNITS
 
 
 def unit_tokens(text):
@@ -175,7 +188,7 @@ def split_value(raw):
 def split_reference(raw):
     """A reference range sometimes carries its unit ("0.00-4.00ng/mL"): return (range, unit)."""
     text = raw.strip()
-    match = re.search(rf"(?<=\d)\s*({UNIT_TOKEN})$", text)
+    match = re.search(rf"(?<=\d)\s*({UNIT_FIELD})$", text, re.I)
     if match and _unit_like(match[1]):
         return text[:match.start()].strip() or None, match[1]
     return raw.strip(), None
@@ -282,12 +295,17 @@ def measurement_metadata(point, unit, reference):
     divisor = unit_divisor(point, unit)
     if not divisor or divisor == 1:
         return {"unit": unit, "reference_range": reference}
+    def bound_in_canonical_units(bound):
+        # Use the same precision for the stored value and its bounds, including exact-edge comparisons.
+        converted = float(Decimal(bound) / divisor)
+        return format(Decimal(str(converted)).normalize(), "f")
+
     if reference:
         reference = unicodedata.normalize("NFKC", reference).strip()
         if match := lab_flags.INTERVAL.fullmatch(reference):
-            reference = "–".join(format(Decimal(bound) / divisor, "f") for bound in match.groups())
+            reference = "–".join(bound_in_canonical_units(bound) for bound in match.groups())
         elif match := lab_flags.LIMIT.fullmatch(reference):
-            reference = match[1] + format(Decimal(match[2]) / divisor, "f")
+            reference = match[1] + bound_in_canonical_units(match[2])
         else:
             reference = None
     return {"unit": points.ALL[point].unit, "reference_range": reference}
@@ -352,9 +370,9 @@ COLUMN_PATTERNS = {
     "index": r"\d+[.、)]?",
     "name": r"\S.*?",
     "value": rf"(?:[<>≤≥≦≧＜＞]=?\s*)?{lab_flags.NUMBER}(?:\s*[↑↓*])?",
-    "ref_range": rf"(?:{RANGE.pattern})(?:\s*{UNIT_TOKEN})?",
+    "ref_range": rf"(?:{RANGE.pattern})(?:\s*{UNIT_FIELD})?",
     "flag": r"(?:[↑↓*HL]|正常|异常|偏高|偏低|高|低|[-—])",
-    "unit": rf"(?:{REPORT_UNIT.pattern}|{UNIT_TOKEN})",
+    "unit": UNIT_FIELD,
 }
 
 
@@ -462,7 +480,7 @@ def verified_items(text, output):
         if not name or evidence is None:
             unmatched.append({**item, "writable": False, "reason": "value_not_in_text" if name else "missing_name"})
             continue
-        point = point_for(name)
+        point = point_for(name, unit)
         if point is not None:
             item["point"] = point
         rows = {}
@@ -485,13 +503,17 @@ def verified_items(text, output):
                 source_flag = next(iter(flags)) if len(flags) == 1 else None
                 unit_ok = _row_unit_ok(suffix, unit)
                 reference_ok = not reference or _normalized(reference) in _normalized(suffix)
-            if point_for(label) == point and (point is not None or _normalized(label) == _normalized(name)):
-                rows[row] = (actual_unit, actual_ref, source_flag, unit_ok and reference_ok)
+            row_point = point_for(label, actual_unit)
+            requested_point = point_for(name, unit or actual_unit)
+            if row_point == requested_point and (row_point is not None or _normalized(label) == _normalized(name)):
+                rows[row] = (actual_unit, actual_ref, source_flag, row_point, unit_ok and reference_ok)
         matched = [row for row, fields in rows.items() if fields[-1]]
         day = None
         if len(matched) == 1:
             row = matched[0]
-            actual_unit, actual_ref, source_flag, _ = rows[row]
+            actual_unit, actual_ref, source_flag, point, _ = rows[row]
+            if point:
+                item["point"] = point
             dates = row_days.get(row, {None})
             day = next(iter(dates)) if len(dates) == 1 else None
             if dates == {None}:
@@ -504,7 +526,7 @@ def verified_items(text, output):
                 item["report_flag"] = source_flag
             item.update(lab_flags.flag(value, item["ref_range"], report_flag=source_flag))
         elif len(rows) == 1:
-            row, (actual_unit, actual_ref, _, _) = next(iter(rows.items()))
+            row, (actual_unit, actual_ref, _, _, _) = next(iter(rows.items()))
             dates = row_days.get(row, {None})
             item.update(unit=actual_unit or unit, ref_range=actual_ref,
                         date=next(iter(dates)) if len(dates) == 1 else None)
