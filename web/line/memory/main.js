@@ -285,7 +285,22 @@ function hover(hit, x, y) {
   tip.style.transform = `translate(${Math.round(Math.min(x + 14, innerWidth - 320))}px, ${Math.round(y + 14)}px)`;
 }
 
+/**
+ * A phone whose WebGL is a software rasteriser (an emulator's SwiftShader, Mesa llvmpipe) can crash inside the
+ * shader compiler, and Android's WebView takes the whole app down with it. Asking for a context compiles nothing,
+ * so the renderer name is read first and the ring is not drawn there. Capture runs in headless Chromium and skips this.
+ */
+export function softwareRenderer(canvas = document.createElement('canvas')) {
+  const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+  if (!gl) return true;
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(renderer);
+}
+
 async function start() {
+  if (!capture && softwareRenderer()) throw Object.assign(new Error('software WebGL'), { status: 'gl' });
   served = await first();
   readAt = performance.now();
   scene = new RingScene(host, { onHover: hover, onBorn }, { manual: capture });
@@ -312,7 +327,8 @@ async function start() {
 }
 
 const ready = start().catch((error) => {
-  status.textContent = error.status === 401 ? '页面过期了，回 superline 再点开。' : '记忆星环这会儿打不开。';
+  status.textContent = error.status === 401 ? '页面过期了，回 superline 再点开。'
+    : error.status === 'gl' ? '这台手机的图形能力画不了记忆星环，记忆清单在「我的记忆」里。' : '记忆星环这会儿打不开。';
   status.hidden = false;
   throw error;
 });
