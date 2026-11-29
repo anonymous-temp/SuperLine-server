@@ -82,7 +82,7 @@ function onBorn(id) {
 }
 
 function describeTitle(doc) {
-  host.setAttribute('aria-label', `记忆星环：superline记得的 ${doc.you}，共 ${doc.nodes.length} 项。同样的内容在旁边的列表里。`);
+  host.setAttribute('aria-label', `记忆星环：SuperLine 记得的 ${doc.you}，共 ${doc.nodes.length} 项。同样的内容在旁边的列表里。`);
 }
 
 /** The ring is centred in the room the panels leave. */
@@ -147,7 +147,7 @@ async function refresh(options) {
       for (const id of signals.recalled) scene.pulse(id);
       status.hidden = true;
     } catch (error) {
-      status.textContent = error.status === 401 ? '页面过期了，回 superline 再点开。' : '连接中断，正在重连';
+      status.textContent = error.status === 401 ? '页面过期了，回 SuperLine 再点开。' : '连接中断，正在重连';
       status.hidden = false;
     }
   })();
@@ -327,7 +327,7 @@ async function start() {
 }
 
 const ready = start().catch((error) => {
-  status.textContent = error.status === 401 ? '页面过期了，回 superline 再点开。'
+  status.textContent = error.status === 401 ? '页面过期了，回 SuperLine 再点开。'
     : error.status === 'gl' ? '这台手机的图形能力画不了记忆星环，记忆清单在「我的记忆」里。' : '记忆星环这会儿打不开。';
   status.hidden = false;
   throw error;

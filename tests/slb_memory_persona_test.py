@@ -367,10 +367,10 @@ async def test_bootstrap_serves_xiaoyin_greeting(setup):
     reply = await client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer slb-phone"})
     assert reply.is_success
     assistant = reply.json()["assistant"]
-    assert assistant["name"] == "superline"
-    assert assistant["greeting"] == "你好，我是superline。今天感觉怎么样？"
+    assert assistant["name"] == "SuperLine"
+    assert assistant["greeting"] == "你好，我是 SuperLine。今天感觉怎么样？"
     from superline import profile
 
     profile.put(PATIENT, "address_as", "何叔", "test")
     renamed = await client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer slb-phone"})
-    assert renamed.json()["assistant"]["greeting"] == "何叔，我是superline。今天感觉怎么样？"
+    assert renamed.json()["assistant"]["greeting"] == "何叔，我是 SuperLine。今天感觉怎么样？"

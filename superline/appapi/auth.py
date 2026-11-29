@@ -60,7 +60,7 @@ def page_required(endpoint):
     async def authenticated(request):
         patient = auth.page_patient(request)
         if patient is None:
-            return respond({"error": "请从 superline 打开这个页面"}, 401)
+            return respond({"error": "请从 SuperLine 打开这个页面"}, 401)
         request.state.patient = patient
         response = await endpoint(request)
         signed = request.query_params.get("t")

@@ -240,6 +240,11 @@ def patient_drugs(patient, person, spec):
         values = fact["value"]
         for name in values if isinstance(values, list) else [values]:
             names.setdefault(name, fact["observed_at"])
+    if not synthetic:
+        # The regimen the person stated with condition_record names any drug, not only the cohort's vocabulary.
+        condition = profile.get(patient).get("condition") or {}
+        if regimen := (condition.get("regimen") or "").strip():
+            names.setdefault(regimen, condition.get("started_on"))
     if names:
         return [{"category": "drugs", "name": name, "observed_at": when} for name, when in names.items()]
     if synthetic:

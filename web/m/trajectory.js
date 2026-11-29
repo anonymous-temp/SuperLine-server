@@ -52,7 +52,7 @@ function renderRows(selector, records, isLab = false) {
     const body = element("div", "", "row-text");
     const date = day(item.date);
     const when = `${date}${item.time ? ` ${item.time}` : ""}`;
-    const note = item.status === "pending_confirmation" ? " · 打了没？跟superline说一声" : "";
+    const note = item.status === "pending_confirmation" ? " · 打了没？跟 SuperLine 说一声" : "";
     if (!isLab) row.append(calendarIcon());
     body.append(element("div", isLab ? `${item.detail}（${date}）` : item.label + note, "row-title"));
     const sub = isLab ? item.reference : [when, item.detail].filter(Boolean).join(" · ");

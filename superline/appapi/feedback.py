@@ -13,6 +13,9 @@ from .auth import device_required, operator_required, respond
 MAX_BODY = 16 * 1024
 WINDOW_SECONDS = 3600
 FIELDS = {"text": 2000, "contact": 250, "app_version": 64, "android_version": 64}
+CRASH_TEXT = 12000
+CRASH_PREFIX = "【崩溃】"
+CRASH_PER_ACCOUNT_HOUR = 5
 
 
 async def _fields(request):
@@ -27,8 +30,13 @@ async def _fields(request):
         return None, 400
     if not isinstance(data, dict):
         return None, 400
+    kind = data.get("kind")
+    if kind not in (None, "crash"):
+        return None, 400
     values = []
     for key, limit in FIELDS.items():
+        if key == "text" and kind == "crash":
+            limit = CRASH_TEXT  # A crash note from the app carries a stack trace.
         value = data.get(key)
         if value is not None and (not isinstance(value, str) or len(value) > limit):
             return None, 400
@@ -41,6 +49,8 @@ async def _fields(request):
         except UnicodeError:
             return None, 400
         values.append(value or None)
+    if kind == "crash":
+        values[0] = CRASH_PREFIX + values[0]
     return values, 201
 
 
@@ -55,16 +65,20 @@ async def submit(request):
     patient = request.state.patient
     source = installations.digest(request.client.host if request.client else "")
     window_start = now - now % WINDOW_SECONDS
+    crash = values[0].startswith(CRASH_PREFIX)
     with db.tx() as conn:
-        count = conn.execute("SELECT count(*) FROM feedback WHERE patient=? AND created_at>=?",
-                             (patient, window_start)).fetchone()[0]
-        ip_count = installations.rate_count(conn, "feedback_ip", source, now, WINDOW_SECONDS)
-        if count >= CONFIG.feedback_per_account_hour or ip_count >= CONFIG.feedback_per_ip_hour:
+        # Crash notes the app sends by itself have their own hourly allowance, so they never use up the person's.
+        count = conn.execute("SELECT count(*) FROM feedback WHERE patient=? AND created_at>=? AND (substr(text,1,4)=?)=?",
+                             (patient, window_start, CRASH_PREFIX, int(crash))).fetchone()[0]
+        limit = CRASH_PER_ACCOUNT_HOUR if crash else CONFIG.feedback_per_account_hour
+        ip_count = 0 if crash else installations.rate_count(conn, "feedback_ip", source, now, WINDOW_SECONDS)
+        if count >= limit or ip_count >= CONFIG.feedback_per_ip_hour:
             return respond({"error": {"code": "feedback_rate_limited", "message": "反馈提交太频繁，请稍后再试。"}},
                            429, headers={"Retry-After": str(window_start + WINDOW_SECONDS - now)})
         conn.execute("INSERT INTO feedback(patient,created_at,text,contact,app_version,android_version) VALUES (?,?,?,?,?,?)",
                      (patient, now, *values))
-        installations.rate_count(conn, "feedback_ip", source, now, WINDOW_SECONDS, take=True)
+        if not crash:
+            installations.rate_count(conn, "feedback_ip", source, now, WINDOW_SECONDS, take=True)
     return respond({"status": "received"}, 201)
 
 

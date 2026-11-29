@@ -14,7 +14,7 @@ def files():
         if p.is_dir() or any(part in SKIP_DIRS for part in p.parts):
             continue
         rel = p.relative_to(ROOT).as_posix()
-        if rel.startswith(SKIP_PREFIX) or rel in ("tests/test_names.py", "docs/contracts/00-names.md"):
+        if rel.startswith(SKIP_PREFIX) or rel in ("tests/test_names.py", "docs/contracts/00-names.md", "docs/LESSONS.md"):
             continue
         yield p, rel
 

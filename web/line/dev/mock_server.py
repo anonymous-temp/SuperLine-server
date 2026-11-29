@@ -177,7 +177,7 @@ class MockState:
             selected.append(checkin)
             if not any(event["kind"] == "xiaoyin.memory_forget" for event in self.events):
                 selected.append({**deepcopy(EVENTS[-1]), "kind": "xiaoyin.memory_forget",
-                                 "text": "superline撤回了一条记忆", "data": {"line_id": "mem:7f3a"}})
+                                 "text": "SuperLine 撤回了一条记忆", "data": {"line_id": "mem:7f3a"}})
         for event in selected:
             event.update(id=918273 + len(self.events), sim_time=self.now.isoformat(),
                          wall_ms=int(self.now.timestamp() * 1000))

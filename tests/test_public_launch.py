@@ -147,7 +147,7 @@ def test_public_legal_pages_have_the_app_version(client, path, title, content):
     assert policy["version"] == policy["legal_version"] == public_site.LEGAL_VERSION
     response = client.get(f"/legal/{path}")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
-    assert all(phrase in response.text for phrase in (title, *content, "2026-11-29", "superline 团队", "设置 › 关于 › 意见反馈"))
+    assert all(phrase in response.text for phrase in (title, *content, "2026-11-29", "SuperLine 团队", "设置 › 关于 › 意见反馈"))
 
 
 def test_feedback_auth_rate_limits_operator_view_and_deletion(client, monkeypatch):
@@ -166,6 +166,11 @@ def test_feedback_auth_rate_limits_operator_view_and_deletion(client, monkeypatc
     account_denied = client.post(FEEDBACK, headers=first, json=payload)
     assert account_denied.status_code == 429 and account_denied.headers["retry-after"] == "3595"
     assert client.post(FEEDBACK, headers=second, json={"text": "回报", "app_version": "1.0"}).status_code == 201
+    crash = {"kind": "crash", "text": "java.lang.IllegalStateException\n" + "at x\n" * 1500, "app_version": "1.0.3"}
+    assert client.post(FEEDBACK, headers=first, json=crash).status_code == 201  # Its own allowance, not the person's.
+    assert client.post(FEEDBACK, headers=first, json={**crash, "kind": "other"}).status_code == 400
+    assert db.connect().execute("SELECT count(*) FROM feedback WHERE patient=? AND text LIKE '【崩溃】java%'",
+                                (patient,)).fetchone()[0] == 1
     assert client.post(FEEDBACK, headers={**third, "X-Forwarded-For": "203.0.113.10"}, json=payload).status_code == 429
 
     async def different_ip():

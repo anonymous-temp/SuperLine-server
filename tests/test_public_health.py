@@ -119,7 +119,7 @@ def test_foryou_waits_for_account_context(client, monkeypatch):
     _page(client, headers, "foryou")
     body = client.get("/m/api/foryou").json()
     assert body["news"] == body["trials"] == []
-    assert "告诉 superline" in body["news_empty"]
+    assert "告诉 SuperLine" in body["news_empty"]
     assert client.portal.call(frontier.push_cycle, patient) == []
 
     assert _condition(client, headers, "nsclc_egfr_tki", regimen="奥希替尼", started_on="2026-04-04",

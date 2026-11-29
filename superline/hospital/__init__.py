@@ -188,7 +188,7 @@ async def hold(request):
 
 
 def _booking_rows(rows):
-    status = {"attended": "办好了", "booked": "要办", "pending_confirmation": "打了没？跟superline说一声"}
+    status = {"attended": "办好了", "booked": "要办", "pending_confirmation": "打了没？跟 SuperLine 说一声"}
     return "".join(
         f"<li><strong>{escape(bookings.booking_label(row))}</strong>　{status.get(row['status'], '已结束')}"
         f"<br>{row['date']} {row['time']}<br>预约号 {escape(row['id'])}</li>" for row in rows
@@ -203,7 +203,7 @@ async def mine(request):
     for draft in bookings.list_proposals(patient):
         items = "".join(f"<li>{escape(item['label'])}　{item['date']} {item['time']}</li>" for item in draft["items"])
         drafts.append(f"""<section class="panel"><h2>等你点同意</h2><ul>{items}</ul>
-<p>回 superline 点同意就约上。</p></section>""")
+<p>回 SuperLine 点同意就约上。</p></section>""")
     rows = _booking_rows(bookings.list_bookings(patient))
     entries = f"<ul>{rows}</ul>" if rows else "<p>暂无预约。</p>"
     return page("我的预约", f"""<p>{escape(profile.value(patient, "address_as", "我的就诊卡"))}</p>{''.join(drafts)}
@@ -221,7 +221,7 @@ async def confirm(request):
         bookings.submit(patient, {"request_id": "web-book-" + secrets.token_hex(12), "proposal_id": ref, "confirm_token": token})
     except ledger.RuleError as exc:
         if exc.error["code"].startswith("confirm"):
-            return page("回 superline 点同意就约上。", '<a href="/hospital/mine">返回我的预约</a>', status=403)
+            return page("回 SuperLine 点同意就约上。", '<a href="/hospital/mine">返回我的预约</a>', status=403)
         return page(str(exc), '<a href="/hospital/mine">返回我的预约</a>', status=400)
     return RedirectResponse("/hospital/mine", status_code=303, headers=PRIVATE)
 

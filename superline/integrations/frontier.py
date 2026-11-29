@@ -43,7 +43,7 @@ MODEL_TIMEOUT = 8.0
 SEARCH_CONCURRENCY = 5
 INTEREST_TIMEOUT = 2.0
 PUSH_CANDIDATES = 5
-NEED_CONTEXT = "告诉 superline 你的健康情况，就能在这里看与你相关的医学进展。"
+NEED_CONTEXT = "告诉 SuperLine 你的健康情况，就能在这里看与你相关的医学进展。"
 
 # --------------------------------------------------------------------------- normalisation
 
@@ -812,7 +812,7 @@ def _do_push(patient: str, it: dict, sc: dict, rw: dict, n: datetime) -> list[di
                      (patient, it["item_id"], card, sc["topic"], sc["score"], "；".join(sc["reasons"]), json.dumps(rw["sentences"], ensure_ascii=False)))
     bus.publish({"kind": "xiaoyin.news_push", "source": "system", "actor": {"type": "frontier", "id": it["item_id"]},
                  "target": {"type": "patient", "id": patient}, "data": {"item_id": it["item_id"], "title": it["title"]},
-                 "text": "superline推送了一条前沿进展", "counts": []})
+                 "text": "SuperLine 推送了一条前沿进展", "counts": []})
     return [{"patient": patient, "item_id": it["item_id"], "card": card}]
 
 

@@ -96,7 +96,7 @@ async def home(request):
         checksum = ""
     if CONFIG.site_media_at_edge or (ASSETS / "super-line.mp4").is_file():
         poster = ' poster="/static/site/super-line-poster.jpg"' if CONFIG.site_media_at_edge or (ASSETS / "super-line-poster.jpg").is_file() else ""
-        video = f'<video controls playsinline preload="metadata"{poster} aria-label="superline 产品视频">' \
+        video = f'<video controls playsinline preload="metadata"{poster} aria-label="SuperLine 产品视频">' \
                 '<source src="/static/site/super-line.mp4" type="video/mp4">你的浏览器暂时无法播放此视频。</video>'
     else:
         video = '<div class="video-placeholder">产品视频暂未上线</div>'

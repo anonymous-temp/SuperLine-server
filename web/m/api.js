@@ -28,7 +28,7 @@ export async function postJSON(url, body) {
 export async function readLines(url, onLine) {
   const response = await fetch(url, {headers: {"Accept": "application/x-ndjson"}});
   if (!response.ok) return responseJSON(response);
-  if (!response.body) throw new Error("这个页面打不开，回 superline 再点一次。");
+  if (!response.body) throw new Error("这个页面打不开，回 SuperLine 再点一次。");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

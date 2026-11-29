@@ -144,7 +144,7 @@ test("frontier list renders conclusion, source, date, original link without a pu
 
 test("old explanatory copy is absent and each disclaimer appears once", async () => {
   const blacklist = [
-    "superline挑来的新消息和可能适合的研究。有兴趣就看看，不用急着做决定。",
+    "SuperLine 挑来的新消息和可能适合的研究。有兴趣就看看，不用急着做决定。",
     "内容都有来源；看懂大意就好，不用自己调整治疗。",
     "每条都有出处。这不是治疗建议。不想再看可以点“以后少推这类”。",
     "这里只是初步筛选，最终能否参加由研究医生判断。",
@@ -152,7 +152,7 @@ test("old explanatory copy is absent and each disclaimer appears once", async ()
     "每天用了几片垫，点越低越好。后面的两条路都是估计，不是保证。",
     "只作参考。每个人手术情况和恢复速度都不一样。",
     "打针、复诊、抽血和问卷都在这里。",
-    "这里是superline记住的事。您可以看来源、修改，也可以让它忘掉。",
+    "这里是 SuperLine 记住的事。您可以看来源、修改，也可以让它忘掉。",
     "忘掉的内容还留在这里，改变主意可以恢复。",
   ];
   for (const name of ["trajectory", "memory", "foryou"]) {
