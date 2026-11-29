@@ -361,3 +361,20 @@ async def test_platform_recall_applies_local_clause_edits_and_forgets(adapter, p
     operator = await tools.memory_view(patient)
     assert [line["text"] for line in operator["groups"]["habit"] if line["status"] == "active"] == ["茶要凉的"]
     assert any(req.url.path.endswith("/recall") for req in plat.requests)
+
+
+async def test_cleanup_busy_is_retried_then_left_to_finish_later(plat):
+    """The platform answers 409 memory_source_cleanup_busy while it rewrites memory files; that is temporary."""
+    busy = {"left": 2}
+    def handler(request):
+        if request.url.path.endswith("/remember") and busy["left"] > 0:
+            busy["left"] -= 1
+            return httpx.Response(409, json={"error": "Native memory is being updated. Retry shortly.",
+                                             "code": "memory_source_cleanup_busy"})
+        return plat(request)
+    adapter = M.PlatformAdapter(base="https://platform.invalid", key=KEY, transport=httpx.MockTransport(handler), backoff=(0, 0, 0))
+    r = await adapter.remember("SLT-9", "我口味清淡", "habit", "我口味清淡", request_id="req-busy-0001")
+    assert r["pending"] and busy["left"] == 0
+    busy["left"] = 9
+    with pytest.raises(M.RememberUnconfirmed):  # Still busy: the tool keeps it and saves it later.
+        await adapter.remember("SLT-9", "我不吃辣", "habit", "我不吃辣", request_id="req-busy-0002")

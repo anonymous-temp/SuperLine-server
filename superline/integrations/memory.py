@@ -366,9 +366,12 @@ class PlatformAdapter:
             code, message = self._error_of(resp)
             if status == 503 and code == "agent_memory_disabled":
                 raise Unavailable("memory API disabled for this key")
-            if status in (429, 503) or status >= 500:
+            # The platform answers 409 memory_source_cleanup_busy while it rewrites the person's memory files
+            # ("Retry shortly"): a temporary state like 503, so a write is retried and then finished later.
+            busy = status == 409 and code == "memory_source_cleanup_busy"
+            if status in (429, 503) or status >= 500 or busy:
                 last = f"{status} {code or ''}".strip()
-                if i + 1 < attempts and status in (429, 503, 502, 504):
+                if i + 1 < attempts and (status in (429, 503, 502, 504) or busy):
                     delay = self._backoff[i]
                     ra = resp.headers.get("Retry-After")
                     if status == 429 and ra and ra.isdigit():
@@ -385,7 +388,7 @@ class PlatformAdapter:
             record_missing = code == "memory_not_found" and path.startswith("/records/")
             if status in (400, 404, 409) and (code in CALLER_ERRORS or record_missing):
                 raise MemoryRejected(code, message or f"platform answered {status}", status)
-            raise Unavailable(f"memory platform refused the request ({status})")
+            raise Unavailable(f"memory platform refused the request ({status} {code})")
         raise Unavailable(last)
 
     @staticmethod
