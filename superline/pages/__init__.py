@@ -197,7 +197,8 @@ def task_list(timeline):
                               "time": None, "detail": "已完成", "done": True, "status": "done"})
             elif data.get("source_kind") in ledger.SOURCE_LABELS:
                 point = points.ALL.get(data["point"])
-                if data["point"] not in ledger.LAB_POINTS:
+                # Recent labs are measured values; registry fields of the lab group (which panels, yes/no) are not.
+                if data["point"] not in ledger.LAB_POINTS or type(data.get("value")) not in (int, float):
                     continue
                 unit = data.get("unit") or (point.unit if point else "")
                 name = data["name"]
