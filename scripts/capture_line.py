@@ -226,6 +226,11 @@ def record(args):
                 width, height = args.size
                 page = browser.new_page(viewport={"width": width // args.scale, "height": height // args.scale},
                                         device_scale_factor=args.scale)
+                # The operator entry sets the session cookie that the page's own scripts and styles need.
+                parts = urlsplit(args.url)
+                token = next((value for key, value in parse_qsl(parts.query) if key == "k"), "")
+                page.goto(urlunsplit(parts._replace(path="/line", query=urlencode({"k": token}), fragment="")),
+                          wait_until="domcontentloaded")
                 page.goto(args.url, wait_until="domcontentloaded")
                 try:
                     encoder = subprocess.Popen(ffmpeg_command(args.fps, staging), stdin=subprocess.PIPE)
