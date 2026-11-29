@@ -367,7 +367,7 @@ async def test_bootstrap_serves_xiaoyin_greeting(setup):
     reply = await client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer slb-phone"})
     assert reply.is_success
     assistant = reply.json()["assistant"]
-    assert assistant["name"] == "SuperLine"
+    assert assistant["name"] == "superline"
     assert assistant["greeting"] == "你好，我是 SuperLine。今天感觉怎么样？"
     from superline import profile
 

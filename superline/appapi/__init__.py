@@ -133,7 +133,8 @@ async def bootstrap(request):
         "api_base": api_base,
         # `alias` is how the person wants to be addressed (profile record), or the patient id when none is recorded.
         "patient": {"id": patient, "alias": record.get("address_as") or patient},
-        "assistant": {"name": "SuperLine", "persona_prompt": persona, "greeting": greeting(patient)},
+        # "superline" is an identifier here: installed 1.0.2 apps require exactly this value. People see SuperLine.
+        "assistant": {"name": "superline", "persona_prompt": persona, "greeting": greeting(patient)},
         "model": {"base_url": base + "/v1", "api_key": token, "main": CONFIG.managed_model, "options": [CONFIG.managed_model]},
         "mcp": {"url": base + "/mcp", "bearer": token, "allow_lan_http": True, "trust_readonly": True},
         # Bare page addresses: the app asks /app/v1/page-link for a tokenised link each time it opens a page
