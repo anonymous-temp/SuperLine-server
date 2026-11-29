@@ -24,7 +24,7 @@ async def news_search(ctx, args: dict) -> dict:
         if args.get("scope") == "public":
             items, timed_out = await frontier.search_public(query, limit)
         else:
-            items, timed_out = await frontier.search_for(ctx.patient, query, limit)
+            items, timed_out = await frontier.search_for(ctx.patient, query, limit, public_fallback=args.get("scope") is None)
     except Unavailable as e:
         log.info("news_search unavailable: %s", e)
         raise _unavailable()
