@@ -3,10 +3,12 @@ extension points `x_*` (docs/contracts/03-ledger.md), and the continence-level r
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 SEED = Path(__file__).resolve().parent.parent / "data" / "seed"
+
+CLINICAL_LABELS = json.loads((SEED / "lab-labels.json").read_text(encoding="utf-8"))
 
 LEGACY_TRIAL_CODES = json.loads((SEED / "legacy-trial-codes.json").read_text(encoding="utf-8"))
 
@@ -88,6 +90,13 @@ def _load() -> dict[str, Point]:
                                 bool(q.get("multiple")), units.get(q["field"], q.get("unit") or ""), q.get("group") or "")
     for x in EXTENSION:
         out[x.key] = x
+    for key, measurement in CLINICAL_LABELS["measurements"].items():
+        if key in out:
+            out[key] = replace(out[key], unit=measurement["unit"])
+        else:
+            group = "labs" if measurement["kind"] == "lab" else "vitals"
+            out[key] = Point(key, CLINICAL_LABELS["aliases"][key][0], "number",
+                             unit=measurement["unit"], group=group)
     return out
 
 

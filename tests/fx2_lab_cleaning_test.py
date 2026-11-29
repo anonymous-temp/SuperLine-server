@@ -38,7 +38,7 @@ def test_common_follow_up_labels_map_to_points(label, point):
 
 
 @pytest.mark.parametrize("label", [
-    "同型半胱氨酸(HCY)", "铁蛋白(SF)", "降钙素原(PCT)", "D-二聚体", "前白蛋白(PA)",
+    "同型半胱氨酸(HCY)", "前白蛋白(PA)",
 ])
 def test_unmapped_labels_have_no_point(label):
     assert point_for(label) is None

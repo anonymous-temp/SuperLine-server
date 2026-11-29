@@ -4,6 +4,8 @@ import math
 import re
 import unicodedata
 from datetime import date, time
+from decimal import Decimal
+from difflib import get_close_matches
 from itertools import chain
 
 from .. import clock, lab_flags, ledger, points
@@ -16,7 +18,8 @@ sampling_date 填整份报告共用的采样日期，有多个采样日期或无
 value 必须是字符串，原样复制结果（包括小数位、比较符号和空格）。不要把参考范围填作结果。
 date 用报告中的采样日期，未知用 null。单位和参考范围未知也用 null。不做推算、单位转换或诊断。"""
 
-LABELS = json.loads((points.SEED / "lab-labels.json").read_text(encoding="utf-8"))
+LABELS = points.CLINICAL_LABELS
+MEASUREMENTS = LABELS["measurements"]
 
 
 def _normalized(label):
@@ -24,35 +27,105 @@ def _normalized(label):
         "特异性抗原", "特异抗原").replace(":", "/")
 
 
-POINT_BY_NAME = {_normalized(label): point for point, labels in LABELS["aliases"].items()
-                 for label in (*labels, points.ALL[point].name)}
+def unit_key(unit):
+    """Normalize case, superscripts and typographic forms of count units."""
+    text = _normalized(unit or "")
+    return re.sub(r"^[×*]?(10)\^?(9|12)(?=/)", r"\1\2", text).replace("^2", "2")
+
+
 PAREN = re.compile(r"[(（\[【]([^()（）\[\]【】]*)[)）\]】]")
+LEADING_ABBR = re.compile(r"^([A-Za-zγ][A-Za-z0-9γ/+.%#-]*)\s*(?=[\u3400-\u9fff])", re.I)
 ROW_LABEL_PREFIX = re.compile(r"^[|:(\s*•]*(?:\d+(?:[.、)]|\s+)[|:\s]*)?")
 ASSAYS = {_normalized(label) for label in LABELS["assay_annotations"]}
 
 
+def unit_divisor(point, unit):
+    meta = MEASUREMENTS.get(point, {})
+    if unit_key(unit) in {unit_key(u) for u in (points.ALL[point].unit, *meta.get("unit_aliases", ()))}:
+        return 1
+    return next((divisor for u, divisor in meta.get("unit_divisors", {}).items() if unit_key(u) == unit_key(unit)), None)
+
+
+def _units_in_name(label, point):
+    return PAREN.sub(lambda match: "" if unit_divisor(point, match[1]) is not None else match[0], label)
+
+
+def _point_names():
+    names = {}
+    for point in points.ALL.values():
+        label = unicodedata.normalize("NFKC", point.name)
+        bare = _units_in_name(label, point.key)
+        for form in (label, bare):
+            names.setdefault(_normalized(form), point.key)
+        if match := LEADING_ABBR.match(bare):
+            for form in (match[1], bare[match.end():]):
+                names.setdefault(_normalized(form), point.key)
+    # Curated aliases retain the established ledger destinations for mirrored cohort points.
+    for point, aliases in LABELS["aliases"].items():
+        for alias in aliases:
+            names[_normalized(alias)] = point
+    return names
+
+
+POINT_BY_NAME = _point_names()
+PAIRED_BY_NAME = {_normalized(alias): tuple(pair["points"]) for key, pair in LABELS["paired_measurements"].items()
+                  for alias in [key, *pair["aliases"]]}
+
+
+def paired_points(name):
+    return PAIRED_BY_NAME.get(_normalized(name))
+
+
 def point_for(name):
-    """Map exact report labels and aliases, allowing a known assay annotation or a matching abbreviation."""
+    """Resolve exact aliases and equivalent labels with matching units, abbreviations or assay annotations."""
     whole = _normalized(name)
     if whole in POINT_BY_NAME:
         return POINT_BY_NAME[whole]
     label = unicodedata.normalize("NFKC", name)
-    base = POINT_BY_NAME.get(_normalized(PAREN.sub("", label)))
-    notes = [_normalized(part) for part in PAREN.findall(label)]
-    if base and all(note in ASSAYS or POINT_BY_NAME.get(note) == base for note in notes):
+    bare = _normalized(PAREN.sub("", label))
+    base = POINT_BY_NAME.get(bare)
+    if base and all(_normalized(part) in ASSAYS or POINT_BY_NAME.get(_normalized(part)) == base
+                    or unit_divisor(base, part) is not None for part in PAREN.findall(label)):
         return base
+    # OCR may put the abbreviation next to the name instead of enclosing it in parentheses.
+    for position in range(1, len(whole)):
+        left = POINT_BY_NAME.get(whole[:position])
+        if left and POINT_BY_NAME.get(whole[position:]) == left:
+            return left
     return None
+
+
+def suggest_points(name, unit=None, kind=None):
+    query = _normalized(name)
+    if len(query) < 3:
+        return []
+    kinds = {meta["kind"] for point, meta in MEASUREMENTS.items() if unit and unit_divisor(point, unit)}
+    if not kind:
+        kind = next(iter(kinds)) if len(kinds) == 1 else None
+        # A concentration-format unit identifies a lab even if that spelling is unsupported for the analyte.
+        if not kinds and "/" in (unit or "") and _normalized(unit).endswith(("/l", "/dl", "/ml")):
+            kind = "lab"
+    aliases = {alias: points.ALL[key].name for alias, key in POINT_BY_NAME.items()
+               if kind and MEASUREMENTS.get(key, {}).get("kind") == kind}
+    close = get_close_matches(query, aliases, n=4, cutoff=0.82)
+    return list(dict.fromkeys(aliases[alias] for alias in close))
 
 
 NUMBER_EDGE = ".,eE+-−﹣－．，"
 QUALIFIERS = "<>≤≥＜＞≦≧≈~～"
 # A comparator the contract allows on a numeric result. Spellings are normalised to the first key.
 COMPARATORS = {"<": ("<", "＜"), ">": (">", "＞"), "≤": ("≤", "≦", "<=", "＜=", "<＝"), "≥": ("≥", "≧", ">=", "＞=")}
-VALUE_HEAD = re.compile(r"^(<=|>=|[<>≤≥≦≧])?\s*(\d+(?:\.\d+)?)(?=$|[\s(（\[【|↑↓*,，;；])")
+VALUE_HEAD = re.compile(rf"^(<=|>=|[<>≤≥≦≧])?\s*({lab_flags.NUMBER})(?=$|[\s(（\[【|↑↓*,，;；])")
 UNIT_CHARACTERS = r"[A-Za-zμµ%°/·^*×0-9⁰¹²³⁴⁵⁶⁷⁸⁹.\-]"
 UNIT_TOKEN = rf"(?:[×*]?[0-9]+(?:\^[0-9]+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|[A-Za-zμµ%°]){UNIT_CHARACTERS}*"
 UNIT_RUN = re.compile(rf"(?:(?<=[\d\s|:：])|^)({UNIT_TOKEN})")
 SIMPLE_UNITS = {"%", "fl", "pg", "u", "iu", "g", "mg", "ug", "ng", "s", "ml"}
+REPORT_UNIT_SPELLINGS = sorted(
+    {unit for meta in MEASUREMENTS.values()
+     for unit in (meta["unit"], *meta["unit_aliases"], *meta.get("unit_divisors", ())) if unit},
+    key=lambda unit: (-len(unit), unit),
+)
+REPORT_UNIT = re.compile("|".join(map(re.escape, REPORT_UNIT_SPELLINGS)), re.I)
 FLAG_TEXT = re.compile(r"^(?:[↑↓*]|[HL]|偏高|偏低|高|低|是|否|正常|异常)+$")
 
 
@@ -71,6 +144,10 @@ def clean_unit(raw):
     if raw is None:
         return None, None
     text = raw.strip()
+    # Take a whole known spelling before falling back to an unrecognized unit-shaped token.
+    known = REPORT_UNIT.match(text)
+    if known and (known.end() == len(text) or text[known.end()] in " ,;，；:："):
+        return known[0], text[known.end():].strip(" ,;，；:：()（）[]") or None
     match = UNIT_RUN.match(text)
     token = match[1].rstrip("/.-") if match else ""
     if not token or not _unit_like(token):
@@ -138,10 +215,10 @@ def _qualified_occurrences(text, comparator, number):
 
 DATE_LABEL = re.compile(
     r"(?P<sampling>(?:采样|采集|采血|抽血|取样)(?:日期|时间)|(?:specimen )?collection (?:date|time))"
-    r"|(?:报告|出具|打印|审核)(?:日期|时间)|report (?:date|time)", re.I
+    r"|(?P<testing>检验(?:日期|时间))|(?:报告|出具|打印|审核)(?:日期|时间)|report (?:date|time)", re.I
 )
 DATE_VALUE = re.compile(
-    r"(?<!\d)(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})(?:日)?"
+    r"(?<!\d)(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?:日)?"
     r"(?:[ T]?(\d{2}:\d{2}(?::\d{2})?))?(?!\d)"
 )
 ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T]?[0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?")
@@ -169,24 +246,27 @@ def _sampling_days(text):
     """Associate lines with the nearest explicit sampling group on their page."""
     rows = {}
     for page in text.split("\f"):
-        day, seen_report = None, False
+        day, tested, seen_report = None, None, False
         for line in page.splitlines():
             labels = list(DATE_LABEL.finditer(line))
             sampling = []
             for index, label in enumerate(labels):
+                end = labels[index + 1].start() if index + 1 < len(labels) else len(line)
+                dates = DATE_VALUE.findall(line, label.end(), end)
+                parsed = _date_literal(*dates[0]) if len(dates) == 1 else None
                 if label["sampling"]:
-                    end = labels[index + 1].start() if index + 1 < len(labels) else len(line)
-                    dates = DATE_VALUE.findall(line, label.end(), end)
-                    sampling.append(_date_literal(*dates[0]) if len(dates) == 1 else None)
-            report_label = any(not label["sampling"] for label in labels)
+                    sampling.append(parsed)
+                elif label["testing"]:
+                    tested = parsed
+            report_label = any(not (label["sampling"] or label["testing"]) for label in labels)
             if sampling:
                 day = sampling[0] if len(set(sampling)) == 1 else None
                 seen_report = report_label
             elif report_label:
-                if seen_report:
-                    day = None
+                if seen_report and not any(label["testing"] for label in labels):
+                    day = tested = None
                 seen_report = True
-            rows.setdefault(line, set()).add(day)
+            rows.setdefault(line, set()).add(day or tested)
     return rows
 
 
@@ -197,9 +277,20 @@ def _field(item, key, max_len):
     return field.strip() if 0 < len(field.strip()) <= max_len and len(field.splitlines()) == 1 else None
 
 
-def unit_key(unit):
-    """One spelling per unit: counts are written ×10⁹/L, 10^9/L or ×10^9/L."""
-    return _normalized(unit or "").replace("×", "").replace("^", "").replace("*", "")
+def measurement_metadata(point, unit, reference):
+    """Keep the reference in the same unit as the stored value."""
+    divisor = unit_divisor(point, unit)
+    if not divisor or divisor == 1:
+        return {"unit": unit, "reference_range": reference}
+    if reference:
+        reference = unicodedata.normalize("NFKC", reference).strip()
+        if match := lab_flags.INTERVAL.fullmatch(reference):
+            reference = "–".join(format(Decimal(bound) / divisor, "f") for bound in match.groups())
+        elif match := lab_flags.LIMIT.fullmatch(reference):
+            reference = match[1] + format(Decimal(match[2]) / divisor, "f")
+        else:
+            reference = None
+    return {"unit": points.ALL[point].unit, "reference_range": reference}
 
 
 def _ledger_value(point, number, unit, day):
@@ -209,16 +300,16 @@ def _ledger_value(point, number, unit, day):
         return None, "missing_date"
     if day > clock.real.today().isoformat():
         return None, "future_date"
-    canonical_unit = points.ALL[point].unit
-    if unit is None and canonical_unit:
+    if unit is None and points.ALL[point].unit:
         return None, "unit_missing"
-    if unit_key(unit) != unit_key(canonical_unit):
+    divisor = unit_divisor(point, unit)
+    if divisor is None:
         return None, "unit_mismatch"
     try:
         literal = unicodedata.normalize("NFKC", number).replace("−", "-")
-        if any(char not in "0123456789.eE+-" for char in literal):
+        if not re.fullmatch(lab_flags.NUMBER, literal):
             raise ValueError
-        value = float(literal)
+        value = float(Decimal(literal) / divisor)
         if not math.isfinite(value):
             raise ValueError
         ledger.validate(point, value)
@@ -248,6 +339,78 @@ def _row_unit_ok(suffix, unit):
     return unit is None or unit_key(unit) in {unit_key(token) for token in unit_tokens(suffix)}
 
 
+COLUMN_NAMES = {
+    "index": ("序号", "编号", "No.", "#"),
+    "name": ("项目", "项目名", "项目名称", "检验项目", "检测项目", "检验名称", "检测名称", "Test", "Analyte"),
+    "value": ("结果", "检验结果", "检测结果", "测定值", "Result", "Value"),
+    "ref_range": ("参考", "参考范围", "参考区间", "参考值", "参考值范围", "Reference", "Range"),
+    "flag": ("提示", "标记", "标志", "异常", "Flag"),
+    "unit": ("单位", "Unit", "Units"),
+}
+COLUMN_BY_LABEL = {_normalized(alias): field for field, aliases in COLUMN_NAMES.items() for alias in aliases}
+COLUMN_PATTERNS = {
+    "index": r"\d+[.、)]?",
+    "name": r"\S.*?",
+    "value": rf"(?:[<>≤≥≦≧＜＞]=?\s*)?{lab_flags.NUMBER}(?:\s*[↑↓*])?",
+    "ref_range": rf"(?:{RANGE.pattern})(?:\s*{UNIT_TOKEN})?",
+    "flag": r"(?:[↑↓*HL]|正常|异常|偏高|偏低|高|低|[-—])",
+    "unit": rf"(?:{REPORT_UNIT.pattern}|{UNIT_TOKEN})",
+}
+
+
+def _column_pattern(fields):
+    first, *rest = fields
+    # OCR collapses empty flag columns in whitespace-delimited tables.
+    format_field = lambda field: rf"(?P<{field}>{COLUMN_PATTERNS[field]})"
+    pattern = format_field(first) if first != "flag" else rf"(?:{format_field(first)}\s+)?"
+    for field in rest:
+        cell = r"\s+" + format_field(field)
+        pattern += rf"(?:{cell})?" if field == "flag" else cell
+    return re.compile(pattern, re.I)
+
+
+def _table_rows(text):
+    """Read structured rows by exact column labels, leaving unheaded rows to the legacy verifier."""
+    rows = {}
+    for page in text.split("\f"):
+        fields, pattern = None, None
+        for line in page.splitlines():
+            cells = line.strip().strip("|").split("|") if "|" in line else None
+            labels = cells or line.split()
+            order = [COLUMN_BY_LABEL.get(_normalized(label)) for label in labels]
+            if {"name", "value"} <= set(order) and None not in order and len(set(order)) == len(order):
+                fields, pattern = order, _column_pattern(order)
+                continue
+            if not fields or not line.strip():
+                continue
+            match = pattern.fullmatch(line.strip()) if cells is None else None
+            if cells is not None and len(cells) == len(fields):
+                rows[line] = dict(zip(fields, (cell.strip() for cell in cells), strict=True))
+            elif match:
+                rows[line] = match.groupdict()
+            # A failed row under a recognized layout must not fall back to positional matching.
+            else:
+                rows[line] = {}
+    return rows
+
+
+def _table_evidence(fields, value):
+    name = fields.get("name")
+    raw_value = fields.get("value")
+    if not name or not raw_value:
+        return None
+    result, _, _ = split_value(raw_value)
+    if _normalized(result) != _normalized(value):
+        return None
+    reference, reference_unit = split_reference(fields.get("ref_range") or "")
+    unit, _ = clean_unit(fields.get("unit") or reference_unit)
+    flag = (fields.get("flag") or "").upper()
+    if not flag:
+        found = FLAG.findall(raw_value.replace("↑", " ↑ ").replace("↓", " ↓ "))
+        flag = found[0] if len(found) == 1 else ""
+    return name, unit, reference, flag if flag in lab_flags.REPORT_MARKS else None
+
+
 def verified_items(text, output):
     try:
         raw = json.loads(output, parse_float=str, parse_int=str)
@@ -260,6 +423,7 @@ def verified_items(text, output):
     items, unmatched, candidates = [], [], {}
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     row_days = _sampling_days(text)
+    table_rows = _table_rows(text)
     known_days = {_date_literal(*match.groups()) for match in DATE_VALUE.finditer(text)}
     document_day = _model_date(raw.get("sampling_date"))
     text = text.replace("\f", "\n")
@@ -303,25 +467,31 @@ def verified_items(text, output):
             item["point"] = point
         rows = {}
         for prefix, literal, suffix in chain((evidence,), occurrences):
-            label = _row_label(prefix)
-            if point_for(label) != point or (point is None and _normalized(label) != _normalized(name)):
-                continue
-            rows[prefix + literal + suffix] = suffix
-        norm_reference = _normalized(reference or "")
-        matched = [(row, suffix) for row, suffix in rows.items()
-                   if _row_unit_ok(suffix, unit) and (not norm_reference or norm_reference in _normalized(suffix))]
-
-        def fields(suffix):
-            tokens = unit_tokens(suffix)
-            actual = next((token for token in tokens if unit_key(token) == unit_key(unit)), None) if unit else None
-            if actual is None and len({unit_key(token) for token in tokens}) == 1:
-                actual = tokens[0]
-            return actual, _row_fields(suffix)[1]
-
+            row = prefix + literal + suffix
+            if row in table_rows:
+                if (found := _table_evidence(table_rows[row], value)) is None:
+                    continue
+                label, actual_unit, actual_ref, source_flag = found
+                unit_ok = not unit or unit_key(unit) == unit_key(actual_unit)
+                reference_ok = not reference or _normalized(reference) == _normalized(actual_ref or "")
+            else:
+                label = _row_label(prefix)
+                _, actual_ref = _row_fields(suffix)
+                tokens = unit_tokens(suffix)
+                actual_unit = next((token for token in tokens if unit_key(token) == unit_key(unit)), None) if unit else None
+                if actual_unit is None and len({unit_key(token) for token in tokens}) == 1:
+                    actual_unit = tokens[0]
+                flags = set(FLAG.findall(suffix)) - {"*"}
+                source_flag = next(iter(flags)) if len(flags) == 1 else None
+                unit_ok = _row_unit_ok(suffix, unit)
+                reference_ok = not reference or _normalized(reference) in _normalized(suffix)
+            if point_for(label) == point and (point is not None or _normalized(label) == _normalized(name)):
+                rows[row] = (actual_unit, actual_ref, source_flag, unit_ok and reference_ok)
+        matched = [row for row, fields in rows.items() if fields[-1]]
         day = None
         if len(matched) == 1:
-            row, suffix = matched[0]
-            actual_unit, actual_ref = fields(suffix)
+            row = matched[0]
+            actual_unit, actual_ref, source_flag, _ = rows[row]
             dates = row_days.get(row, {None})
             day = next(iter(dates)) if len(dates) == 1 else None
             if dates == {None}:
@@ -329,15 +499,12 @@ def verified_items(text, output):
                     if suggested_day and suggested_day in known_days:
                         day = suggested_day
                         break
-            flags = set(FLAG.findall(suffix)) - {"*"}
-            source_flag = next(iter(flags)) if len(flags) == 1 else None
             item.update(unit=actual_unit or unit, date=day, ref_range=actual_ref or reference)
             if source_flag:
                 item["report_flag"] = source_flag
             item.update(lab_flags.flag(value, item["ref_range"], report_flag=source_flag))
         elif len(rows) == 1:
-            row, suffix = next(iter(rows.items()))
-            actual_unit, actual_ref = fields(suffix)
+            row, (actual_unit, actual_ref, _, _) = next(iter(rows.items()))
             dates = row_days.get(row, {None})
             item.update(unit=actual_unit or unit, ref_range=actual_ref,
                         date=next(iter(dates)) if len(dates) == 1 else None)
@@ -352,16 +519,18 @@ def verified_items(text, output):
         item.update(writable=reason is None, reason=reason)
         items.append(item)
         if reason is None:
-            candidates.setdefault((day, point), []).append((item, number_value, matched[0][0].strip()))
+            candidates.setdefault((day, point), []).append((item, number_value, matched[0].strip()))
     entries = {}
     for (day, point), matched in candidates.items():
         if len({(number, item.get("qualifier")) for item, number, _ in matched}) != 1:
             reason = "conflicting_values"
         else:
             item, number, evidence = matched[0]
-            entry = {"value": number, "source": evidence[:200], **{
-                key: item[key] for key in ("unit", "ref_range", "report_flag") if item.get(key)
-            }}
+            metadata = measurement_metadata(point, item["unit"], item["ref_range"])
+            entry = {"value": number, "source": evidence[:200],
+                     "unit": metadata["unit"], "ref_range": metadata["reference_range"]}
+            if item.get("report_flag"):
+                entry["report_flag"] = item["report_flag"]
             if item.get("qualifier"):
                 entry["qualifier"] = item["qualifier"]
             entries.setdefault(day, {})[point] = entry

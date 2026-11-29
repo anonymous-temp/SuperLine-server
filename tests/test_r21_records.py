@@ -119,3 +119,58 @@ def test_upload_errors_include_budget_and_specific_file_reasons(client, monkeypa
     monkeypatch.setattr(uploads, "docs_transport", httpx.MockTransport(lambda request: httpx.Response(503)))
     result = client.post("/app/v1/uploads", headers=DEVICE, files={"file": ("report.txt", b"xx", "text/plain")})
     assert result.status_code == 503 and result.json()["reason"] == "ocr_unavailable"
+
+
+@pytest.mark.parametrize("fixture,day,rows", [
+    ("glucose", "2026-11-18", [
+        ("GLU", "8.6", "mmol/L", "3.9-6.1", "↑"), ("HbA1c", "7.9", "%", "4.0-6.0", "↑"),
+        ("TC", "5.62", "mmol/L", "<5.18", "↑"), ("TG", "1.42", "mmol/L", "<1.70", ""),
+        ("HDL-C", "0.98", "mmol/L", ">1.04", "↓"), ("LDL-C", "3.71", "mmol/L", "<3.37", "↑"),
+        ("UA", "402", "μmol/L", "155-357", "↑"), ("Cr", "68", "μmol/L", "41-73", ""),
+    ]),
+    ("thyroid", "2026-11-12", [
+        ("TSH", "6.82", "mIU/L", "0.27-4.20", "↑"), ("FT4", "11.9", "pmol/L", "12.0-22.0", "↓"),
+        ("FT3", "4.1", "pmol/L", "3.1-6.8", ""), ("TPOAb", "182", "IU/mL", "<34", "↑"),
+    ]),
+])
+def test_varied_lab_reports_write_only_verified_values(client, monkeypatch, wall_clock, fixture, day, rows):
+    wall_clock.set("2026-11-28T08:00:00+08:00")
+    text = Path(__file__).with_name("fixtures").joinpath(f"r21_lab_{fixture}_ocr.txt").read_text()
+    suggestions = [item(name, value, unit, date=None, ref_range=reference) for name, value, unit, reference, _ in rows]
+    install_upstreams(monkeypatch, text=text, items=suggestions, sampling_date=None)
+    response = upload(client, content=text.encode())
+    assert response["writable_count"] == len(rows)
+    card = client.get("/app/v1/cards/" + response["card_id"], headers=DEVICE).json()["data"]
+    assert [row["date"] for row in card["items"]] == [day] * len(rows)
+    assert [row["flag"] for row in card["items"]] == [row[-1] for row in rows]
+    if fixture == "glucose":
+        assert card["items"][0]["report_flag"] == "H"
+    assert decide(client, response).json()["receipt"]["written_items"] == len(rows)
+
+
+@pytest.mark.parametrize("day", ["2026年11月18日08:12", "2026/11/18", "2026.11.18 08:12", "2026-11-1808:12"])
+def test_table_layout_checks_value_in_the_result_column(day):
+    text = f"采样日期：{day}\n单位 | 提示 | 结果 | 参考区间 | 检验项目 | 序号\nmIU/L | L | 6.82 | 0.27-4.20 | TSH | 1"
+    rows, unmatched, entries = lab_items.verified_items(
+        text, json.dumps({"items": [item("TSH", "6.82", "mIU/L"), item("TSH", "4.20", "mIU/L")]}))
+    assert entries["2026-11-18"]["x_tsh"]["value"] == 6.82
+    assert rows[0]["report_flag"] == "L" and rows[0]["flag"] == "↑"
+    assert not (rows + unmatched)[1]["writable"]
+
+
+def test_ledger_records_vitals_pairs_and_converts_allowlisted_values(client):
+    def add(point, value, unit, request_id, **kwargs):
+        return call(client, "ledger_add", dict(point=point, value=value, unit=unit, request_id=request_id, **kwargs))
+
+    result = add("血压", "150/95", "mmHg", "blood-pressure")
+    assert [(row["point"], row["value"]) for row in result["data"]["facts"]] == [
+        ("x_systolic_bp", 150), ("x_diastolic_bp", 95)]
+    assert add("血压", "150/95", "mmHg", "blood-pressure")["duplicate"]
+    assert add("血压", 150, "mmHg", "single-pressure")["error"]["code"] == "invalid_value"
+    assert add("体重", 62.5, "kg", "weight-record")["data"]["fact"]["point"] == "point_47"
+    assert add("TSH", 6.82, "mIU/L", "thyroid-record")["data"]["fact"]["point"] == "x_tsh"
+    fact = add("随机血糖", 180, "mg/dL", "glucose-by-mass", ref_range="72–108 mg/dL")["data"]["fact"]
+    assert (fact["value"], fact["unit"], fact["reference_range"], fact["flag"]) == (10, "mmol/L", "4–6", "↑")
+    assert add("血红蛋白", 135, "mg/dL", "ambiguous-unit")["error"]["code"] == "unit_mismatch"
+    assert lab_items.suggest_points("TS?", "mmHg") == []
+    assert lab_items.suggest_points("CEAA", kind="vital") == []
