@@ -307,7 +307,9 @@ async def llm_chat(messages: list[dict], max_tokens: int = 400) -> str:
     if not key and _llm_transport is None:
         raise Unavailable("no model key")
     _llm_calls += 1
-    body = {"model": "deepseek-flash", "messages": messages, "temperature": 0.2, "max_tokens": max_tokens, "stream": False}
+    # Without this, deepseek-flash reasons first and spends max_tokens (or the timeout) before writing any answer.
+    body = {"model": "deepseek-flash", "messages": messages, "temperature": 0.2, "max_tokens": max_tokens, "stream": False,
+            "thinking": {"type": "disabled"}}
     try:
         async with asyncio.timeout(MODEL_TIMEOUT), httpx.AsyncClient(transport=_llm_transport, timeout=MODEL_TIMEOUT) as c:
             r = await c.post(DEEPSEEK_URL, json=body, headers={"Authorization": f"Bearer {key or 'test'}"})

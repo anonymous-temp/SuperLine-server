@@ -34,3 +34,20 @@ def test_recorded_appointments_are_upcoming_tasks_on_the_trajectory_page(tmp_db)
     assert task["kind"] == "clinic" and not task["done"] and task["date"] == "2026-12-17" and task["time"] == "07:40"
     assert task["label"].endswith("…") and len(task["label"]) == 30 and "放射科" in task["detail"]
     assert pages.appointment_tasks("P400778", datetime(2026, 12, 18, 8, 0)) == []
+
+
+async def test_helper_model_calls_turn_thinking_off(monkeypatch, tmp_path):
+    """deepseek-flash reasons by default and then returns no answer within the helper's token budget."""
+    import httpx
+    from superline.config import CONFIG
+
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "[\"health\"]"}}]})
+
+    monkeypatch.setattr(frontier, "_llm_transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(CONFIG, "secret", lambda name: "test-key")
+    assert await frontier.llm_chat([{"role": "user", "content": "x"}]) == "[\"health\"]"
+    assert seen[0]["thinking"] == {"type": "disabled"}
