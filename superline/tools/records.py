@@ -1,6 +1,7 @@
 """Ledger tools, read-only previews of uploaded reports, and whole reports read from a hospital's own app."""
 from datetime import date
-from difflib import get_close_matches
+import re
+import unicodedata
 
 from .. import clock, lab_flags, ledger, points, profile
 from ..appapi import lab_items, store, uploads
@@ -12,32 +13,59 @@ HISTORY = 6
 def add(patient, args):
     def operation(conn, effects):
         name = args["point"]
-        point = name if name in points.ALL else lab_items.point_for(name)
-        if point is None:
-            aliases = get_close_matches(lab_items._normalized(name), lab_items.POINT_BY_NAME, n=4, cutoff=0.5)
-            suggestions = list(dict.fromkeys(points.ALL[lab_items.POINT_BY_NAME[label]].name for label in aliases))
+        unit = args.get("unit")
+        value = args["value"]
+        pair = lab_items.paired_points(name)
+        point = name if name in points.ALL else lab_items.point_for(name, unit)
+        if pair:
+            match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*/\s*([0-9]+(?:\.[0-9]+)?)",
+                                 unicodedata.normalize("NFKC", value).strip() if isinstance(value, str) else "")
+            if not match:
+                raise ledger.RuleError("invalid_value", "血压请按收缩压/舒张压填写，例如 150/95。只有一个值时，请说明是收缩压还是舒张压。")
+            if not unit or any(lab_items.unit_divisor(key, unit) != 1 for key in pair):
+                raise ledger.RuleError("unit_mismatch", "血压的单位请填写 mmHg。", expected_unit="mmHg")
+            entries = dict(zip(pair, map(float, match.groups()), strict=True))
+        elif point is None:
+            suggestions = lab_items.suggest_points(name, unit, args.get("kind"))
             message = "这个项目在账本里找不到。请核对项目名或使用点位键，也可以用 mem_remember 保存在记忆里。"
             raise ledger.RuleError("invalid_point", message, point=name, suggestions=suggestions)
-        source = "patient_report" if point in ledger.LAB_POINTS else "checkin" if point in ledger.CHECKIN_POINTS else "doc"
+        else:
+            entries = {point: value}
+
         when = ledger.observation_date(args.get("observed_at"), args.get("source_text"))
+        vital = bool(pair) or lab_items.MEASUREMENTS.get(point, {}).get("kind") == "vital"
+        source = "patient_report" if point in ledger.LAB_POINTS else "checkin" if vital or point in ledger.CHECKIN_POINTS else "doc"
         ref = "tool:" + ledger.request_hash({"operation_id": args["request_id"]}) if source == "patient_report" else None
-        unit = args.get("unit")
-        canonical = points.ALL[point].unit
-        if unit is not None and lab_items.unit_key(unit) != lab_items.unit_key(canonical):
-            raise ledger.RuleError("unit_mismatch", f"{points.ALL[point].name}的单位不匹配，请核对后再记。",
-                                   point=point, expected_unit=canonical)
         reference = args.get("ref_range")
+        reference_unit = None
         if reference is not None:
             reference, reference_unit = lab_items.split_reference(reference)
-            if reference_unit and lab_items.unit_key(reference_unit) != lab_items.unit_key(canonical):
-                raise ledger.RuleError("unit_mismatch", "参考范围的单位不匹配，请核对后再记。",
-                                       point=point, expected_unit=canonical)
-        metadata = {point: {"unit": unit or canonical, "reference_range": reference}} if source == "patient_report" else None
-        result = ledger.store_batch(conn, effects, patient, {point: args["value"]}, when, source,
+        metadata = {}
+        for key, raw in entries.items():
+            canonical = points.ALL[key].unit
+            divisor = lab_items.unit_divisor(key, unit or canonical)
+            if divisor is None:
+                raise ledger.RuleError("unit_mismatch", f"{points.ALL[key].name}的单位不匹配，请核对后再记。",
+                                       point=key, expected_unit=canonical)
+            if reference_unit and lab_items.unit_divisor(key, reference_unit) != divisor:
+                raise ledger.RuleError("unit_mismatch", "参考范围的单位与结果不一致，请核对后再记。",
+                                       point=key, expected_unit=unit or canonical)
+            if key in lab_items.MEASUREMENTS and (divisor != 1 or isinstance(raw, str)):
+                converted, reason = lab_items._ledger_value(key, str(raw), unit or canonical or None, when[:10])
+                if reason:
+                    raise ledger.RuleError("invalid_value", f"{points.ALL[key].name}的值无法记录，请核对后再记。",
+                                           point=key, reason=reason)
+                entries[key] = converted
+            if source == "patient_report" or vital:
+                metadata[key] = lab_items.measurement_metadata(key, unit or canonical, reference)
+        result = ledger.store_batch(conn, effects, patient, entries, when, source,
                                     source_ref=ref, request_id=args["request_id"], source_text=args.get("source_text"),
                                     lab_metadata=metadata)
         if "facts" in result:
-            result = {"fact": result["facts"][0], "observed_at": result["observed_at"]}
+            facts = result["facts"]
+            result = {"fact": facts[0], "observed_at": result["observed_at"]}
+            if pair:
+                result["facts"] = facts
         return ledger.dated_result(result)
 
     return ledger.write(patient, args["request_id"], "ledger_add", operation, arguments=args)
@@ -85,8 +113,8 @@ def _report_rows(patient, items, day):
     for raw in items:
         name = str(raw.get("name") or "").strip()[:60]
         shown = str(raw.get("value") or "").strip()[:40]
-        point = lab_items.point_for(name) if name else None
         unit, _ = lab_items.clean_unit(raw.get("unit"))
+        point = lab_items.point_for(name, unit) if name else None
         value, comparator, _ = lab_items.split_value(shown) if shown else (None, None, None)
         number, reason = lab_items._ledger_value(point, value or "", unit, day)
         if not name or not shown:
@@ -153,7 +181,7 @@ def import_report(patient, args):
                 row["recorded"] = False
                 row.setdefault("reason", "already_recorded")
         elif entries:
-            metadata = {row["point"]: {"unit": row["unit"], "reference_range": row["reference"],
+            metadata = {row["point"]: {**lab_items.measurement_metadata(row["point"], row["unit"], row["reference"]),
                                       "report_flag": row.get("report_flag")} for row in rows if row["recorded"]}
             result = ledger.store_batch(conn, effects, patient, entries, day, source_kind,
                                         source_ref="report:" + ledger.request_hash({"day": day, "title": title, "entries": entries})[:24],

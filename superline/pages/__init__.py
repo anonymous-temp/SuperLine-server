@@ -90,10 +90,11 @@ def unavailable(message="没打开，等会儿再试。"):
 
 def lab_trends(patient, now):
     by_point = defaultdict(dict)
-    for row in ledger.patient_facts(patient, group="labs", now=now):
-        value = row["value"]
-        if row["source_kind"] != "sim" and type(value) in (int, float):
-            by_point[row["point"]].setdefault(row["observed_at"][:10], row)
+    measurements = ledger.LAB_POINTS | ledger.VITAL_POINTS
+    for row in ledger.patient_facts(patient, now=now):
+        key = row["point"]
+        if key in measurements and row["source_kind"] != "sim" and type(row["value"]) in (int, float):
+            by_point[key].setdefault(row["observed_at"][:10], row)
     return [{"point": key, "label": points.ALL[key].name, "unit": points.ALL[key].unit,
              "history": list(reversed(rows.values()))}
             for key, rows in by_point.items() if len(rows) >= 2]

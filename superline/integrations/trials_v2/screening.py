@@ -8,14 +8,14 @@ import re
 
 import httpx
 
-from ... import clock, ledger, points
+from ... import clock, db, ledger, points
 from ...proxy import MODEL, UPSTREAM
 from ..matching import _criterion_effect
 from .diagnostics import BudgetExhausted, Errors, InvalidField
 from .records import digest, dump
 
 CLINICAL_GROUPS = {"basic", "stage", "path", "drug", "treat", "lab", "labs", "ae"}
-CLINICAL_POINTS = {"x_age", "x_injection", *ledger.LAB_POINTS}
+CLINICAL_POINTS = {"x_age", "x_injection", *ledger.LAB_POINTS, *ledger.VITAL_POINTS}
 TITLE_PROMPT = (
     "Translate the registry fields into concise, natural Simplified Chinese. Return one JSON object with title_zh when requested, "
     "arms_zh as a list of objects with name and intervention, and primary_endpoints_zh as a list of strings "
@@ -60,7 +60,28 @@ def facts_digest(targets, facts=None):
                    for patient in sorted(targets)])
 
 
-def facts_for(patient):
+def condition_facts(patient):
+    from ...wm import specs
+
+    row = db.connect().execute(
+        "SELECT value_json, updated_at FROM patient_profile WHERE patient=? AND key='condition'", (patient,)
+    ).fetchone()
+    if row is None:
+        return []
+    condition = json.loads(row["value_json"])
+    name = condition.get("condition_name")
+    if not name and condition["spec_id"] != "other":
+        name = specs.get(condition["spec_id"]).raw["name"]["zh"]
+    recorded = row["updated_at"][:10]
+    result = [{"field": "本人记录的病情", "value": name, "date": recorded}] if name else []
+    if regimen := condition.get("regimen"):
+        started = condition.get("started_on")
+        result.append({"field": "治疗开始" if started else "本人记录的治疗",
+                       "value": regimen, "date": started or recorded})
+    return result
+
+
+def facts_for(patient, *, include_condition=True):
     # Keep structured clinical observations and dates. Omit notes, names, source references, and record IDs.
     by_point = {}
     for row in ledger.facts(patient, until=clock.real.iso()):
@@ -78,7 +99,8 @@ def facts_for(patient):
             fact["source"] = label
         if len(history) < limit and fact not in history:
             history.append(fact)
-    return [fact for key in sorted(by_point) for fact in by_point[key]]
+    observations = [fact for key in sorted(by_point) for fact in by_point[key]]
+    return condition_facts(patient) + observations if include_condition else observations
 
 
 def criteria_for(row):

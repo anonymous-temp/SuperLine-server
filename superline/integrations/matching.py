@@ -94,13 +94,15 @@ INPUT_DDL = """CREATE TABLE IF NOT EXISTS trial_run_inputs (
 
 def review_facts_version(patient):
     from .. import ledger, points
-    from .trials_v2.screening import CLINICAL_GROUPS, CLINICAL_POINTS, digest
+    from .trials_v2.screening import CLINICAL_GROUPS, CLINICAL_POINTS, condition_facts, digest
 
     extra = {"x_pads", "point_2", "point_3", "point_22", "point_56", "point_632", "point_643"}
     rows = ledger.facts(patient, until=clock.real.iso())
-    return digest([tuple(row.get(key) for key in ("id", "point", "value", "observed_at", "source_kind"))
-                   for row in rows if row["point"] in CLINICAL_POINTS | ledger.LAB_POINTS | extra
-                   or (row["point"] in points.ALL and points.ALL[row["point"]].group in CLINICAL_GROUPS)])
+    return digest(condition_facts(patient) + [
+        tuple(row.get(key) for key in ("id", "point", "value", "observed_at", "source_kind"))
+        for row in rows if row["point"] in CLINICAL_POINTS | ledger.LAB_POINTS | extra
+        or (row["point"] in points.ALL and points.ALL[row["point"]].group in CLINICAL_GROUPS)
+    ])
 
 
 def review_criteria_version(trial, row):

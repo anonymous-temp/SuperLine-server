@@ -15,16 +15,16 @@
     "properties": {
      "point": {
       "type": "string",
-      "description": "点位键，或化验单上的项目名称、别名或缩写（如 癌胚抗原、CEA、血红蛋白）。记录明确的随访团队用 x_care_team。"
+      "description": "点位键，或化验及生命体征的项目名称、别名或缩写（如 糖化血红蛋白、HbA1c、体重）。记录明确的随访团队用 x_care_team。"
      },
      "value": {
-      "description": "取值；选择题用选项原文；x_care_team 用 [{department, doctor?}]，以本人或病历明确提供的名称为准。"
+      "description": "数值用数字；血压双值用字符串（例如 150/95）并注明 mmHg；单值请指定收缩压或舒张压。选择题用选项原文；x_care_team 用 [{department, doctor?}]，以本人或病历明确提供的名称为准。"
      },
      "unit": {
       "type": "string",
       "minLength": 1,
       "maxLength": 48,
-      "description": "化验值有明确单位时照原文填写，如 ng/mL。单位须与账本项目一致。没有给单位时省略。"
+      "description": "有明确单位时照原文填写。系统只转换明确支持的单位。没有给单位时省略，血压双值除外。"
      },
      "ref_range": {
       "type": "string",
@@ -77,6 +77,7 @@
       "enum": [
        "continence",
        "labs",
+       "vitals",
        "drugs",
        "scales",
        "visits",
@@ -1186,7 +1187,7 @@
    "name": "trial_prescreen",
    "title": "试验初筛",
    "group": "trials",
-   "description": "按结构化条件初筛可能适合本人的临床试验，列出还不确定、需要补什么。只是初筛，不代表能入组。结果分页：next_cursor 不为 null 时还有下一页。",
+   "description": "按本人记录的病情和账本初筛本地目录中的临床试验，列出还不确定、需要补什么。没有记录病情就先问本人；目录没有该病的试验时可提供登记库检索入口。只是初筛，不代表能入组。结果分页：next_cursor 不为 null 时还有下一页。",
    "inputSchema": {
     "type": "object",
     "properties": {

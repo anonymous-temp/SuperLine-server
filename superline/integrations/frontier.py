@@ -37,6 +37,7 @@ QUIET_END = (7, 30)
 LESS_DAYS = 14
 POLL_INTERVAL = 30 * 60
 FEED_DAYS = 30
+SEARCH_DAYS = 365
 SEARCH_TIMEOUT = float(os.environ.get("SUPERLINE_NEWS_SEARCH_TIMEOUT_S", "6.0"))  # 2.65 s timed out on the lab (eval-3)
 MODEL_TIMEOUT = 8.0
 SEARCH_CONCURRENCY = 5
@@ -162,7 +163,7 @@ class PlatformAdapter:
         return response_object(r)
 
     async def _items(self, extra: dict, limit: int) -> list[dict]:
-        params = {"view": "all", "by": "published", "window": "30d", "limit": min(limit, 50), **extra}
+        params = {"view": "all", "by": "published", "limit": min(limit, 50), **extra}
         data = await self._get("/api/frontier/items", params)
         items = data.get("items")
         if not isinstance(items, list):
@@ -176,7 +177,7 @@ class PlatformAdapter:
         err: Unavailable | None = None
         for p in passes:
             try:
-                raws += await self._items(p, limit)
+                raws += await self._items({"window": "30d", **p}, limit)
                 ok += 1
             except Unavailable as e:
                 err = e
@@ -334,7 +335,7 @@ def _item_scopes(item):
 
 def _in_scope(item, spec_id):
     scopes = _item_scopes(item)
-    return not scopes or spec_id in scopes or "general" in scopes
+    return spec_id is None or not scopes or spec_id in scopes or "general" in scopes
 
 
 def profile_for(patient: str) -> dict:
@@ -344,7 +345,7 @@ def profile_for(patient: str) -> dict:
 
     spec_id = wm.recorded_disease_id(patient)
     record = profile.value(patient, "condition") or {}
-    return {"patient": patient, "facts": facts_for(patient), "spec_id": spec_id,
+    return {"patient": patient, "facts": facts_for(patient, include_condition=False), "spec_id": spec_id,
             "condition": specs.get(spec_id).raw["name"]["zh"] if spec_id else record.get("condition_name"),
             "reported_condition": record.get("condition_name") if spec_id else None,
             "regimen": record.get("regimen"), "started_on": record.get("started_on")}
@@ -461,6 +462,8 @@ def _json_obj(text: str):
 CHECK_SYSTEM = (
     "你是医学资讯筛选员，要替这一位读者把关。只回答一个问题：这条资讯对这位读者本人有没有用？"
     "判断只用健康记录中的病情、正在用的药、所处阶段和本人提过的关注事项。"
+    "本人填写的病名也是明确的病情记录。同一病种的临床治疗进展可以相关，"
+    "即使目前没有用药记录；只顺带提及该疾病、或者只谈泛化风险的，不能算相关。"
     "资讯涉及同类药物而非当前用药时，只有研究结论确实可能影响这一类治疗才算相关；"
     "只是别的药、别的病种、别的分期、动物或细胞实验等基础研究、没有实际研究内容的消息、或一般性科普，一律回答 false。拿不准就回答 false。"
     "只输出一行 JSON，不要任何其他文字，不要思考过程："
@@ -763,7 +766,9 @@ async def push_cycle(patient: str, now: datetime | None = None) -> list[dict]:
     # `llm_candidates` model checks a cycle (a budget on calls, not on relevance).
     cands = [it for it in _patient_news(stored_items(now=n), prof["spec_id"])
              if not pushed_ids.intersection([it["item_id"], *it.get("related_ids", [])])]
-    cands.sort(key=lambda it: (it.get("published_at") or "", it["item_id"]), reverse=True)
+    terms = _condition_terms(prof) if prof["spec_id"] is None else ()
+    cands.sort(key=lambda it: (any(term in _hay(it) for term in terms), it.get("published_at") or "", it["item_id"]),
+               reverse=True)
     for it in cands[:PUSH_CANDIDATES]:
         try:
             verdict = await llm_check(it, prof, interests)
@@ -958,11 +963,12 @@ async def _search_rewrite(item, prof, interests, key):
     return result
 
 
-def general_articles(items=None):
+def general_articles(items=None, *, ranked=False):
     """Dated public feed items. These carry no assertion about a patient's suitability."""
     rows = stored_items(FEED_DAYS) if items is None else items
-    rows = _dedupe([item for item in sorted(rows, key=lambda item: item["published_at"], reverse=True)
-                    if item.get("url")])
+    if not ranked:
+        rows = sorted(rows, key=lambda item: item["published_at"], reverse=True)
+    rows = _dedupe([item for item in rows if item.get("url")])
     return [{"item_id": it["item_id"], "title": it["title"], "source": it.get("source") or "",
              "date": it["published_at"][:10], "url": it["url"], "kind": "前沿动态", "personalized": False,
              "sentences": [it["summary"]] if it.get("summary") else []}
@@ -973,18 +979,48 @@ def news_tool_items(articles):
     return [{**it, "source": {"name": it["source"], "date": it["date"], "url": it["url"]}} for it in articles]
 
 
+def _calendar_query(query):
+    """Separate an explicit standalone year from the platform's full-text expression."""
+    words = unicodedata.normalize("NFKC", query or "").split()
+    years = {word for word in words if re.fullmatch(r"(?:19|20)[0-9]{2}", word)}
+    terms = [word for word in words if word not in years]
+    if len(years) == 1 and terms:
+        return " ".join(terms), int(years.pop())
+    return " ".join(words), None
+
+
+def _search_window(items, now, days, year):
+    if year is None:
+        return _in_window(items, now, days)
+    return [item for item in items if (published := _parse_dt(item.get("published_at")))
+            and published.year == year and published <= now]
+
+
+def _stored_search(now, days, year):
+    if year is None:
+        return stored_items(days, now=now)
+    rows = db.connect().execute("SELECT raw_json FROM frontier_items")
+    return _search_window((json.loads(row["raw_json"]) for row in rows), now, days, year)
+
+
+def _condition_terms(prof):
+    return tuple(dict.fromkeys(value.casefold() for value in (prof.get("reported_condition"), prof.get("condition")) if value))
+
+
 async def search_public(query, limit):
     """Return source articles without consulting an account or generating a patient summary."""
-    items = stored_items(FEED_DAYS)
     if not query:
-        return news_tool_items(general_articles(items)[:limit]), False
-    local = [it for it in items if query.casefold() in _hay(it)]
+        return news_tool_items(general_articles()[:limit]), False
+    query, year = _calendar_query(query)
+    now = clock.real.now()
+    local = [it for it in _stored_search(now, SEARCH_DAYS, year) if query.casefold() in _hay(it)]
     cards = general_articles(local)
     if len(cards) >= limit:
         return news_tool_items(cards[:limit]), False
     try:
         async with asyncio.timeout(SEARCH_TIMEOUT):
-            fetched = _in_window(await adapter().search(query, max(10, limit)), clock.real.now(), FEED_DAYS)
+            fetched = _search_window(await adapter().search(query, 50 if year else max(10, limit)),
+                                     now, SEARCH_DAYS, year)
             upsert_items(fetched)
     except TimeoutError:
         return news_tool_items(cards), True
@@ -992,11 +1028,13 @@ async def search_public(query, limit):
         if not cards:
             raise Unavailable("frontier search unavailable") from None
         return news_tool_items(cards), True
-    rows = {it["item_id"]: it for it in [*local, *fetched]}
-    return news_tool_items(general_articles(rows.values())[:limit]), False
+    rows = {it["item_id"]: it for it in fetched}
+    for item in local:
+        rows.setdefault(item["item_id"], item)
+    return news_tool_items(general_articles(rows.values(), ranked=True)[:limit]), False
 
 
-async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[list[dict], bool]:
+async def search_for(patient: str, query: str | None, limit: int = 3, *, public_fallback=False) -> tuple[list[dict], bool]:
     """Return ranked items and whether the search deadline omitted work."""
     deadline = asyncio.get_running_loop().time() + SEARCH_TIMEOUT
     prof = profile_for(patient)
@@ -1006,21 +1044,25 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
             return await search_public(query, limit)
         return [], False
     key = _relevance_key(prof, interests)
-    literal = query.casefold() if query else ""
-    days = FEED_DAYS if query else 8
-    matches = {}
+    phrase, year = _calendar_query(query)
+    literal = phrase.casefold()
+    days = SEARCH_DAYS if query else FEED_DAYS
+    now = clock.real.now()
+    terms = (literal,) if literal else _condition_terms(prof)
+    matches, public = {}, {}
     seen = set()
     unavailable = False
     timed_out = False
+    public_fetched = False
 
-    def ranked(items):
-        # The feed service's own search chose the items for the query; stored items rank first when they contain
-        # the query as typed, then newest first. Relevance to the patient is the model's check below.
+    def ranked(items, *, upstream=False):
+        # Prefer exact topic mentions and retain the platform's ranking when it did a search.
         candidates = []
-        for item in _patient_news(items, prof["spec_id"]):
+        for index, item in enumerate(_patient_news(items, prof["spec_id"]), start=1):
             if item["item_id"] in seen:
                 continue
-            rank = (bool(literal and literal in _hay(item)), item.get("published_at") or "")
+            rank = (any(term in _hay(item) for term in terms), 1 / index if upstream else 0,
+                    item.get("published_at") or "")
             candidates.append((rank, item, None))
         return sorted(candidates, key=lambda candidate: candidate[0], reverse=True)
 
@@ -1064,20 +1106,43 @@ async def search_for(patient: str, query: str | None, limit: int = 3) -> tuple[l
 
     try:
         async with asyncio.timeout_at(deadline):
-            stored = stored_items(days)
-            await complete(ranked([item for item in stored if literal in _hay(item)] if literal else stored))
+            stored = _stored_search(now, days, year)
+            local = [item for item in stored if literal in _hay(item)] if literal else stored
+            if query and public_fallback:
+                public.update((item["item_id"], item) for item in local)
+            condition = prof.get("reported_condition") or (prof.get("condition") if prof["spec_id"] is None else None)
+            if not query and condition:
+                # Prioritize a recorded topic before spending the per-request relevance budget on a general feed.
+                targeted = [item for item in local if any(term in _hay(item) for term in terms)]
+                await complete(ranked(targeted))
+                if len(matches) < limit:
+                    try:
+                        found = _search_window(await adapter().search(condition, 30), now, days, None)
+                    except Unavailable:
+                        found = []
+                        unavailable = True
+                    upsert_items(found)
+                    await complete(ranked(found, upstream=True))
+            await complete(ranked(local))
             if len(matches) < limit:
                 if query:
-                    found = await adapter().search(query, 30)
+                    found = await adapter().search(phrase, 50 if year else 30)
                 else:
-                    found = await adapter().recent(clock.real.now() - timedelta(days=days), 30)
-                found = _in_window(found, clock.real.now(), days)
+                    found = await adapter().recent(now - timedelta(days=days), 30)
+                found = _search_window(found, now, days, year)
                 upsert_items(found)
-                await complete(ranked(found))
+                if query and public_fallback and found:
+                    public_fetched = True
+                    fetched = {item["item_id"]: item for item in found}
+                    public = fetched | {key: item for key, item in public.items() if key not in fetched}
+                await complete(ranked(found, upstream=bool(query)))
+
     except TimeoutError:
         timed_out = True
     except Unavailable:
         unavailable = True
+    if not matches and public and (not timed_out or public_fetched):
+        return news_tool_items(general_articles(public.values(), ranked=True)[:limit]), timed_out
     if unavailable and not (matches or timed_out):
         raise Unavailable("frontier search or rewrite unavailable")
     grouped = _patient_news((item for _, item, _, _ in matches.values()), prof["spec_id"])
@@ -1112,8 +1177,12 @@ async def personal_news(patient):
     if not has_context(prof, interests):
         return [], NEED_CONTEXT
     news = foryou_view(patient, prof=prof, interests=interests)
-    if not news:
-        await search_for(patient, None)
+    if len(news) < 3:
+        try:
+            await search_for(patient, None)
+        except Unavailable:
+            if not news:
+                raise
         news = foryou_view(patient, prof=prof, interests=interests)
     return news, None
 

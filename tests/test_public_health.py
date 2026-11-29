@@ -159,3 +159,40 @@ def test_foryou_waits_for_account_context(client, monkeypatch):
     assert [row["item_id"] for row in pushed] == ["fr:osimertinib"]
     assert checks and all(context["regimen"] == "奥希替尼" and any(fact["value"] == 7.9 for fact in context["facts"])
                           and interests == ["想了解奥希替尼治疗期间的复查"] for context, interests in checks)
+
+
+def test_prescreen_requires_recorded_condition_and_scopes_local_catalogue(client):
+    diabetes, _ = _enroll(client)
+    lung, _ = _enroll(client)
+    assert _lab(client, diabetes, "x_cyfra211", 3.2, "2026-11-16")["ok"]
+    missing = call(client, "trial_prescreen", headers=diabetes)
+    assert missing["data"]["reason"] == "condition_required" and missing["data"]["trials"] == []
+    assert _condition(client, diabetes, "other", condition_name="2型糖尿病", request_id="condition-diabetes")["ok"]
+    response = call(client, "trial_prescreen", headers=diabetes)["data"]
+    assert response["reason"] == "no_catalogue_trials"
+    assert response["trials"] == [] and response["matching_total"] == 0 and response["registry_search_url"]
+    assert _condition(client, lung, "nsclc_egfr_tki", request_id="condition-lung")["ok"]
+    result = call(client, "trial_prescreen", headers=lung)["data"]
+    assert result["trials"]
+    ids = {trial["trial_id"] for trial in result["trials"]}
+
+    # Registry labels in another language resolve to the same exact scope.
+    assert _condition(client, lung, "other", condition_name="非小细胞肺癌", request_id="condition-free-text")["ok"]
+    listed = call(client, "trial_prescreen", headers=lung)["data"]["trials"]
+    assert {trial["trial_id"] for trial in listed} == ids
+
+
+def test_non_spec_trajectory_plots_dated_hba1c_and_vitals(client, wall_clock):
+    wall_clock.set("2026-11-29T08:00:00+08:00")
+    headers, _ = _enroll(client)
+    assert _condition(client, headers, "other", condition_name="2型糖尿病", request_id="condition-trend")["ok"]
+    assert _lab(client, headers, "HbA1c", 7.9, "2026-11-12")["ok"]
+    assert _lab(client, headers, "HbA1c", 7.4, "2026-11-25")["ok"]
+    for day, weight in (("2026-11-12", 62.5), ("2026-11-25", 62.1)):
+        assert call(client, "ledger_add", {"point": "体重", "value": weight, "unit": "kg",
+                                           "observed_at": day, "request_id": f"weight-{day}"}, headers=headers)["ok"]
+    _page(client, headers, "trajectory")
+    data = client.get("/m/api/trajectory?include_peers=0").json()
+    assert data["ok"] and data["disease"] is None
+    trends = {entry["point"]: [fact["value"] for fact in entry["history"]] for entry in data["lab_trends"]}
+    assert trends == {"x_hba1c": [7.9, 7.4], "point_47": [62.5, 62.1]}

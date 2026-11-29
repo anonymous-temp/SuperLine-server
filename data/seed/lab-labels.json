@@ -15,7 +15,9 @@
       "uPSA",
       "ultrasensitive PSA",
       "ultra-sensitive PSA",
-      "high sensitivity PSA"
+      "high sensitivity PSA",
+      "total prostate-specific antigen",
+      "prostate-specific antigen"
     ],
     "x_fpsa": [
       "fPSA",
@@ -24,7 +26,8 @@
       "游离前列腺特异抗原",
       "游离前列腺特异性抗原",
       "free PSA",
-      "f-PSA"
+      "f-PSA",
+      "free prostate-specific antigen"
     ],
     "x_testosterone": [
       "睾酮(T)",
@@ -54,45 +57,60 @@
       "糖化血红蛋白A1c",
       "A1c",
       "HbA1C",
-      "GHb"
+      "GHb",
+      "hemoglobin A1c",
+      "glycated haemoglobin",
+      "glycated hemoglobin"
     ],
     "x_cea": [
       "CEA",
-      "癌胚抗原"
+      "癌胚抗原",
+      "carcinoembryonic antigen"
     ],
     "x_cyfra211": [
       "CYFRA21-1",
       "CYFRA 21-1",
       "细胞角蛋白19片段",
       "细胞角蛋白 19 片段",
-      "细胞角质蛋白19片段"
+      "细胞角质蛋白19片段",
+      "cytokeratin 19 fragment"
     ],
     "x_nse": [
       "NSE",
       "神经元特异性烯醇化酶",
-      "神经元特异烯醇化酶"
+      "神经元特异烯醇化酶",
+      "neuron-specific enolase"
     ],
     "x_wbc": [
       "WBC",
       "白细胞",
-      "白细胞计数"
+      "白细胞计数",
+      "white blood cell count",
+      "leukocyte count"
     ],
     "x_neut": [
       "NEUT#",
       "NEUT",
       "中性粒细胞计数",
       "中性粒细胞绝对值",
-      "中性粒细胞数"
+      "中性粒细胞数",
+      "ANC",
+      "absolute neutrophil count",
+      "neutrophil count"
     ],
     "x_hgb": [
       "HGB",
       "Hb",
-      "血红蛋白"
+      "血红蛋白",
+      "hemoglobin",
+      "haemoglobin"
     ],
     "x_plt": [
       "PLT",
       "血小板",
-      "血小板计数"
+      "血小板计数",
+      "platelet count",
+      "platelets"
     ],
     "x_leak_g": [
       "1小时尿垫试验漏尿量",
@@ -111,7 +129,9 @@
       "HDL-C",
       "高密度脂蛋白胆固醇",
       "HDL",
-      "高密度脂蛋白"
+      "高密度脂蛋白",
+      "HDL cholesterol",
+      "high-density lipoprotein cholesterol"
     ],
     "point_272": [
       "TC",
@@ -122,73 +142,91 @@
       "TG",
       "甘油三酯",
       "triglycerides",
-      "三酰甘油"
+      "三酰甘油",
+      "triglyceride"
     ],
     "point_274": [
       "apoB",
-      "载脂蛋白B"
+      "载脂蛋白B",
+      "apolipoprotein B"
     ],
     "point_275": [
       "LDL-C",
       "低密度脂蛋白胆固醇",
       "LDL",
-      "低密度脂蛋白"
+      "低密度脂蛋白",
+      "LDL cholesterol",
+      "low-density lipoprotein cholesterol"
     ],
     "point_276": [
       "apoA1",
-      "载脂蛋白A1"
+      "载脂蛋白A1",
+      "ApoA-I",
+      "apolipoprotein A1",
+      "apolipoprotein A-I"
     ],
     "point_277": [
       "AST",
       "谷草转氨酶",
       "天门冬氨酸氨基转移酶",
       "天冬氨酸氨基转移酶",
-      "GOT"
+      "GOT",
+      "aspartate aminotransferase"
     ],
     "point_278": [
       "ALT",
       "谷丙转氨酶",
       "丙氨酸氨基转移酶",
-      "GPT"
+      "GPT",
+      "alanine aminotransferase"
     ],
     "point_279": [
       "ALP",
-      "碱性磷酸酶"
+      "碱性磷酸酶",
+      "alkaline phosphatase"
     ],
     "point_280": [
       "TBIL",
-      "总胆红素"
+      "总胆红素",
+      "total bilirubin"
     ],
     "point_281": [
       "DBIL",
-      "直接胆红素"
+      "直接胆红素",
+      "direct bilirubin"
     ],
     "point_282": [
       "IBIL",
-      "间接胆红素"
+      "间接胆红素",
+      "indirect bilirubin"
     ],
     "point_283": [
       "TP",
-      "总蛋白"
+      "总蛋白",
+      "total protein"
     ],
     "point_284": [
       "ALB",
-      "白蛋白"
+      "白蛋白",
+      "albumin"
     ],
     "point_285": [
       "GLB",
-      "球蛋白"
+      "球蛋白",
+      "globulin"
     ],
     "point_286": [
       "A/G",
       "白蛋白/球蛋白比值",
       "白球比例",
       "白球比",
-      "白蛋白/球蛋白"
+      "白蛋白/球蛋白",
+      "albumin/globulin ratio"
     ],
     "point_287": [
       "TBA",
-      "总胆汁酸"
+      "总胆汁酸",
+      "total bile acids"
     ],
     "point_288": [
       "CR",
@@ -196,12 +234,15 @@
       "creatinine",
       "血肌酐",
       "CREA",
-      "SCr"
+      "SCr",
+      "serum creatinine"
     ],
     "point_289": [
       "UREA",
       "尿素",
-      "血尿素"
+      "血尿素",
+      "urea",
+      "blood urea"
     ],
     "point_290": [
       "UA",
@@ -216,18 +257,520 @@
       "谷氨酰转肽酶",
       "γ谷氨酰基转移酶",
       "γ-谷氨酰转移酶",
-      "r-GT"
+      "r-GT",
+      "gamma-glutamyl transferase",
+      "gamma-glutamyl transpeptidase"
     ],
     "point_499": [
       "BUN",
       "尿素氮",
-      "血尿素氮"
+      "血尿素氮",
+      "blood urea nitrogen",
+      "urea nitrogen"
     ],
     "point_487": [
       "eGFR",
       "GFR",
       "肾小球滤过率",
-      "估算肾小球滤过率"
+      "估算肾小球滤过率",
+      "estimated glomerular filtration rate"
+    ],
+    "x_systolic_bp": [
+      "收缩压",
+      "高压",
+      "SBP",
+      "systolic blood pressure",
+      "systolic BP"
+    ],
+    "x_diastolic_bp": [
+      "舒张压",
+      "低压",
+      "DBP",
+      "diastolic blood pressure",
+      "diastolic BP"
+    ],
+    "x_heart_rate": [
+      "心率",
+      "脉搏",
+      "脉率",
+      "HR",
+      "heart rate",
+      "pulse rate"
+    ],
+    "x_temperature": [
+      "体温",
+      "Temp",
+      "temperature",
+      "body temperature"
+    ],
+    "x_spo2": [
+      "血氧饱和度",
+      "脉搏血氧饱和度",
+      "指脉氧",
+      "血氧",
+      "SpO₂",
+      "oxygen saturation",
+      "pulse oxygen saturation"
+    ],
+    "point_47": [
+      "体重",
+      "WT",
+      "weight",
+      "body weight"
+    ],
+    "point_46": [
+      "身高",
+      "HT",
+      "height",
+      "body height"
+    ],
+    "point_109": [
+      "体重指数",
+      "身体质量指数",
+      "BMI",
+      "body mass index"
+    ],
+    "x_waist": [
+      "腰围",
+      "WC",
+      "waist",
+      "waist circumference"
+    ],
+    "x_postprandial_glucose": [
+      "餐后2小时血糖",
+      "餐后两小时血糖",
+      "餐后2h血糖",
+      "2小时餐后血糖",
+      "2hPG",
+      "2hPPG",
+      "2-hour postprandial glucose",
+      "2-hour postprandial blood glucose"
+    ],
+    "x_random_glucose": [
+      "随机血糖",
+      "随机葡萄糖",
+      "RPG",
+      "RBG",
+      "random glucose",
+      "random plasma glucose",
+      "random blood glucose"
+    ],
+    "x_cystatin_c": [
+      "胱抑素C",
+      "半胱氨酸蛋白酶抑制剂C",
+      "CysC",
+      "Cys-C",
+      "cystatin C"
+    ],
+    "x_potassium": [
+      "钾",
+      "血钾",
+      "K",
+      "K+",
+      "potassium"
+    ],
+    "x_sodium": [
+      "钠",
+      "血钠",
+      "Na",
+      "Na+",
+      "sodium"
+    ],
+    "x_chloride": [
+      "氯",
+      "氯离子",
+      "Cl",
+      "Cl-",
+      "chloride"
+    ],
+    "x_calcium": [
+      "钙",
+      "血钙",
+      "总钙",
+      "Ca",
+      "calcium",
+      "total calcium"
+    ],
+    "x_phosphate": [
+      "磷",
+      "血磷",
+      "无机磷",
+      "P",
+      "PHOS",
+      "phosphate",
+      "phosphorus"
+    ],
+    "x_magnesium": [
+      "镁",
+      "血镁",
+      "Mg",
+      "magnesium"
+    ],
+    "x_rbc": [
+      "红细胞",
+      "红细胞计数",
+      "RBC",
+      "red blood cell count",
+      "erythrocyte count"
+    ],
+    "x_hct": [
+      "红细胞压积",
+      "红细胞比容",
+      "血细胞比容",
+      "HCT",
+      "hematocrit",
+      "haematocrit"
+    ],
+    "x_mcv": [
+      "平均红细胞体积",
+      "MCV",
+      "mean corpuscular volume"
+    ],
+    "x_mch": [
+      "平均红细胞血红蛋白量",
+      "平均红细胞血红蛋白含量",
+      "MCH",
+      "mean corpuscular hemoglobin"
+    ],
+    "x_mchc": [
+      "平均红细胞血红蛋白浓度",
+      "MCHC",
+      "mean corpuscular hemoglobin concentration"
+    ],
+    "x_rdw_cv": [
+      "红细胞分布宽度变异系数",
+      "RDW",
+      "RDW-CV",
+      "red cell distribution width CV"
+    ],
+    "x_rdw_sd": [
+      "红细胞分布宽度标准差",
+      "RDW-SD",
+      "red cell distribution width SD"
+    ],
+    "x_mpv": [
+      "平均血小板体积",
+      "MPV",
+      "mean platelet volume"
+    ],
+    "x_pdw": [
+      "血小板分布宽度",
+      "PDW",
+      "platelet distribution width"
+    ],
+    "x_plateletcrit": [
+      "血小板压积",
+      "PCT(血常规)",
+      "plateletcrit"
+    ],
+    "x_plcr": [
+      "大血小板比率",
+      "P-LCR",
+      "platelet large cell ratio"
+    ],
+    "x_retic": [
+      "网织红细胞百分比",
+      "RET%",
+      "reticulocyte percentage"
+    ],
+    "x_retic_abs": [
+      "网织红细胞计数",
+      "网织红细胞绝对值",
+      "RET#",
+      "reticulocyte count"
+    ],
+    "x_neut_pct": [
+      "中性粒细胞百分比",
+      "中性粒细胞比例",
+      "NEUT%",
+      "neutrophil percentage"
+    ],
+    "x_lymph": [
+      "淋巴细胞计数",
+      "淋巴细胞绝对值",
+      "淋巴细胞数",
+      "LYMPH#",
+      "lymphocyte count",
+      "absolute lymphocyte count"
+    ],
+    "x_lymph_pct": [
+      "淋巴细胞百分比",
+      "淋巴细胞比例",
+      "LYMPH%",
+      "lymphocyte percentage"
+    ],
+    "x_mono": [
+      "单核细胞计数",
+      "单核细胞绝对值",
+      "单核细胞数",
+      "MONO#",
+      "monocyte count",
+      "absolute monocyte count"
+    ],
+    "x_mono_pct": [
+      "单核细胞百分比",
+      "单核细胞比例",
+      "MONO%",
+      "monocyte percentage"
+    ],
+    "x_eos": [
+      "嗜酸性粒细胞计数",
+      "嗜酸性粒细胞绝对值",
+      "嗜酸性粒细胞数",
+      "EOS#",
+      "eosinophil count",
+      "absolute eosinophil count"
+    ],
+    "x_eos_pct": [
+      "嗜酸性粒细胞百分比",
+      "嗜酸性粒细胞比例",
+      "EOS%",
+      "eosinophil percentage"
+    ],
+    "x_baso": [
+      "嗜碱性粒细胞计数",
+      "嗜碱性粒细胞绝对值",
+      "嗜碱性粒细胞数",
+      "BASO#",
+      "basophil count",
+      "absolute basophil count"
+    ],
+    "x_baso_pct": [
+      "嗜碱性粒细胞百分比",
+      "嗜碱性粒细胞比例",
+      "BASO%",
+      "basophil percentage"
+    ],
+    "x_tsh": [
+      "促甲状腺激素",
+      "促甲状腺素",
+      "TSH",
+      "thyroid-stimulating hormone",
+      "thyrotropin"
+    ],
+    "x_ft3": [
+      "游离三碘甲状腺原氨酸",
+      "游离三碘甲腺原氨酸",
+      "FT3",
+      "free triiodothyronine",
+      "free T3"
+    ],
+    "x_ft4": [
+      "游离甲状腺素",
+      "游离甲状腺激素",
+      "FT4",
+      "free thyroxine",
+      "free T4"
+    ],
+    "x_t3": [
+      "总三碘甲状腺原氨酸",
+      "三碘甲状腺原氨酸",
+      "T3",
+      "TT3",
+      "total triiodothyronine",
+      "total T3"
+    ],
+    "x_t4": [
+      "总甲状腺素",
+      "甲状腺素",
+      "T4",
+      "TT4",
+      "total thyroxine",
+      "total T4"
+    ],
+    "x_tpoab": [
+      "甲状腺过氧化物酶抗体",
+      "抗甲状腺过氧化物酶抗体",
+      "TPOAb",
+      "TPO-Ab",
+      "anti-TPO",
+      "thyroid peroxidase antibody"
+    ],
+    "x_tgab": [
+      "甲状腺球蛋白抗体",
+      "抗甲状腺球蛋白抗体",
+      "TgAb",
+      "Tg-Ab",
+      "anti-Tg",
+      "thyroglobulin antibody"
+    ],
+    "x_pt": [
+      "凝血酶原时间",
+      "PT",
+      "prothrombin time"
+    ],
+    "x_inr": [
+      "国际标准化比值",
+      "国际标准化比率",
+      "INR",
+      "international normalized ratio"
+    ],
+    "x_aptt": [
+      "活化部分凝血活酶时间",
+      "活化部分凝血酶原时间",
+      "APTT",
+      "activated partial thromboplastin time"
+    ],
+    "x_d_dimer": [
+      "D-二聚体",
+      "D二聚体",
+      "D-dimer",
+      "DD"
+    ],
+    "x_ctni": [
+      "心肌肌钙蛋白I",
+      "肌钙蛋白I",
+      "cTnI",
+      "hs-cTnI",
+      "cardiac troponin I"
+    ],
+    "x_ctnt": [
+      "心肌肌钙蛋白T",
+      "肌钙蛋白T",
+      "cTnT",
+      "hs-cTnT",
+      "cardiac troponin T"
+    ],
+    "x_ckmb": [
+      "肌酸激酶MB质量",
+      "肌酸激酶同工酶MB质量",
+      "CK-MB mass",
+      "CK-MB",
+      "creatine kinase MB mass"
+    ],
+    "x_ckmb_activity": [
+      "肌酸激酶MB活性",
+      "肌酸激酶同工酶MB",
+      "CK-MB activity",
+      "creatine kinase MB activity"
+    ],
+    "x_bnp": [
+      "B型利钠肽",
+      "脑钠肽",
+      "BNP",
+      "B-type natriuretic peptide"
+    ],
+    "x_ntprobnp": [
+      "N末端B型利钠肽原",
+      "N端脑钠肽前体",
+      "NT-proBNP",
+      "N-terminal pro-B-type natriuretic peptide"
+    ],
+    "x_crp": [
+      "C反应蛋白",
+      "C-反应蛋白",
+      "CRP",
+      "C-reactive protein"
+    ],
+    "x_hscrp": [
+      "超敏C反应蛋白",
+      "高敏C反应蛋白",
+      "hs-CRP",
+      "hsCRP",
+      "high sensitivity C-reactive protein"
+    ],
+    "x_pct": [
+      "降钙素原",
+      "PCT",
+      "procalcitonin"
+    ],
+    "x_esr": [
+      "红细胞沉降率",
+      "血沉",
+      "ESR",
+      "erythrocyte sedimentation rate"
+    ],
+    "x_afp": [
+      "甲胎蛋白",
+      "AFP",
+      "alpha-fetoprotein"
+    ],
+    "x_ca125": [
+      "糖类抗原125",
+      "癌抗原125",
+      "CA125",
+      "carbohydrate antigen 125",
+      "cancer antigen 125"
+    ],
+    "x_ca199": [
+      "糖类抗原19-9",
+      "癌抗原19-9",
+      "CA19-9",
+      "CA199",
+      "carbohydrate antigen 19-9",
+      "cancer antigen 19-9"
+    ],
+    "x_ca153": [
+      "糖类抗原15-3",
+      "癌抗原15-3",
+      "CA15-3",
+      "CA153",
+      "carbohydrate antigen 15-3",
+      "cancer antigen 15-3"
+    ],
+    "x_ca724": [
+      "糖类抗原72-4",
+      "癌抗原72-4",
+      "CA72-4",
+      "CA724",
+      "carbohydrate antigen 72-4",
+      "cancer antigen 72-4"
+    ],
+    "x_scc": [
+      "鳞状细胞癌抗原",
+      "鳞癌相关抗原",
+      "SCC",
+      "SCCA",
+      "squamous cell carcinoma antigen"
+    ],
+    "x_progrp": [
+      "胃泌素释放肽前体",
+      "ProGRP",
+      "pro-gastrin-releasing peptide"
+    ],
+    "x_urine_protein": [
+      "尿蛋白",
+      "尿总蛋白",
+      "UTP",
+      "urine protein",
+      "urinary protein"
+    ],
+    "x_acr": [
+      "尿白蛋白肌酐比",
+      "尿白蛋白/肌酐比",
+      "尿微量白蛋白肌酐比",
+      "ACR",
+      "UACR",
+      "urine albumin-to-creatinine ratio"
+    ],
+    "x_vitamin_d": [
+      "25羟维生素D",
+      "25-羟维生素D",
+      "维生素D",
+      "25(OH)D",
+      "25-hydroxyvitamin D",
+      "vitamin D"
+    ],
+    "x_ferritin": [
+      "铁蛋白",
+      "血清铁蛋白",
+      "SF",
+      "ferritin",
+      "serum ferritin"
+    ],
+    "x_b12": [
+      "维生素B12",
+      "B12",
+      "vitamin B12",
+      "cobalamin"
+    ],
+    "x_folate": [
+      "叶酸",
+      "血清叶酸",
+      "FOL",
+      "folate",
+      "serum folate",
+      "folic acid"
     ]
   },
   "assay_annotations": [
@@ -237,5 +780,661 @@
     "化学发光法",
     "酶法",
     "免疫比浊法"
-  ]
+  ],
+  "measurements": {
+    "x_systolic_bp": {
+      "kind": "vital",
+      "unit": "mmHg",
+      "unit_aliases": [
+        "毫米汞柱"
+      ]
+    },
+    "x_diastolic_bp": {
+      "kind": "vital",
+      "unit": "mmHg",
+      "unit_aliases": [
+        "毫米汞柱"
+      ]
+    },
+    "x_heart_rate": {
+      "kind": "vital",
+      "unit": "bpm",
+      "unit_aliases": [
+        "次/分",
+        "次/分钟",
+        "beats/min",
+        "beats per minute",
+        "/min"
+      ]
+    },
+    "x_temperature": {
+      "kind": "vital",
+      "unit": "°C",
+      "unit_aliases": [
+        "摄氏度",
+        "degC"
+      ]
+    },
+    "x_spo2": {
+      "kind": "vital",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "point_47": {
+      "kind": "vital",
+      "unit": "kg",
+      "unit_aliases": [
+        "千克",
+        "公斤"
+      ]
+    },
+    "point_46": {
+      "kind": "vital",
+      "unit": "m",
+      "unit_aliases": [
+        "米"
+      ],
+      "unit_divisors": {
+        "cm": 100,
+        "厘米": 100
+      }
+    },
+    "point_109": {
+      "kind": "vital",
+      "unit": "kg/m²",
+      "unit_aliases": [
+        "kg/m^2"
+      ]
+    },
+    "x_waist": {
+      "kind": "vital",
+      "unit": "cm",
+      "unit_aliases": [
+        "厘米"
+      ]
+    },
+    "x_glucose": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": [],
+      "unit_divisors": {
+        "mg/dL": 18
+      }
+    },
+    "point_409": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": [],
+      "unit_divisors": {
+        "mg/dL": 18
+      }
+    },
+    "x_postprandial_glucose": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": [],
+      "unit_divisors": {
+        "mg/dL": 18
+      }
+    },
+    "x_random_glucose": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": [],
+      "unit_divisors": {
+        "mg/dL": 18
+      }
+    },
+    "x_hba1c": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "point_271": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "point_272": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "point_273": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "point_274": {
+      "kind": "lab",
+      "unit": "g/L",
+      "unit_aliases": []
+    },
+    "point_275": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "point_276": {
+      "kind": "lab",
+      "unit": "g/L",
+      "unit_aliases": []
+    },
+    "point_277": {
+      "kind": "lab",
+      "unit": "U/L",
+      "unit_aliases": []
+    },
+    "point_278": {
+      "kind": "lab",
+      "unit": "U/L",
+      "unit_aliases": []
+    },
+    "point_279": {
+      "kind": "lab",
+      "unit": "U/L",
+      "unit_aliases": []
+    },
+    "point_280": {
+      "kind": "lab",
+      "unit": "umol/L",
+      "unit_aliases": []
+    },
+    "point_281": {
+      "kind": "lab",
+      "unit": "umol/L",
+      "unit_aliases": []
+    },
+    "point_282": {
+      "kind": "lab",
+      "unit": "umol/L",
+      "unit_aliases": []
+    },
+    "point_283": {
+      "kind": "lab",
+      "unit": "g/L",
+      "unit_aliases": []
+    },
+    "point_284": {
+      "kind": "lab",
+      "unit": "g/L",
+      "unit_aliases": []
+    },
+    "point_285": {
+      "kind": "lab",
+      "unit": "g/L",
+      "unit_aliases": []
+    },
+    "point_286": {
+      "kind": "lab",
+      "unit": "",
+      "unit_aliases": []
+    },
+    "point_287": {
+      "kind": "lab",
+      "unit": "umol/L",
+      "unit_aliases": []
+    },
+    "point_288": {
+      "kind": "lab",
+      "unit": "umol/L",
+      "unit_aliases": []
+    },
+    "point_289": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "point_290": {
+      "kind": "lab",
+      "unit": "umol/L",
+      "unit_aliases": []
+    },
+    "point_498": {
+      "kind": "lab",
+      "unit": "U/L",
+      "unit_aliases": []
+    },
+    "point_499": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "point_487": {
+      "kind": "lab",
+      "unit": "mL/min/1.73m²",
+      "unit_aliases": [
+        "mL/(min·1.73m²)",
+        "mL/min/1.73m^2"
+      ]
+    },
+    "x_cystatin_c": {
+      "kind": "lab",
+      "unit": "mg/L",
+      "unit_aliases": []
+    },
+    "x_potassium": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "x_sodium": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "x_chloride": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "x_calcium": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "x_phosphate": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "x_magnesium": {
+      "kind": "lab",
+      "unit": "mmol/L",
+      "unit_aliases": []
+    },
+    "x_wbc": {
+      "kind": "lab",
+      "unit": "×10⁹/L",
+      "unit_aliases": []
+    },
+    "x_neut": {
+      "kind": "lab",
+      "unit": "×10⁹/L",
+      "unit_aliases": []
+    },
+    "x_hgb": {
+      "kind": "lab",
+      "unit": "g/L",
+      "unit_aliases": []
+    },
+    "x_plt": {
+      "kind": "lab",
+      "unit": "×10⁹/L",
+      "unit_aliases": []
+    },
+    "x_rbc": {
+      "kind": "lab",
+      "unit": "×10¹²/L",
+      "unit_aliases": []
+    },
+    "x_hct": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_mcv": {
+      "kind": "lab",
+      "unit": "fL",
+      "unit_aliases": []
+    },
+    "x_mch": {
+      "kind": "lab",
+      "unit": "pg",
+      "unit_aliases": []
+    },
+    "x_mchc": {
+      "kind": "lab",
+      "unit": "g/L",
+      "unit_aliases": []
+    },
+    "x_rdw_cv": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_rdw_sd": {
+      "kind": "lab",
+      "unit": "fL",
+      "unit_aliases": []
+    },
+    "x_mpv": {
+      "kind": "lab",
+      "unit": "fL",
+      "unit_aliases": []
+    },
+    "x_pdw": {
+      "kind": "lab",
+      "unit": "fL",
+      "unit_aliases": []
+    },
+    "x_plateletcrit": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_plcr": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_retic": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_retic_abs": {
+      "kind": "lab",
+      "unit": "×10⁹/L",
+      "unit_aliases": []
+    },
+    "x_neut_pct": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_lymph": {
+      "kind": "lab",
+      "unit": "×10⁹/L",
+      "unit_aliases": []
+    },
+    "x_lymph_pct": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_mono": {
+      "kind": "lab",
+      "unit": "×10⁹/L",
+      "unit_aliases": []
+    },
+    "x_mono_pct": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_eos": {
+      "kind": "lab",
+      "unit": "×10⁹/L",
+      "unit_aliases": []
+    },
+    "x_eos_pct": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_baso": {
+      "kind": "lab",
+      "unit": "×10⁹/L",
+      "unit_aliases": []
+    },
+    "x_baso_pct": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_tsh": {
+      "kind": "lab",
+      "unit": "mIU/L",
+      "unit_aliases": [
+        "μIU/mL"
+      ]
+    },
+    "x_ft3": {
+      "kind": "lab",
+      "unit": "pmol/L",
+      "unit_aliases": []
+    },
+    "x_ft4": {
+      "kind": "lab",
+      "unit": "pmol/L",
+      "unit_aliases": []
+    },
+    "x_t3": {
+      "kind": "lab",
+      "unit": "nmol/L",
+      "unit_aliases": []
+    },
+    "x_t4": {
+      "kind": "lab",
+      "unit": "nmol/L",
+      "unit_aliases": []
+    },
+    "x_tpoab": {
+      "kind": "lab",
+      "unit": "IU/mL",
+      "unit_aliases": []
+    },
+    "x_tgab": {
+      "kind": "lab",
+      "unit": "IU/mL",
+      "unit_aliases": []
+    },
+    "x_pt": {
+      "kind": "lab",
+      "unit": "s",
+      "unit_aliases": [
+        "秒",
+        "sec"
+      ]
+    },
+    "x_inr": {
+      "kind": "lab",
+      "unit": "",
+      "unit_aliases": []
+    },
+    "x_aptt": {
+      "kind": "lab",
+      "unit": "s",
+      "unit_aliases": [
+        "秒",
+        "sec"
+      ]
+    },
+    "x_d_dimer": {
+      "kind": "lab",
+      "unit": "mg/L FEU",
+      "unit_aliases": [
+        "μg/mL FEU"
+      ]
+    },
+    "x_ctni": {
+      "kind": "lab",
+      "unit": "ng/L",
+      "unit_aliases": []
+    },
+    "x_ctnt": {
+      "kind": "lab",
+      "unit": "ng/L",
+      "unit_aliases": []
+    },
+    "x_ckmb": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_ckmb_activity": {
+      "kind": "lab",
+      "unit": "U/L",
+      "unit_aliases": []
+    },
+    "x_bnp": {
+      "kind": "lab",
+      "unit": "pg/mL",
+      "unit_aliases": []
+    },
+    "x_ntprobnp": {
+      "kind": "lab",
+      "unit": "pg/mL",
+      "unit_aliases": []
+    },
+    "x_crp": {
+      "kind": "lab",
+      "unit": "mg/L",
+      "unit_aliases": []
+    },
+    "x_hscrp": {
+      "kind": "lab",
+      "unit": "mg/L",
+      "unit_aliases": []
+    },
+    "x_pct": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_esr": {
+      "kind": "lab",
+      "unit": "mm/h",
+      "unit_aliases": []
+    },
+    "x_tpsa": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_fpsa": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_testosterone": {
+      "kind": "lab",
+      "unit": "nmol/L",
+      "unit_aliases": []
+    },
+    "x_cea": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_cyfra211": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_nse": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_afp": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_ca125": {
+      "kind": "lab",
+      "unit": "U/mL",
+      "unit_aliases": []
+    },
+    "x_ca199": {
+      "kind": "lab",
+      "unit": "U/mL",
+      "unit_aliases": []
+    },
+    "x_ca153": {
+      "kind": "lab",
+      "unit": "U/mL",
+      "unit_aliases": []
+    },
+    "x_ca724": {
+      "kind": "lab",
+      "unit": "U/mL",
+      "unit_aliases": []
+    },
+    "x_scc": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_progrp": {
+      "kind": "lab",
+      "unit": "pg/mL",
+      "unit_aliases": []
+    },
+    "x_urine_protein": {
+      "kind": "lab",
+      "unit": "mg/L",
+      "unit_aliases": []
+    },
+    "x_acr": {
+      "kind": "lab",
+      "unit": "mg/g",
+      "unit_aliases": []
+    },
+    "x_vitamin_d": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "x_ferritin": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": [
+        "μg/L"
+      ]
+    },
+    "x_b12": {
+      "kind": "lab",
+      "unit": "pg/mL",
+      "unit_aliases": []
+    },
+    "x_folate": {
+      "kind": "lab",
+      "unit": "ng/mL",
+      "unit_aliases": []
+    },
+    "point_270": {
+      "kind": "lab",
+      "unit": "%",
+      "unit_aliases": []
+    },
+    "x_leak_g": {
+      "kind": "lab",
+      "unit": "g",
+      "unit_aliases": [
+        "克"
+      ]
+    }
+  },
+  "paired_measurements": {
+    "x_blood_pressure": {
+      "aliases": [
+        "血压",
+        "BP",
+        "blood pressure"
+      ],
+      "points": [
+        "x_systolic_bp",
+        "x_diastolic_bp"
+      ]
+    }
+  },
+  "unit_qualified_labels": {
+    "PCT": [
+      "x_pct",
+      "x_plateletcrit"
+    ],
+    "NEUT": [
+      "x_neut",
+      "x_neut_pct"
+    ],
+    "LYMPH": [
+      "x_lymph",
+      "x_lymph_pct"
+    ],
+    "MONO": [
+      "x_mono",
+      "x_mono_pct"
+    ],
+    "EOS": [
+      "x_eos",
+      "x_eos_pct"
+    ],
+    "BASO": [
+      "x_baso",
+      "x_baso_pct"
+    ]
+  }
 }

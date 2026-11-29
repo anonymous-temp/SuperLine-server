@@ -227,3 +227,75 @@ async def test_kb_deadline_reports_timeout(monkeypatch, handler, args):
     print(f"{handler.__name__} timeout={elapsed:.3f}s")
     assert elapsed < .5 and error.value.code == "unavailable" and error.value.retry
     assert "太慢" in str(error.value)
+
+
+async def test_calendar_year_search_uses_platform_relevance_without_its_month_filter(feed, monkeypatch, wall_clock):
+    from superline import clock, profile
+
+    wall_clock.set("2026-11-29T08:00:00+08:00")
+
+    patient = "P400001"
+    profile.put(patient, "condition", {"spec_id": "other", "condition_name": "2型糖尿病"}, "patient_report")
+    now = clock.real.now()
+    clock_date = now.replace(month=1, day=10)
+    queries = []
+
+    def platform(request):
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"data": {}})
+        queries.append(dict(request.url.params))
+        rows = [
+            {"id": "old-year", "titleZh": "降糖新药的临床结果", "publishedAt": clock_date.replace(year=now.year - 1).isoformat()},
+            {"id": "new-drug", "titleZh": "2型糖尿病新药的临床结果", "publishedAt": clock_date.isoformat()},
+        ]
+        return httpx.Response(200, json={"data": {"items": [
+            {**row, "url": f"https://example.test/{row['id']}", "source": {"name": "研究期刊"}} for row in rows
+        ]}})
+
+    async def no_personal_fit(*args):
+        return None
+
+    adapter = frontier.PlatformAdapter(
+        transport=httpx.MockTransport(platform),
+        account={"base": "https://platform.example.test", "username": "svc", "password": "test"})
+    monkeypatch.setattr(frontier, "_adapter_override", adapter)
+    monkeypatch.setattr(frontier, "_search_rewrite", no_personal_fit)
+    try:
+        result = await news.news_search(ToolContext(patient, None, None), {"query": f"2型糖尿病 新药 {now.year}"})
+    finally:
+        await adapter.aclose()
+    article, = result["data"]["items"]
+    assert article["item_id"] == "fr:new-drug" and article["personalized"] is False
+    assert article["source"]["date"] == clock_date.date().isoformat()
+    assert queries == [{"view": "all", "by": "published", "limit": "50", "q": "2型糖尿病 新药", "sort": "relevance"}]
+
+
+async def test_free_text_condition_backfills_personal_feed_after_one_cached_hit(feed, monkeypatch):
+    from superline import profile
+
+    patient = "P400001"
+    profile.put(patient, "condition", {"spec_id": "other", "condition_name": "2型糖尿病"}, "patient_report")
+    prof = frontier.profile_for(patient)
+    base = {**feed["fr:a06"], "summary": "对照研究公布了药物试验的随访结果。", "tags": ["prostatic-neoplasms"]}
+    old = {**base, "item_id": "fr:cached-diabetes", "url": "https://example.test/cached", "title": "2型糖尿病登记数据发布"}
+    new = {**base, "item_id": "fr:diabetes", "url": "https://example.test/diabetes", "title": "治疗2型糖尿病的临床研究"}
+    queries = []
+
+    class Search:
+        async def search(self, query, limit):
+            queries.append(query)
+            return [new]
+
+        async def recent(self, since, limit):
+            return []
+
+    model_calls, _ = model(monkeypatch)
+    monkeypatch.setattr(frontier, "_adapter_override", Search())
+    monkeypatch.setattr(frontier, "_interest_cache", {patient: (frontier.time.time(), [])})
+    frontier.upsert_items([old])
+    await frontier.llm_check(old, prof, [])
+    result = await news.news_for_me(ToolContext(patient, None, None), {})
+    assert {article["item_id"] for article in result["data"]["items"]} == {"fr:cached-diabetes", "fr:diabetes"}
+    assert queries == ["2型糖尿病"]
+    assert any(check and "随访背景：2型糖尿病" in prompt and new["title"] in prompt for check, prompt in model_calls)
+    assert frontier.foryou_view("P400002") == []

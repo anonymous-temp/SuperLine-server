@@ -9,6 +9,22 @@
     "zh": "肺癌",
     "en": "Lung"
   },
+  "trial_condition_aliases": [
+    "Carcinoma, Non-Small-Cell Lung",
+    "Locally Advanced or Metastatic Non-small Cell Lung Cancer",
+    "Lung Cancer",
+    "Lung Cancer (Diagnosis)",
+    "NSCLC (Non-small Cell Lung Cancer)",
+    "Non-Small Cell Lung Cancer (NSCLC)",
+    "Non-small Cell Lung Cancer (NSCLC)",
+    "肺癌",
+    "非小细胞肺癌",
+    "肺腺癌",
+    "Non-small cell lung cancer",
+    "NSCLC",
+    "EGFR-mutant non-small cell lung cancer",
+    "EGFR-mutated non-small cell lung cancer"
+  ],
   "identify": {
     "note": "Ledger or cohort points that this condition records, with weights; the best score at or above min_score names the disease.",
     "min_score": 3,

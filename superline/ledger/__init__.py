@@ -13,6 +13,7 @@ SOURCES = {"seed", "sim", "checkin", "scale", "lab", "doc", "booking", "medicati
 GROUPS = {
     "continence": {"continence", "pad", "iciq", "epic", "pfmt"},
     "labs": {"lab", "labs"},
+    "vitals": {"vitals"},
     "drugs": {"drug", "drugs"},
     "scales": {"iciq", "epic", "ssrs", "pfmt", "pad"},
     "visits": {"visit", "visits"},
@@ -24,6 +25,7 @@ LAB_GROUPS = {"lab", "labs"}
 LAB_POINTS = {"x_leak_g", "point_409", "point_637", "point_638"} | {
     key for key, point in points.ALL.items() if point.group in LAB_GROUPS
 }
+VITAL_POINTS = {key for key, meta in points.CLINICAL_LABELS["measurements"].items() if meta["kind"] == "vital"}
 SOURCE_LABELS = {"patient_report": "你说的", "lab": "化验单", "sim_hospital": HOSPITAL_DIRECTORY["name"]}
 log = logging.getLogger(__name__)
 _delivery_lock = Lock()
@@ -135,7 +137,12 @@ def facts(patient, point=None, since=None, until=None, status="active", *, group
     if group and group != "all":
         if group not in GROUPS:
             raise RuleError("invalid_argument", "这一项记不了分组")
-        keys = sorted(LAB_POINTS) if group == "labs" else [key for key, info in points.ALL.items() if info.group in GROUPS[group]]
+        if group == "labs":
+            keys = sorted(LAB_POINTS)
+        elif group == "vitals":
+            keys = sorted(VITAL_POINTS)
+        else:
+            keys = [key for key, info in points.ALL.items() if info.group in GROUPS[group]]
         clauses.append(f"point IN ({','.join('?' for _ in keys)})")
         values.extend(keys)
     _date_filters(clauses, values, since, until)
