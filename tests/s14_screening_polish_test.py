@@ -79,12 +79,17 @@ def test_screening_plain_mentions_missing_information_once():
 
 
 def test_foryou_uses_assessments_and_keeps_unscreened_trials_unknown(client):
+    # The page lists trials for a recorded condition only, like the chat's trial_prescreen.
+    from superline import profile as _profile
+    _profile.put("P000043", "condition", {"spec_id": "prostate_post_rp", "condition_name": "前列腺癌"}, "patient_report")
     url = urlsplit(client.get("/app/v1/page-link", params={"page": "foryou"}, headers=DEVICE).json()["url"])
     assert client.get(f"{url.path}?{url.query}").is_success
     cards = client.get("/m/api/foryou?all=trials").json()["trials"]
     visible = {card["trial_id"] for card in cards}
-    assert next(card for card in cards if card["trial_id"] == "NCT05067101")["fit_status"] == "unknown"
+    # A bladder-cancer trial is not offered to a prostate patient (it was, before the page used the condition).
+    assert "NCT05067101" not in visible
     assert {"NCT04972669", "NCT07324798"} <= visible
+    assert all(card["fit_status"] in {"possible", "unknown"} for card in cards)
     assert trials_v2.catalogue().get("NCT05067101")["conditions"] == ["Bladder Cancer"]
     assert call(client, "trial_match_result", {"trial_id": "NCT05067101"})["data"]["trial"]["trial_id"] == "NCT05067101"
     facts = screening.facts_for("P000043")

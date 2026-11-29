@@ -52,17 +52,20 @@ def test_nonrecruiting_trial_cannot_look_eligible(recruiting):
 
 
 def test_foryou_default_limits_relevance_and_more(client, monkeypatch):
+    # The page lists trials for a recorded condition only, like the chat's trial_prescreen.
+    from superline import profile as _profile
+    _profile.put("P000043", "condition", {"spec_id": "prostate_post_rp", "condition_name": "前列腺癌"}, "patient_report")
     from superline.integrations import trials_v2
 
     titles = ["盆底肌训练", "尿垫记录", "复查 PSA", "术后控尿"]
     for n, topic in enumerate(titles):
         trials_v2.catalogue().upsert([{"trial_id": f"NCT9000000{n}", "title_zh": f"前列腺癌术后{topic}研究",
-                                      "recruiting": "RECRUITING", "relevance_tier": "A"}])
+                                      "recruiting": "RECRUITING", "relevance_tier": "A", "conditions": ["prostate_cancer"]}])
     trials_v2.catalogue().upsert([
-        {"trial_id": "NCT90000004", "title_zh": "前列腺癌术后控尿复查", "recruiting": "ACTIVE_NOT_RECRUITING",
+        {"trial_id": "NCT90000004", "title_zh": "前列腺癌术后控尿复查", "recruiting": "ACTIVE_NOT_RECRUITING", "conditions": ["prostate_cancer"],
          "relevance_tier": "A"},
         {"trial_id": "NCT90000005", "title_zh": "转移性去势抵抗性前列腺癌术后复查",
-         "recruiting": "RECRUITING", "relevance_tier": "A"},
+         "recruiting": "RECRUITING", "relevance_tier": "A", "conditions": ["prostate_cancer"]},
     ])
     frontier.upsert_items([{
         "item_id": f"fr:uxs{n}", "title": f"前列腺癌术后{topic}", "published_at": "2026-11-16T10:00:00+08:00",

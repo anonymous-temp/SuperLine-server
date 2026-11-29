@@ -32,7 +32,8 @@ def app(tmp_path, monkeypatch):
         return NEWS, None
 
     monkeypatch.setattr(frontier, "personal_news", relevant_news)
-    monkeypatch.setattr(trials, "trials_view", lambda patient: {"trials": TRIALS, "notice": "能不能参加，最后由研究医生定"})
+    monkeypatch.setattr(trials, "trials_view", lambda patient, **kw: {"trials": TRIALS, "notice": "能不能参加，最后由研究医生定"})
+    monkeypatch.setattr(pages.trials_catalogue, "patient_conditions", lambda patient: {"prostate_cancer"})
     return Starlette(routes=pages.routes())
 
 

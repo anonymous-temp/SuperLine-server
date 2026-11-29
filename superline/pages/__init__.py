@@ -16,6 +16,7 @@ from ..appapi.auth import PRIVATE
 from ..config import ROOT
 from ..integrations import frontier
 from ..medical.patient_copy import display_value
+from ..integrations import trials_catalogue
 from ..tools import memory, memory_groups, memory_items, trials
 from ..integrations.trials_v2.view import recruiting_now
 
@@ -118,7 +119,8 @@ async def trajectory_data(request):
         problems["history"] = unavailable("以前的指标记录暂时打不开。")
     try:
         timeline = ledger.timeline(patient, as_of=now.isoformat())
-        tasks = task_list(timeline)
+        tasks = task_list(timeline) + appointment_tasks(patient, now)
+        tasks.sort(key=lambda item: (item["done"], item["date"] or "", item["time"] or ""))
     except Exception:
         log.exception("patient trajectory tasks unavailable")
         tasks, problems["tasks"] = [], unavailable("要办的事暂时打不开。")
@@ -153,6 +155,20 @@ async def trajectory_peers(request):
     problems = {}
     peers = await peer_comparison(patient, problems)
     return data_response(request, {"ok": not problems, "patient": patient, "peers": peers, "errors": problems})
+
+
+def appointment_tasks(patient, now):
+    """Visits the person booked with their own hospital (appointment_record) are upcoming tasks too."""
+    from ..tools import appointments
+
+    out = []
+    for row in appointments.upcoming(patient, now.date()):
+        purpose = row["purpose"]
+        label = purpose if len(purpose) <= 30 else purpose[:29] + "…"
+        detail = " · ".join(filter(None, (row["department"], row["doctor"], row["place"])))
+        out.append({"id": f"appointment:{row['id']}", "kind": "clinic", "label": label, "date": row["date"],
+                    "time": row["time"], "detail": detail, "done": False, "status": "booked"})
+    return out
 
 
 def task_list(timeline):
@@ -388,7 +404,9 @@ async def foryou_data(request):
         log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("新进展暂时打不开。")
     try:
-        trial_result = {"trials": []} if news_empty else trials.trials_view(patient)
+        # The same condition filter as the chat's trial_prescreen: no recorded condition, no trial list.
+        conditions = trials_catalogue.patient_conditions(patient)
+        trial_result = {"trials": []} if news_empty or not conditions else trials.trials_view(patient, conditions=conditions)
         # Fit to the patient is the per-patient screening's verdict (fit_status), not a keyword match on the title.
         trial_items = [item for item in trial_result["trials"] if recruiting_now(item.get("recruiting"))
                        and item["fit_status"] in {"possible", "unknown"}]

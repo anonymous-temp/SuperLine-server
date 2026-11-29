@@ -21,3 +21,16 @@ async def test_long_memory_is_grouped_in_one_view(tmp_db, monkeypatch):
     calls.clear()
     await memory_groups.assign("P400777", items)
     assert calls == []  # Cached by text.
+
+
+def test_recorded_appointments_are_upcoming_tasks_on_the_trajectory_page(tmp_db):
+    from datetime import date, datetime
+    from superline import pages
+    from superline.tools import appointments
+
+    appointments.record("P400778", {"date": "2026-12-17", "time": "07:40", "place": "临江医院医技楼", "department": "放射科",
+                                    "purpose": "胸腹部增强 CT，同时抽血查 CEA、CYFRA21-1、NSE、血常规和肝肾功能", "request_id": "r22-appt-0001"})
+    (task,) = pages.appointment_tasks("P400778", datetime(2026, 11, 29, 20, 0))
+    assert task["kind"] == "clinic" and not task["done"] and task["date"] == "2026-12-17" and task["time"] == "07:40"
+    assert task["label"].endswith("…") and len(task["label"]) == 30 and "放射科" in task["detail"]
+    assert pages.appointment_tasks("P400778", datetime(2026, 12, 18, 8, 0)) == []

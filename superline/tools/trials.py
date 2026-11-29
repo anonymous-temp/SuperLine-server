@@ -521,7 +521,9 @@ def _condition_codes(patient, disease):
     from ..wm import recorded_disease_id, specs
 
     disease = disease or recorded_disease_id(patient)
-    return specs.get(disease).raw.get("trial_conditions", ()) if disease else ()
+    codes = specs.get(disease).raw.get("trial_conditions", ()) if disease else ()
+    # A spec without its own trial codes uses the person's recorded condition, as the patient pages do.
+    return codes or tuple(cat.patient_conditions(patient) or ())
 
 
 def orbit_trials(patient: str, limit: int = 8, *, disease=None) -> list[dict]:
