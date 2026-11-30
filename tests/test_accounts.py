@@ -216,3 +216,16 @@ def test_legacy_hash_remains_usable_after_first_read_and_key_is_private(client):
     result = client.post(RECOVER, headers=new, json={"recovery_code": original})
     assert result.status_code == 200 and result.json()["patient_id"] == enrolled["patient_id"]
     assert client.post(RECOVER, headers=device(), json={"recovery_code": current}).status_code == 401
+
+
+def test_bootstrap_sends_voice_only_to_builds_that_handle_it(client):
+    headers = device()
+    assert client.post(ENROLL, headers=headers).status_code == 201
+    old = client.get(BOOTSTRAP, headers=headers).json()
+    assert "voice" not in old and old["medical_layer"]["enabled"] in (True, False)
+    for build, sent in (("103", False), ("104", True), ("105", True), ("abc", False)):
+        body = client.get(BOOTSTRAP, headers={**headers, "X-SuperLine-Build": build}).json()
+        assert ("voice" in body) is sent, build
+    assert client.get(BOOTSTRAP, headers={**headers, "X-SuperLine-Build": "104"}).json()["voice"]["realtime_url"].endswith(
+        "/inputbase/voice-input/realtime")
+

@@ -108,6 +108,17 @@ async def shutdown():
     await drain_clock_replay()
 
 
+# Installed 1.0.2 and 1.0.3 crash a few seconds after launch when the voice block is present on a phone that has a speech
+# engine (a Compose fault in the voice-call button, fixed in build 104). Those builds send no build number; 1.0.4 and later
+# send X-SuperLine-Build. Without the voice block the old builds stay open (without voice) long enough to update.
+VOICE_MIN_BUILD = 104
+
+
+def app_build(request):
+    value = request.headers.get("x-superline-build", "")
+    return int(value) if value.isdigit() and len(value) <= 6 else 0
+
+
 def bootstrap_clock(stamp):
     return {"mode": "real", "server_time": clock.real.iso(stamp), "today": stamp.date().isoformat(),
             "date_table": date_table(stamp.date()), "tz": clock.WALL_TZ.key}
@@ -123,6 +134,8 @@ async def bootstrap(request):
     base = CONFIG.public_base_for(request)
     api_base = CONFIG.app_api_base or request.scope.get("superline.request_base") or str(request.base_url).rstrip("/")
     fields = bootstrap_fields(base, patient)
+    if app_build(request) < VOICE_MIN_BUILD:
+        fields.pop("voice", None)
     persona = persona_for(patient)
     record = profile.get(patient)
     fields["medical_layer"] = {**fields["medical_layer"], "persona": persona}
