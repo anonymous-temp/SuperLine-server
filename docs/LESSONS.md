@@ -101,4 +101,4 @@
     - 原因：不带 `-PsuperlineBaseUrl` 等参数时，编出来的是上游变体：有 Mika 推广卡、用手机自带语音识别、要自己配模型。红米上「语音搜索不再支持」的弹窗就是手机自带识别服务弹的。
     - 以后：README 写明编译命令；不带参数时打调试包会直接报错，确实要原版时加 `-PdevInstall`。
 31. **Mika 的推广卡（GitHub 点 star、关注作者小红书、总结 Mika 内测群）只在托管模式下隐藏；GitHub 上的 README 还是 Mika 的。**
-    - 以后：上游的推广在所有构建里都关掉（`Product.UPSTREAM_PROMOS`）。仓库首页是 SuperLine 自己的说明。
+    - 以后：上游的推广在所有构建里都关掉（`Product.UPSTREAM_PROMOS`）。仓库首页是 SuperLine 自己的说明（`.github/README.md`，GitHub 优先显示它；根目录的 README 归上游，有上游的测试管着）。

@@ -72,3 +72,8 @@ def test_bootstrap_route_matches_v2_schema(monkeypatch):
     payload = reply.json()
     validator("bootstrap.v2").validate(payload)
     assert payload["assistant"]["persona_prompt"] == payload["medical_layer"]["persona"]
+    # Builds below 104 get no voice block (they crash with it); 104 and later do.
+    assert "voice" not in payload
+    current = client.get("/app/v1/bootstrap", headers={"Authorization": "Bearer m1-test-device", "X-SuperLine-Build": "104"}).json()
+    validator("bootstrap.v2").validate(current)
+    assert current["voice"]["realtime_url"].endswith("/inputbase/voice-input/realtime")
