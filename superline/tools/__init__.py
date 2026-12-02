@@ -55,11 +55,12 @@ def init():
 
 
 def _import_extensions():
+    from .. import course_map
     from . import memory, news, trials, web
     for group in (records, care, schedule, knowledge, overview):
         for name, handler in group.HANDLERS.items():
             register(name, handler)
-    for group in (memory, news, trials, web):
+    for group in (memory, news, trials, web, course_map):
         for name, handler in group.HANDLERS.items():
             registry.register(name, handler)
     if HANDLERS.keys() != SCHEMAS.keys():
@@ -291,8 +292,16 @@ async def call_tool(request, params):
         log.exception("tool handler failed")
         body = _envelope({"error": {"code": "internal", "message": "没办成，等会儿再试。", "retry": False}}, warnings)
     _record(request, name if isinstance(name, str) else "", req, reason, body["ok"], started)
-    model_body = _without_model_metadata(body) if name in {"status_read", "forecast", "peers_compare", "baseline", "sched_rollout"} else body
-    return {"content": [{"type": "text", "text": _json(model_body)}], "structuredContent": body, "isError": not body["ok"]}
+    return {"content": [{"type": "text", "text": _json(model_text(name, body))}], "structuredContent": body,
+            "isError": not body["ok"]}
+
+
+def model_text(name, body):
+    """The copy of a result the model reads. The course map leaves out its curves, recorded series and page actions."""
+    if name == "course_map":
+        from ..course_map import model_view
+        return model_view(body)
+    return _without_model_metadata(body) if name in {"status_read", "forecast", "peers_compare", "baseline", "sched_rollout"} else body
 
 
 def _reject_constant(value):

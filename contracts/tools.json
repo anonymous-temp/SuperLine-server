@@ -522,10 +522,28 @@
    }
   },
   {
+   "name": "course_map",
+   "title": "病程路线图",
+   "group": "care",
+   "description": "现查病程路线图：走过的几站（本人记录）、现在（参考模型按记录估计的状态和几个时间点的概率）、下一站（下次复查的日子、提前复查的提醒线、已约的安排）和岔路（病程变了怎么办：指南里的做法带出处、正在招人的试验、可以问医生的问题）。问接下来会怎样、下次查什么、什么时候该提前去时先用它。数字只照结果说，说清是按什么算的估计，不承诺结果；missing 里列的是缺的资料，缺哪项就问哪项；治疗决定由医生做。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "病程路线图",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true
+   }
+  },
+  {
    "name": "forecast",
    "title": "轨迹推演",
    "group": "care",
-   "description": "用已记录的病种和所需数据推演病程。先用 condition_record 保存本人提供的病情和治疗，再用 ledger_add 保存化验。缺哪项就问哪项。解读时区分已记录的事实和未来情景，不承诺结果；治疗决定由医生做。",
+   "description": "按周推演一项指标往后几周的数值，可比较情景。问“接下来会怎样、下次查什么、什么时候该提前去”时先用 course_map；用户要看某项指标往后几周的数值或比较做法时才用本工具。用已记录的病种和所需数据推演病程。先用 condition_record 保存本人提供的病情和治疗，再用 ledger_add 保存化验。缺哪项就问哪项。解读时区分已记录的事实和未来情景，不承诺结果；治疗决定由医生做。",
    "inputSchema": {
     "type": "object",
     "properties": {
