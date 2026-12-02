@@ -63,7 +63,7 @@ Refusals carry a stable `reason`, often a display-ready Chinese `error`, and `Re
 | `GET /app/v1/auth/methods` | No token. `{login: {sms: bool, recovery_code: true}}`. Bootstrap carries the same `login` object. `sms` is false until a text-message provider is configured; the app then shows the 1.0.5 first-run page. |
 | `POST /app/v1/enroll` | `{}` → 201 `{patient_id, recovery_code}` for a new account; 200 `{patient_id}` when this token already has one. |
 | `POST /app/v1/recover` | `{recovery_code}` → `{patient_id, recovery_code}` (the code rotates); the account moves to this token. |
-| `GET` / `POST /app/v1/account/recovery-code` | Read the current code (no side effect) / rotate it. |
+| `GET` / `POST /app/v1/account/recovery-code` | Read the current code (made once if the account has none) / rotate it. |
 | `POST /app/v1/auth/sms/send` | `{phone}` → 200 `{sent: true, resend_after: 60, expires_in: 300}`. Texts a six-digit code. The reply is the same whether or not the number has an account. |
 | `POST /app/v1/auth/sms/verify` | `{phone, code}` → `{patient_id, phone: "154****0001"}`. See below. |
 | `GET /app/v1/account/phone` | `{phone: "154****0001"}` or `{phone: null}`. |
