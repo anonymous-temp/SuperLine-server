@@ -138,6 +138,7 @@ def bootstrap_clock(stamp):
 
 @device_required
 async def bootstrap(request):
+    from ..proxy import policy as model_policy
     from ..tools.memory import refresh_memory
 
     patient, token = request.state.patient, request.state.device_token
@@ -160,7 +161,9 @@ async def bootstrap(request):
         "patient": {"id": patient, "alias": record.get("address_as") or patient},
         # "superline" is an identifier here: installed 1.0.2 apps require exactly this value. People see SuperLine.
         "assistant": {"name": "superline", "persona_prompt": persona, "greeting": greeting(patient)},
-        "model": {"base_url": base + "/v1", "api_key": token, "main": CONFIG.managed_model, "options": [CONFIG.managed_model]},
+        # `vision` (read by build 105 and later): the managed model takes screenshots. Set per account in the model policy.
+        "model": {"base_url": base + "/v1", "api_key": token, "main": CONFIG.managed_model, "options": [CONFIG.managed_model],
+                  "vision": model_policy.vision(patient)},
         "mcp": {"url": base + "/mcp", "bearer": token, "allow_lan_http": True, "trust_readonly": True},
         # Bare page addresses: the app asks /app/v1/page-link for a tokenised link each time it opens a page
         # (a token in bootstrap would expire and the app's URL guard refuses query strings here).

@@ -9,8 +9,11 @@ conversation itself is never read):
   helper  everything else: titles, summaries, the intent and outcome judgements
 The policy is one small JSON file in the service home, read again when it changes, so a setting can be tried on one
 account and changed without a restart:
-  {"default": {"chat": null, "task": null, "helper": "none"}, "accounts": {"P400123": {"task": "none"}}}
+  {"default": {"chat": null, "task": null, "helper": "none", "vision": false},
+   "accounts": {"P400123": {"task": "none", "vision": true}}}
 Values are DeepSeek's `reasoning_effort` ("none", "low", "high", "max"), or null to leave the request as it came.
+`vision` is not about a request: it is what bootstrap tells the app (build 105 and later) about the managed model —
+whether to send it screenshots. deepseek-flash has accepted images since 2026-08-21; the app's stock preset says no.
 No file, or a file that cannot be read, changes nothing.
 """
 import json
@@ -76,3 +79,12 @@ def effort(patient, data):
             value = scope[what]
             return value if value in EFFORTS else None
     return None
+
+
+def vision(patient):
+    """Whether this account's app is told that the managed model takes images."""
+    doc = _load()
+    for scope in ((doc.get("accounts") or {}).get(patient), doc.get("default")):
+        if isinstance(scope, dict) and isinstance(scope.get("vision"), bool):
+            return scope["vision"]
+    return False

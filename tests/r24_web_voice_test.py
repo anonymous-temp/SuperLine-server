@@ -249,3 +249,14 @@ def test_a_request_is_told_apart_by_the_tools_it_offers_and_gets_its_accounts_se
     assert policy.effort("P1", {**task, "thinking": {"type": "enabled"}}) is None
     policy.path().write_text("not json")
     assert policy.effort("P1", task) is None
+
+
+def test_bootstrap_tells_the_app_whether_its_account_sends_screenshots(client, tmp_path, monkeypatch):
+    from superline.proxy import policy
+
+    monkeypatch.setattr(CONFIG, "home", tmp_path)
+    assert client.get("/app/v1/bootstrap", headers=DEVICE).json()["model"]["vision"] is False
+    policy.path().write_text(json.dumps({"accounts": {"P000043": {"vision": True}}}))
+    assert client.get("/app/v1/bootstrap", headers=DEVICE).json()["model"]["vision"] is True
+    policy.path().write_text(json.dumps({"default": {"vision": True}, "accounts": {"P000043": {"vision": False}}}))
+    assert client.get("/app/v1/bootstrap", headers=DEVICE).json()["model"]["vision"] is False

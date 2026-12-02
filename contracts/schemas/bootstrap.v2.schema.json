@@ -75,7 +75,8 @@
           "minLength": 1
         },
         "main": {
-          "type": "string", "pattern": "^[A-Za-z0-9._:/-]{1,100}$"
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:/-]{1,100}$"
         },
         "options": {
           "type": "array",
@@ -84,6 +85,10 @@
             "minLength": 1
           },
           "minItems": 1
+        },
+        "vision": {
+          "type": "boolean",
+          "description": "The managed model takes images (screenshots). Absent means false."
         }
       }
     },
