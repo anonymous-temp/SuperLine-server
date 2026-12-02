@@ -137,6 +137,7 @@ def test_speech_relay_streams_pcm_in_the_openai_shape(client, deepseek):
     assert client.post("/v1/audio/speech", json=body).status_code == 401
     reply = client.post("/v1/audio/speech", json=body, headers=DEVICE)
     assert reply.status_code == 200 and reply.headers["content-type"] == "audio/pcm" and reply.content == b"\x01\x00" * 2400
+    assert (reply.headers["x-audio-sample-rate"], reply.headers["x-audio-channels"]) == ("24000", "1")
     assert json.loads(seen[0].content) == {"text": "今天感觉怎么样？", "voice_id": "stella", "format": "pcm"}
     for bad in ({**body, "voice": "alloy"}, {**body, "response_format": "mp3"}, {**body, "input": " "}):
         assert client.post("/v1/audio/speech", json=bad, headers=DEVICE).status_code == 400

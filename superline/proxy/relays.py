@@ -95,7 +95,9 @@ async def speech(request):
         async for chunk in chunks:
             yield chunk
 
-    return StreamingResponse(audio(), media_type=MEDIA[fmt], headers=PRIVATE)
+    # The app's speech client streams raw PCM only when the reply says what it is: 24 kHz, one channel.
+    shape = {"X-Audio-Sample-Rate": "24000", "X-Audio-Channels": "1"} if fmt == "pcm" else {}
+    return StreamingResponse(audio(), media_type=MEDIA[fmt], headers={**PRIVATE, **shape})
 
 
 def routes():
