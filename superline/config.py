@@ -23,6 +23,16 @@ def _integration_mode(name: str) -> str:
     return mode
 
 
+SMS_PROVIDERS = ("disabled", "tencent", "aliyun")
+
+
+def _sms_provider() -> str:
+    provider = _env("SUPERLINE_SMS_PROVIDER", "disabled").strip().lower() or "disabled"
+    if provider not in SMS_PROVIDERS:
+        raise ValueError(f"SUPERLINE_SMS_PROVIDER must be one of {', '.join(SMS_PROVIDERS)}")
+    return provider
+
+
 @dataclass
 class Config:
     managed_model: str = field(default_factory=lambda: _env("SUPERLINE_MANAGED_MODEL", "deepseek-flash"))
@@ -49,6 +59,20 @@ class Config:
     enrollment_per_day: int = field(default_factory=lambda: int(_env("SUPERLINE_ENROLLMENT_PER_DAY", "1000")))
     recovery_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_RECOVERY_PER_IP_HOUR", "20")))
     recovery_per_code_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_RECOVERY_PER_CODE_HOUR", "5")))
+
+    # Sign-in with a mobile number and a texted code. Off until a provider and its credential file are set (ops/README.md).
+    sms_provider: str = field(default_factory=_sms_provider)
+    sms_sign_name: str = field(default_factory=lambda: _env("SUPERLINE_SMS_SIGN_NAME", "").strip())
+    sms_template: str = field(default_factory=lambda: _env("SUPERLINE_SMS_TEMPLATE", "").strip())
+    sms_template_params: str = field(default_factory=lambda: _env("SUPERLINE_SMS_TEMPLATE_PARAMS", "code").strip())
+    sms_app_id: str = field(default_factory=lambda: _env("SUPERLINE_SMS_APP_ID", "").strip())
+    sms_region: str = field(default_factory=lambda: _env("SUPERLINE_SMS_REGION", "").strip())
+    sms_per_number_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_SMS_PER_NUMBER_HOUR", "5")))
+    sms_per_number_day: int = field(default_factory=lambda: int(_env("SUPERLINE_SMS_PER_NUMBER_DAY", "10")))
+    sms_per_device_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_SMS_PER_DEVICE_HOUR", "5")))
+    sms_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_SMS_PER_IP_HOUR", "20")))
+    sms_per_day: int = field(default_factory=lambda: int(_env("SUPERLINE_SMS_PER_DAY", "2000")))
+    sms_verify_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_SMS_VERIFY_PER_IP_HOUR", "30")))
 
     feedback_per_account_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_FEEDBACK_PER_ACCOUNT_HOUR", "5")))
     feedback_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_FEEDBACK_PER_IP_HOUR", "30")))

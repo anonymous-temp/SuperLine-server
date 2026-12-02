@@ -107,10 +107,35 @@ async def home(request):
                         headers={"Cache-Control": "no-cache"})
 
 
+SMS_PROVIDER_NAMES = {"tencent": "腾讯云", "aliyun": "阿里云"}
+
+
+def _sms_slots():
+    """The privacy text on sign-in by mobile number, present only while that sign-in is offered.
+
+    TODO(release): this text appears without a new LEGAL_VERSION; bump the version (and the release manifest's
+    legal_version) in the release that switches a provider on, so people consent to the text that names it.
+    """
+    from . import phone_login
+
+    if not phone_login.available():
+        return {"sms-login": "", "sms-processor": ""}
+    provider = SMS_PROVIDER_NAMES.get(CONFIG.sms_provider, "短信服务商")
+    return {
+        "sms-login": "<li><strong>手机号。</strong>你用手机号登录或绑定手机号时，我们把验证码短信发到这个号码。服务端不保存"
+                     "手机号原文，只保存用于登录查找的加密摘要和打码后的号码（例如 138****1234）；验证码只保存摘要，5 分钟后"
+                     "失效。注销账号时一并删除。</li>",
+        "sms-processor": f"验证码短信由{provider}短信服务发送，发送时提供手机号和验证码。",
+    }
+
+
 def _legal_page(name):
     async def page(request):
-        template = (TEMPLATES / f"{name}.html").read_text(encoding="utf-8")
-        return HTMLResponse(template.replace("{{legal_version}}", LEGAL_VERSION), headers={"Cache-Control": "no-cache"})
+        template = (TEMPLATES / f"{name}.html").read_text(encoding="utf-8").replace("{{legal_version}}", LEGAL_VERSION)
+        if name == "privacy":
+            slots = _sms_slots()
+            template = re.sub(r"<!-- (sms-login|sms-processor) -->", lambda match: slots[match[1]], template)
+        return HTMLResponse(template, headers={"Cache-Control": "no-cache"})
     return page
 
 

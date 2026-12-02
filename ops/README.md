@@ -30,6 +30,45 @@ on first use and uses it to decrypt the recovery codes in the database.
 A confirmed deletion disables normal access immediately. The client can retry the same deletion request until it reports
 `deleted`. The service resumes pending deletions after a restart and retries transient platform memory failures.
 
+## Sign-in by mobile number
+
+Off by default: with no provider, `GET /app/v1/auth/methods` and bootstrap say `"sms": false`, the app shows the
+recovery-code first-run page, and the SMS routes answer `503 sms_unavailable`. The routes and their replies are in
+`docs/contracts/08-app-and-web.md` (Accounts and sign-in). To switch it on, set in `/etc/superline/server.env`:
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `SUPERLINE_SMS_PROVIDER` | `disabled` | `tencent` (Tencent Cloud SMS) or `aliyun` (Alibaba Cloud SMS). Any other value stops the service at start. |
+| `SUPERLINE_SMS_SIGN_NAME` | | The approved signature text (签名内容), not its id. |
+| `SUPERLINE_SMS_TEMPLATE` | | The approved verification template: Tencent `TemplateId`, Alibaba `TemplateCode`. |
+| `SUPERLINE_SMS_TEMPLATE_PARAMS` | `code` | What fills the template, in order: `code`, or `code,minutes` (minutes = 5). Tencent fills `{1}`, `{2}` in this order; Alibaba fills `${code}` and `${minutes}` by name. |
+| `SUPERLINE_SMS_APP_ID` | | Tencent only: `SmsSdkAppId` of the SMS application. |
+| `SUPERLINE_SMS_REGION` | `ap-guangzhou` | Tencent only: `X-TC-Region`. |
+| `SUPERLINE_SMS_PER_NUMBER_HOUR` | `5` | Codes texted to one number per UTC hour. |
+| `SUPERLINE_SMS_PER_NUMBER_DAY` | `10` | Codes texted to one number per UTC day. |
+| `SUPERLINE_SMS_PER_DEVICE_HOUR` | `5` | Codes one installation may ask for per hour. |
+| `SUPERLINE_SMS_PER_IP_HOUR` | `20` | Codes asked for from one source address per hour. |
+| `SUPERLINE_SMS_PER_DAY` | `2000` | All codes per UTC day: the bound on the provider bill. |
+| `SUPERLINE_SMS_VERIFY_PER_IP_HOUR` | `30` | Code checks from one source address per hour. |
+
+Credentials go in `SUPERLINE_SECRETS_DIR`, mode 0600, as one JSON object per provider:
+`sms-tencent.json` = `{"secret_id": "…", "secret_key": "…"}` (a CAM key allowed `sms:SendSms`), or
+`sms-aliyun.json` = `{"access_key_id": "…", "access_key_secret": "…"}` (a RAM user allowed `dysms:SendSms`).
+After writing the file, check `GET /api/v1/health` (operator): `sms.ready` must be true; otherwise `sms.problem` names
+the missing setting or the malformed file (never a value). Then send one code to a real phone through the app.
+
+The service keeps no phone number. It writes `account-phone.key` (32 random bytes, mode 0600) to the secrets directory
+on first use and stores an HMAC of each number under it, with a masked form (`138****1234`) for display; codes are
+stored as an HMAC too. Back this key up with `account-recovery.key`: without it no bound number can sign in, and the
+service turns SMS sign-in off rather than make a new key while numbers depend on the old one.
+Each send and check writes an `sms_send` / `sms_verify` line to the audit log with its outcome (`sent`, `failed` with
+the provider's error code, a refusal reason, `created`, `signed_in`, `bound` …) and no number or code. Refusals are
+also counted by reason in `account_limits` (`kind='denied'`, keys `sms_*`), as above.
+
+The privacy policy shows its paragraph on phone numbers and names the provider only while SMS sign-in is available,
+without a new `LEGAL_VERSION`; the release that switches a provider on should also bump the legal version (and
+`legal_version` in the release manifest).
+
 ## Lab release
 
 The first R19 release uses a stable release certificate and installs as `com.superline.mobile`. The R18 lab APK uses

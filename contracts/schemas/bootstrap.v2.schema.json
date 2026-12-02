@@ -449,6 +449,22 @@
           ]
         }
       }
+    },
+    "login": {
+      "type": "object",
+      "description": "Sign-in methods this server offers; the same object as GET /app/v1/auth/methods. sms is false until a provider is configured.",
+      "required": [
+        "sms",
+        "recovery_code"
+      ],
+      "properties": {
+        "sms": {
+          "type": "boolean"
+        },
+        "recovery_code": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }

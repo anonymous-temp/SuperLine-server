@@ -80,6 +80,8 @@ async def _delete(key, patient):
         purge.purge(conn, patient, uploads_dir=CONFIG.home / "uploads", rotate_page_key=False)
         conn.execute("DELETE FROM page_key_rotations WHERE owner=?", (patient,))
         conn.execute("DELETE FROM installations WHERE digest=?", (key,))
+        # The number binding (account_phones) went with the patient's rows; a code this phone asked for goes too.
+        conn.execute("DELETE FROM sms_codes WHERE device=?", (key,))
         conn.execute("DELETE FROM account_deletions WHERE digest=?", (key,))
         conn.execute("INSERT INTO retired_installations VALUES (?,'deleted')", (key,))
     bus.forget_patient(patient)

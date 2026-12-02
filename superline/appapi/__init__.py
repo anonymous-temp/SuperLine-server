@@ -8,7 +8,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from python_multipart.exceptions import MultipartParseError
 
-from .. import clock, db, ids, ledger, profile
+from .. import clock, db, ids, ledger, phone_login, profile
 from ..config import CONFIG
 from ..hospital import bookings, reports
 from ..integrations.base import Unavailable
@@ -169,6 +169,8 @@ async def bootstrap(request):
         # (a token in bootstrap would expire and the app's URL guard refuses query strings here).
         "pages": {page: f"{base}/m/{page}" for page in PAGES},
         "clock": bootstrap_clock(stamp),
+        # The sign-in methods this server offers (the first-run page reads the same from GET /app/v1/auth/methods).
+        **phone_login.methods(),
     }, stamp=stamp)
 
 
