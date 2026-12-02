@@ -182,3 +182,44 @@ CREATE TABLE IF NOT EXISTS trial_start_limits (
   PRIMARY KEY (patient, day)
 );
 CREATE INDEX IF NOT EXISTS trial_start_limits_day ON trial_start_limits(day);
+
+-- Cloud errands (docs/design/cloud-local-phones.md, P0). An executor is a service account whose installation runs the app
+-- in executor mode on a cloud phone; `patient` is that account (so deleting the account removes the enrolment), and
+-- `errand` is the step it holds, from assignment until it reports back (or the release grace after the step's limit).
+CREATE TABLE IF NOT EXISTS executors (
+  patient TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  enrolled_at TEXT NOT NULL,
+  seen_wall REAL,
+  errand TEXT
+);
+-- One step a person's chat sent to the cloud. `patient` is the person; `executor` the account that ran it. The goal and
+-- title are what the chat model wrote; nothing else of the person reaches the executor.
+CREATE TABLE IF NOT EXISTS errands (
+  id TEXT PRIMARY KEY,
+  patient TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT,
+  executor TEXT,
+  created_at TEXT NOT NULL,
+  created_wall REAL NOT NULL,
+  assigned_wall REAL,
+  started_wall REAL,
+  finished_at TEXT,
+  deadline_wall REAL,
+  watch_until REAL NOT NULL DEFAULT 0,
+  result TEXT,
+  handover_json TEXT,
+  UNIQUE (patient, request_id)
+);
+CREATE INDEX IF NOT EXISTS errands_status ON errands(status);
+CREATE TABLE IF NOT EXISTS errand_events (
+  errand TEXT NOT NULL REFERENCES errands(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  title TEXT NOT NULL,
+  PRIMARY KEY (errand, seq)
+);

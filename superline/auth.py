@@ -36,8 +36,11 @@ def static_device_patients() -> set[str]:
 
 
 def device_patients() -> list[str]:
-    """Every patient id that has at least one registered device, sorted."""
-    return sorted(static_device_patients() | set(installations.patients()))
+    """Every patient id that has at least one registered device, sorted. Cloud phone executors (service accounts with no
+    patient data) are not patients: no pushes, screening or memory warm-up is done for them."""
+    from .errands import executor_ids
+
+    return sorted((static_device_patients() | set(installations.patients())) - executor_ids())
 
 
 def device_patient(authorization: str | None) -> str | None:

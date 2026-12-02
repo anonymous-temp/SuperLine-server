@@ -1,4 +1,4 @@
-"""`python -m superline serve` — start the server."""
+"""`python -m superline serve` — start the server. `python -m superline executor …` — cloud phone executors (ops/README.md)."""
 from __future__ import annotations
 
 import sys
@@ -13,7 +13,10 @@ def main(argv: list[str]) -> int:
         uvicorn.run(create_app(), host=CONFIG.bind, port=CONFIG.port, log_level="warning", workers=1,
                     timeout_keep_alive=75)
         return 0
-    print(f"unknown command {cmd!r}; use: serve", file=sys.stderr)
+    if cmd == "executor":
+        from .errands import cli
+        return cli(argv[2:])
+    print(f"unknown command {cmd!r}; use: serve, executor", file=sys.stderr)
     return 2
 
 

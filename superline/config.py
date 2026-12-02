@@ -81,6 +81,9 @@ class Config:
     model_cached_weight: float = field(default_factory=lambda: float(_env("SUPERLINE_MODEL_CACHED_WEIGHT", "0.1")))
     trial_daily_limit: int = field(default_factory=lambda: int(_env("SUPERLINE_TRIAL_DAILY_LIMIT", "1000000")))
     site_media_at_edge: bool = field(default_factory=lambda: _env("SUPERLINE_SITE_MEDIA_AT_EDGE", "0") == "1")
+    # Cloud errands (docs/design/cloud-local-phones.md): offered only when this is on and an executor is enrolled.
+    cloud_errands: bool = field(default_factory=lambda: _env("SUPERLINE_CLOUD_ERRANDS", "1") == "1")
+    errand_step_limit_s: int = field(default_factory=lambda: int(_env("SUPERLINE_ERRAND_STEP_LIMIT_S", "600")))
     release_manifest: Path = field(default_factory=lambda: Path(_env("SUPERLINE_RELEASE_MANIFEST", str(ROOT / "data" / "release.json"))))
 
     @property
@@ -92,6 +95,8 @@ class Config:
             raise ValueError("SUPERLINE_MODEL_CACHED_WEIGHT must be between 0 and 1")
         if self.trial_daily_limit < 0:
             raise ValueError("SUPERLINE_TRIAL_DAILY_LIMIT must be nonnegative")
+        if not 60 <= self.errand_step_limit_s <= 3600:
+            raise ValueError("SUPERLINE_ERRAND_STEP_LIMIT_S must be between 60 and 3600")
         bases = _env("SUPERLINE_PUBLIC_BASES", self.public_base)
         self.public_bases = tuple(base.strip().rstrip("/") for base in bases.split(",") if base.strip())
 
