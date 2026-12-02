@@ -1,0 +1,67 @@
+/* 路线图 (/m/trajectory): one vertical route, past at the top, now in the middle, next and branches below. */
+.course-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 4px; }
+.course-head h2 { margin: 0; }
+#course-status:not(:empty) { padding: 0 var(--page) 8px; }
+.course-missing:not(:empty) { padding: 0 var(--page) 4px; }
+.course-missing p { margin: 0 0 6px; }
+.route { list-style: none; margin: 0; padding: 4px 0 10px; --rail: calc(var(--page) + 8px); --indent: calc(var(--page) + 30px); }
+.station { position: relative; }
+.station::before {
+  content: ""; position: absolute; left: var(--rail); top: 0; bottom: 0;
+  border-inline-start: 2px solid var(--hair);
+}
+.station:first-child::before { top: 22px; }
+.station:last-child::before { bottom: auto; height: 22px; }
+.station.now::before { border-color: var(--accent-soft); }
+.station.next::before, .station.signal::before { border-inline-start-style: dotted; border-color: var(--ink3); }
+.station.branch::before { border-inline-start-style: dashed; border-color: var(--warn); opacity: .55; }
+.station-head {
+  position: relative; display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px var(--page) 10px var(--indent); min-height: var(--row-min);
+}
+.station-fold > summary.station-head { justify-content: flex-start; padding-block: 10px; }
+.station-fold > summary.station-head::after { margin-top: 7px; }
+.station-dot {
+  position: absolute; left: calc(var(--rail) - 5px); top: 16px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--ink3); box-shadow: 0 0 0 3px var(--surface);
+}
+.station.now .station-dot { left: calc(var(--rail) - 7px); top: 14px; width: 16px; height: 16px; background: var(--accent); }
+.station.next .station-dot { background: var(--surface); border: 2px solid var(--accent); }
+.station.next.first .station-dot { background: var(--accent-soft); }
+.station.signal .station-dot { background: var(--surface); border: 2px solid var(--warn); }
+.station.branch .station-dot { background: var(--surface); border: 2px dashed var(--warn); }
+.station-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.station-when { font-size: var(--t-caption); line-height: 18px; color: var(--ink3); }
+.station-title { font-size: var(--t-body); line-height: 21px; color: var(--ink); overflow-wrap: anywhere; }
+.station.now .station-title, .station.next.first .station-title { font-weight: 600; }
+.station-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  margin-top: 2px; font-size: var(--t-caption); line-height: 18px; color: var(--ink2); overflow-wrap: anywhere; }
+.station-head .chip { flex: none; margin-top: 2px; }
+.station-body { padding: 0 var(--page) 12px var(--indent); overflow-wrap: anywhere; }
+.station-body > :first-child { margin-top: 0; }
+.station-body .card-actions { margin-top: 10px; }
+.station-body .card-actions button { min-height: 40px; padding: 0 14px; font-size: var(--t-value); }
+.station-body .chart { margin: 6px 0 0; }
+.station-body .legend { margin: 6px 0 8px; }
+.station-heading { margin: 12px 0 4px; font-size: var(--t-value); line-height: 20px; color: var(--ink2); font-weight: 500; }
+.station-note { margin: 4px 0; font-size: var(--t-value); line-height: 20px; color: var(--ink); }
+.station-list { margin: 0; padding-left: 18px; font-size: var(--t-value); line-height: 20px; }
+.station-list li + li { margin-top: 4px; }
+.station-rows { list-style: none; margin: 0; padding: 0; }
+.station-rows li {
+  display: flex; justify-content: space-between; gap: 12px; padding: 6px 0;
+  border-top: .5px solid var(--hair); font-size: var(--t-value); line-height: 20px;
+}
+.station-rows li:first-child { border-top: 0; }
+.station-rows .label { color: var(--ink2); min-width: 0; }
+.station-rows .value { color: var(--ink); text-align: end; font-variant-numeric: tabular-nums; }
+.citation { padding: 8px 0; border-top: .5px solid var(--hair); }
+.citation p { margin: 2px 0 0; }
+.citation-title a { text-decoration: none; }
+.citation-excerpt { color: var(--ink2); font-size: var(--t-caption); line-height: 18px; }
+.trial-options p { margin: 4px 0; }
+.trial-link { text-decoration: none; }
+.missing-line { margin: 6px 0 0; color: var(--warn); }
+.station.more { padding: 0 var(--page) 0 var(--indent); }
+.station.more .link-button { min-height: 36px; }
+.route > .empty { padding: 20px var(--page); }

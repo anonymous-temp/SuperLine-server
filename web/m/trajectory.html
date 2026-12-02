@@ -7,29 +7,32 @@
   <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
   <title>我的轨迹 · SuperLine</title>
   <link rel="stylesheet" href="/static/m/pages.css?v=6">
+  <link rel="stylesheet" href="/static/m/course.css?v=1">
   <link rel="modulepreload" href="/static/m/api.js?v=6">
   <link rel="modulepreload" href="/static/m/chart.js?v=6">
 </head>
 <body>
   <main>
+    <section id="course" class="card course" aria-labelledby="course-title">
+      <div class="card-body course-head">
+        <h2 id="course-title">路线图</h2>
+        <span id="course-disease" class="badge" hidden></span>
+      </div>
+      <div id="course-status"></div>
+      <div id="course-missing" class="course-missing"></div>
+      <ol id="course-route" class="route" aria-label="路线图"></ol>
+    </section>
     <div id="page-loading" class="progress-dots" role="status" aria-label="正在打开"><i></i><i></i><i></i></div>
     <div id="status"></div>
     <div id="trajectory-content" hidden>
       <section class="card" aria-labelledby="recovery-title">
         <div class="card-body">
           <div class="section-title">
-            <h2 id="recovery-title">恢复曲线</h2>
+            <h2 id="recovery-title">指标记录</h2>
             <label id="trend-choice" hidden>查看 <select id="trend-select" aria-label="查看指标"></select></label>
           </div>
-          <div class="legend" aria-label="图例">
-            <span><i class="line history"></i>已经记录</span>
-            <span><i class="line current"></i>照现在这样</span>
-            <span><i class="line training"></i>对照情景</span>
-          </div>
-          <svg id="recovery-chart" class="chart" role="img" aria-label="指标记录与推演"></svg>
-          <div id="forecast-status"></div>
+          <svg id="recovery-chart" class="chart" role="img" aria-label="指标记录"></svg>
         </div>
-        <div id="forecast-summary"></div>
       </section>
       <section class="card" aria-labelledby="peers-title">
         <div class="card-body">
@@ -51,11 +54,13 @@
       <p class="page-footnote">怎么治听医生的。</p>
     </div>
   </main>
+  <div id="snackbar" class="snackbar" hidden><span id="snackbar-text" role="status"></span></div>
   <nav class="bottom-nav" aria-label="我的页面">
     <a href="/m/trajectory" aria-current="page">我的轨迹</a>
     <a href="/m/memory">我的记忆</a>
     <a href="/m/foryou">与你相关</a>
   </nav>
-  <script type="module" src="/static/m/trajectory.js?v=7"></script>
+  <script type="module" src="/static/m/course.js?v=1"></script>
+  <script type="module" src="/static/m/trajectory.js?v=8"></script>
 </body>
 </html>
