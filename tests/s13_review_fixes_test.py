@@ -326,11 +326,18 @@ def test_legacy_mapped_report_corrections_keep_patient_source(client):
     corrected = call(client, "ledger_correct", {"fact_id": original["id"], "value": 6.4,
                                                "request_id": "s13-legacy-correction"})
     assert corrected["ok"]
-    db.connect().execute("UPDATE facts SET source_kind='correction' WHERE source_ref=? AND supersedes IS NOT NULL",
-                         ("doc_legacy",))
+    conn = db.connect()
+    conn.execute("UPDATE facts SET source_kind='correction' WHERE source_ref=? AND supersedes IS NOT NULL",
+                 ("doc_legacy",))
+    # A start skips a repair this database has had; these rows stand for a database from before it.
+    assert conn.execute("SELECT 1 FROM repairs_done WHERE name='ledger-legacy-sources-2026-11'").fetchone()
+    ledger.init()
+    assert ledger.latest(PATIENT, "x_glucose")["source_kind"] == "correction"
+    conn.execute("DELETE FROM repairs_done WHERE name='ledger-legacy-sources-2026-11'")
     ledger.init()
     assert ledger.latest(PATIENT, "x_glucose")["source_kind"] == "patient_report"
     assert ledger.latest(PATIENT, "point_409")["source_label"] == "你说的"
+    assert conn.execute("SELECT 1 FROM repairs_done WHERE name='ledger-legacy-sources-2026-11'").fetchone()
 
 
 def test_future_sample_is_display_only(client, monkeypatch):

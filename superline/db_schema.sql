@@ -235,3 +235,6 @@ CREATE TABLE IF NOT EXISTS errand_events (
   title TEXT NOT NULL,
   PRIMARY KEY (errand, seq)
 );
+
+-- One-time data repairs already applied to this file (db.once); a start skips them.
+CREATE TABLE IF NOT EXISTS repairs_done (name TEXT PRIMARY KEY, at TEXT NOT NULL);

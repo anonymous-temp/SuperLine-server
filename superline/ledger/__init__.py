@@ -556,25 +556,29 @@ def init():
     conn = db.connect()
     if "args_hash" not in {row["name"] for row in conn.execute("PRAGMA table_info(write_results)")}:
         conn.execute("ALTER TABLE write_results ADD COLUMN args_hash TEXT")
-    conn.execute("""UPDATE facts SET source_kind='patient_report'
-                    WHERE source_kind IN ('lab','correction') AND source_ref GLOB 'tool:*'""")
-    conn.execute(f"""UPDATE facts SET source_kind='patient_report'
-                     WHERE source_kind='correction' AND point IN ({','.join('?' for _ in LAB_POINTS)})
-                     AND EXISTS (SELECT 1 FROM write_results WHERE patient=facts.patient
-                                 AND request_id=facts.request_id AND tool='ledger_correct')""",
-                 tuple(LAB_POINTS))
-    # Older mapped corrections had no request ID. Match them to the explicitly identified tool correction.
-    conn.execute("""UPDATE facts AS mirror SET source_kind='patient_report'
-                    WHERE mirror.source_kind='correction' AND mirror.request_id IS NULL
-                    AND mirror.point IN ('point_409','point_637','point_638') AND EXISTS (
-                        SELECT 1 FROM facts AS main
-                        JOIN facts AS previous ON previous.id=main.supersedes
-                        JOIN facts AS previous_mirror ON previous_mirror.id=mirror.supersedes
-                        WHERE main.patient=mirror.patient AND main.source_kind='patient_report'
-                        AND main.point=CASE mirror.point WHEN 'point_409' THEN 'x_glucose' ELSE 'x_leak_g' END
-                        AND main.source_ref=mirror.source_ref AND main.observed_at=mirror.observed_at
-                        AND main.source_text IS mirror.source_text AND previous.observed_at=previous_mirror.observed_at
-                    )""")
+    def legacy_sources(c):
+        c.execute("""UPDATE facts SET source_kind='patient_report'
+                        WHERE source_kind IN ('lab','correction') AND source_ref GLOB 'tool:*'""")
+        c.execute(f"""UPDATE facts SET source_kind='patient_report'
+                         WHERE source_kind='correction' AND point IN ({','.join('?' for _ in LAB_POINTS)})
+                         AND EXISTS (SELECT 1 FROM write_results WHERE patient=facts.patient
+                                     AND request_id=facts.request_id AND tool='ledger_correct')""",
+                     tuple(LAB_POINTS))
+        # Older mapped corrections had no request ID. Match them to the explicitly identified tool correction.
+        c.execute("""UPDATE facts AS mirror SET source_kind='patient_report'
+                        WHERE mirror.source_kind='correction' AND mirror.request_id IS NULL
+                        AND mirror.point IN ('point_409','point_637','point_638') AND EXISTS (
+                            SELECT 1 FROM facts AS main
+                            JOIN facts AS previous ON previous.id=main.supersedes
+                            JOIN facts AS previous_mirror ON previous_mirror.id=mirror.supersedes
+                            WHERE main.patient=mirror.patient AND main.source_kind='patient_report'
+                            AND main.point=CASE mirror.point WHEN 'point_409' THEN 'x_glucose' ELSE 'x_leak_g' END
+                            AND main.source_ref=mirror.source_ref AND main.observed_at=mirror.observed_at
+                            AND main.source_text IS mirror.source_text AND previous.observed_at=previous_mirror.observed_at
+                        )""")
+
+    # Rows written by tools before 2026-11 carried lab/correction sources; every database has been through this once.
+    db.once(conn, "ledger-legacy-sources-2026-11", legacy_sources)
     seed()
 
 

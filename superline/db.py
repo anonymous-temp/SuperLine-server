@@ -47,6 +47,16 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def once(conn: sqlite3.Connection, name: str, repair) -> bool:
+    """Run a one-time data repair and record it in `repairs_done`, so later starts skip it. Repairs that rescan big
+    tables on every start made restarts slow (2026-12-02: 11.6 s of a 22.6 s start, far more on a busy host)."""
+    if conn.execute("SELECT 1 FROM repairs_done WHERE name=?", (name,)).fetchone():
+        return False
+    repair(conn)
+    conn.execute("INSERT OR IGNORE INTO repairs_done(name, at) VALUES (?, ?)", (name, clock.real.iso()))
+    return True
+
+
 @contextlib.contextmanager
 def tx(conn: sqlite3.Connection | None = None):
     conn = conn or connect()
