@@ -15,7 +15,9 @@ from tests.s1_support import DEVICE, OPERATOR, OTHER, PATIENT, call, client, s1_
 
 WRONG_DEVICE = {"Authorization": "Bearer not-a-device"}
 WRONG_OPERATOR = {"Cookie": "sl_op=wrong-operator-token"}
-PUBLIC = {"/healthz", "/inputbase/voice-input/health", "/", "/legal/privacy", "/legal/terms", "/legal/version"}
+# /app/v1/auth/methods only names the sign-in methods; the first-run page asks before it has an account.
+PUBLIC = {"/healthz", "/inputbase/voice-input/health", "/", "/legal/privacy", "/legal/terms", "/legal/version",
+          "/app/v1/auth/methods"}
 
 
 def page_token(client, headers=DEVICE, page="trajectory"):
