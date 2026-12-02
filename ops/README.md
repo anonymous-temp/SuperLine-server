@@ -108,3 +108,16 @@ before dispatch and reconciles with the reported usage. If a call may have incur
 receipt, including interruption or a restart, the reservation is charged. Feedback uses fixed UTC hours.
 The operator can review the latest submissions at `/admin/feedback`. Account deletion removes patient-owned
 appointments, feedback and usage rows. The global counter remains aggregate for the full day.
+
+## Public entries (2026-12-02)
+
+- **Beijing (primary):** `https://82.156.128.153:9334`, nginx site `ops/tencent/nginx-superline-entry.conf` on the
+  application host (TLS with the host's IP certificate, renewed by `evimed-certbot-renew`; access log without query
+  strings, kept 7 days by `ops/tencent/superline-entry.logrotate`; `ufw allow 9334/tcp`; the cloud security group was
+  opened by the owner). `SUPERLINE_PUBLIC_BASE` points here, so bootstrap advertises it as `api_base` and installed apps
+  (1.0.2 and later) move to it after verifying the same account answers there.
+- **Overseas (fallback, downloads):** `https://85.189.66.192` on the lab host, reverse-tunnelled to the service
+  (`ops/lab/nginx-superline.conf`). It keeps serving `/download/` and `/static/site/` (the Beijing entry redirects those
+  two paths there: the application host's outbound bandwidth is small and shared) and answers apps that still use it.
+- `SUPERLINE_PUBLIC_BASES` lists both entries plus the cloud phone's `http://172.17.0.1:8791`; `SUPERLINE_VOICE_BASE` is
+  unset, so the voice socket follows whichever entry the phone uses.
