@@ -37,7 +37,10 @@ Exported for S3/C3: `population.detail_patient_ids() -> list[str]` (the detail-s
 - Doctor events: replies, lab orders, adjustments linked to their patients.
 - Every event updates arrays and portrait counters incrementally (only the affected counters) and is
   published on the bus. State transitions are persisted in the `transitions` table
-  (`event_id, patient, field, old, new, sim_time`) so a restart can restore the live state.
+  (`event_id, patient, field, old, new, sim_time`) so a restart can restore the live state. A start loads
+  `var/population-state.npz` (the restored state at one transitions rowid, `superline/population/state_file.py`)
+  and replays only later rows; it equals a replay of the whole table. The weekly drift of course markers is not
+  journaled, so a restart drops it, with or without the file.
 - Time machine: `clock.on_advance` replays the skipped span in a burst (vectorised where possible),
   publishing events; the stream compresses them.
 - Attention beacons: `glucose_high` (fasting glucose ≥ 7.0 or a rise ≥ 1.5 over baseline while on a

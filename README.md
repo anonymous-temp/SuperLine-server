@@ -43,6 +43,7 @@ removes them on exit. Each step prints its result and elapsed time. A failure ex
 | `SUPERLINE_BIND`, `SUPERLINE_PORT` | `0.0.0.0`, `8791` | Listen address and port. |
 | `SUPERLINE_PUBLIC_BASE` | `http://172.17.0.1:8791` | Base URL included in bootstrap and page links. |
 | `SUPERLINE_POP_N`, `SUPERLINE_DOC_N`, `SUPERLINE_DETAIL_N` | `400000`, `300000`, `20000` | Patient, doctor and detail sample sizes. |
+| `SUPERLINE_POP_SNAPSHOT`, `SUPERLINE_POP_SNAPSHOT_HOURS` | `1`, `6` | Start from `var/population-state.npz` and replay only later transitions; periodic write interval (see `ops/README.md`). |
 | `SUPERLINE_ENGINE`, `SUPERLINE_SEED` | `1`, `20261118` | Enable simulation with `1` or disable with `0`. Seed controls generation and simulation. |
 | `SUPERLINE_START` | `2026-11-18T08:00:00+08:00` | Simulated time on first start. Subsequent starts restore the saved clock. |
 | `SUPERLINE_WM_DELAY_MS`, `SUPERLINE_FAKE_MATCH_DELAY` | `0`, `0.2` | Forecast stream batch delay in milliseconds and fake match delay in seconds. |
