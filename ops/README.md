@@ -223,7 +223,10 @@ Run on the application host with the service's environment (the command refuses 
 never creates a stray one):
 
 ```bash
-sudo -u superline env $(grep -v '^#' /etc/superline/server.env | xargs) .venv/bin/python -m superline executor create --label 云手机一号
+# as root: server.env is root-only, and SUPERLINE_HOME / SUPERLINE_SECRETS_DIR come from the systemd unit, not from it
+cd /srv/superline/server/current
+sudo -u superline env SUPERLINE_HOME=/srv/superline/var SUPERLINE_SECRETS_DIR=/srv/superline/secrets \
+  $(grep -v '^#' /etc/superline/server.env | grep -v '^$' | xargs) /srv/superline/venv/bin/python -m superline executor create --label 云手机一号
 # executor account P4xxxxx (云手机一号)
 # recovery code XXXX-XXXX-XXXX-XXXX  — enter it on the cloud phone's first-run page (用恢复码找回)
 … python -m superline executor list            # account, label, when it was last seen, the step it holds
