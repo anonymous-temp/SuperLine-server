@@ -74,3 +74,29 @@ the right page.
 - Apps that detect emulators or rate-limit anonymous browsing (P1 measures this per app).
 - App links differ per app and version; the handover falls back to a path the local task follows.
 - The streamed window costs bandwidth on mobile data: frames are sent only while the person has the chat open.
+
+## P0 as built (2026-12-02)
+
+- **Where a step runs is the chat model's choice.** While the server offers cloud errands (bootstrap `cloud_errands`, app build
+  106 and later, an executor enrolled), `delegate_task` has a required `where`: `cloud` for what needs no login (search,
+  compare, read), `local` for anything with the person's login, payment, codes or identity. No code reads the words. If the
+  cloud cannot take the step (no executor online, queue full, server unreachable) it runs on the person's phone and the tool
+  result tells the model so.
+- **Executor mode.** An operator creates a service account (`python -m superline executor create`) and the cloud phone's app
+  takes it over with the printed recovery code; its bootstrap then carries `executor` (only the server can set it) and the
+  medical layer is off. Steps arrive as inbox rows of kind `errand_step`, which only executor accounts ever get. Each step runs
+  in the same lean task loop as a delegated chat task; the server's brief keeps it away from logins and payment and asks it to
+  end with the handover object. One step per executor, a queue position when busy, a 600 s limit per step; a page that needs a
+  person ends the step as partial with what it found.
+- **Handover.** `{summary, found: [{title, detail?, link?}], continue: {app?, link?, path?}}`, checked for structure and link
+  schemes. The chat shows the summary and what was found, and the chat model gets one turn with the handover (links and paths
+  included) to ask the person or start the local step, which opens the link or follows the path and stops at the confirmation.
+- **One progress view.** The cloud step is the same task row (every line 「在云端…」) and the same small window, fed with the
+  cloud phone's screen: JPEG about once a second, longest edge 480 px, relayed by the server only while the person's window
+  shows it (a watch heartbeat every 10 s; frames are fetched by HTTP long-poll, so nothing new is needed in the app's client or
+  the entry's proxy). Stop in the chat stops the cloud step.
+- **What reaches the cloud phone:** the goal and title the chat model wrote, the server's brief and limits — never the
+  person's id, records, memory, chat or original words. **Reset after each step:** the step's conversation and workspace, the
+  built-in browser's cookies and web storage. Not reset in P0: apps the step opened, the browser cache, Mika's run records
+  (P1: a clean snapshot per errand).
+- Contract: `docs/contracts/08-app-and-web.md` (Cloud errands); operations and the end-to-end check: `ops/README.md`.
