@@ -59,6 +59,24 @@ class Config:
     site_media_at_edge: bool = field(default_factory=lambda: _env("SUPERLINE_SITE_MEDIA_AT_EDGE", "0") == "1")
     release_manifest: Path = field(default_factory=lambda: Path(_env("SUPERLINE_RELEASE_MANIFEST", str(ROOT / "data" / "release.json"))))
 
+    # The realtime voice call (phone <-> this server <-> Bailian). See docs/design/realtime-call.md.
+    realtime_enabled: bool = field(default_factory=lambda: _env("SUPERLINE_REALTIME_ENABLED", "1") == "1")
+    # qwen3.5-omni-flash-realtime measured faster to its first audio (0.37 s against 1.35 s for qwen3.8, 2026-12-02).
+    realtime_model: str = field(default_factory=lambda: _env("SUPERLINE_REALTIME_MODEL", "qwen3.5-omni-flash-realtime"))
+    realtime_upstream: str = field(default_factory=lambda: _env(
+        "SUPERLINE_REALTIME_UPSTREAM", "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"))
+    # server_vad, semantic_vad, semantic_vad_ec (qwen3.8 only, better barge-in) or none (the phone commits turns).
+    realtime_turn_detection: str = field(default_factory=lambda: _env("SUPERLINE_REALTIME_TURN_DETECTION", "server_vad"))
+    realtime_silence_ms: int = field(default_factory=lambda: int(_env("SUPERLINE_REALTIME_SILENCE_MS", "500")))
+    # Empty: the model's default voice (it needs no voice field). Cherry is refused by qwen3.5; Ethan and Tina work.
+    realtime_voice: str = field(default_factory=lambda: _env("SUPERLINE_REALTIME_VOICE", ""))
+    realtime_asr_model: str = field(default_factory=lambda: _env("SUPERLINE_REALTIME_ASR_MODEL", "qwen3-asr-flash-realtime"))
+    realtime_max_s: int = field(default_factory=lambda: int(_env("SUPERLINE_REALTIME_MAX_S", "1800")))
+    realtime_idle_s: float = field(default_factory=lambda: float(_env("SUPERLINE_REALTIME_IDLE_S", "60")))
+    realtime_max_sessions: int = field(default_factory=lambda: int(_env("SUPERLINE_REALTIME_MAX_SESSIONS", "50")))
+    realtime_tool_timeout_s: float = field(default_factory=lambda: float(_env("SUPERLINE_REALTIME_TOOL_TIMEOUT_S", "25")))
+    realtime_cancel_on_speech: bool = field(default_factory=lambda: _env("SUPERLINE_REALTIME_CANCEL_ON_SPEECH", "1") == "1")
+
     @property
     def backups_dir(self) -> Path:
         return Path(_env("SUPERLINE_BACKUPS_DIR", str(self.home.parent / "backups")))
@@ -68,6 +86,11 @@ class Config:
             raise ValueError("SUPERLINE_MODEL_CACHED_WEIGHT must be between 0 and 1")
         if self.trial_daily_limit < 0:
             raise ValueError("SUPERLINE_TRIAL_DAILY_LIMIT must be nonnegative")
+        if self.realtime_turn_detection not in {"server_vad", "semantic_vad", "semantic_vad_ec", "none"}:
+            raise ValueError("SUPERLINE_REALTIME_TURN_DETECTION must be server_vad, semantic_vad, semantic_vad_ec or none")
+        if not (self.realtime_max_s > 0 and self.realtime_idle_s > 0 and self.realtime_max_sessions > 0
+                and self.realtime_tool_timeout_s > 0 and 100 <= self.realtime_silence_ms <= 5000):
+            raise ValueError("SUPERLINE_REALTIME_* limits must be positive (silence between 100 and 5000 ms)")
         bases = _env("SUPERLINE_PUBLIC_BASES", self.public_base)
         self.public_bases = tuple(base.strip().rstrip("/") for base in bases.split(",") if base.strip())
 

@@ -138,6 +138,7 @@ def bootstrap_clock(stamp):
 
 @device_required
 async def bootstrap(request):
+    from .. import voice_realtime
     from ..proxy import policy as model_policy
     from ..tools.memory import refresh_memory
 
@@ -147,8 +148,12 @@ async def bootstrap(request):
     base = CONFIG.public_base_for(request)
     api_base = CONFIG.app_api_base or request.scope.get("superline.request_base") or str(request.base_url).rstrip("/")
     fields = bootstrap_fields(base, patient)
-    if app_build(request) < VOICE_MIN_BUILD:
+    build = app_build(request)
+    if build < VOICE_MIN_BUILD:
         fields.pop("voice", None)
+    elif call := voice_realtime.bootstrap_block(base, build):
+        # Read by build 107 and later: the realtime call, with the ordinary call as its fallback.
+        fields["voice"]["realtime_call"] = call
     persona = persona_for(patient)
     record = profile.get(patient)
     fields["medical_layer"] = {**fields["medical_layer"], "persona": persona}

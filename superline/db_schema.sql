@@ -158,3 +158,16 @@ CREATE TABLE IF NOT EXISTS trial_start_limits (
   PRIMARY KEY (patient, day)
 );
 CREATE INDEX IF NOT EXISTS trial_start_limits_day ON trial_start_limits(day);
+
+-- One realtime voice call: what was said and done, for the app to write into the personal conversation at call end.
+-- `turns` is a JSON array kept up to date while the call runs; rows older than seven days are deleted.
+CREATE TABLE IF NOT EXISTS realtime_calls (
+  id TEXT PRIMARY KEY,
+  patient TEXT NOT NULL,
+  model TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  outcome TEXT,
+  turns TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS realtime_calls_patient ON realtime_calls(patient, started_at);
