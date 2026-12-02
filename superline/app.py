@@ -7,6 +7,7 @@ import asyncio
 import importlib
 import logging
 import shutil
+import time
 from datetime import UTC, datetime
 from contextlib import asynccontextmanager
 from urllib.parse import urlencode, urlsplit
@@ -137,13 +138,20 @@ async def lifespan(app):
     conn = db.connect()
     clock.restore(conn, CONFIG.start)
     bus.restore(conn)
+    from .appapi.audit import record
+
+    started = time.monotonic()
     for name in PACKAGES:
+        began = time.monotonic()
         mod = importlib.import_module(f"superline.{name}")
         init = getattr(mod, "init", None)
         if init:
             r = init()
             if asyncio.iscoroutine(r):
                 await r
+        # One line per package: a slow restart (2026-12-02: 160 s on a busy host) says where its time went.
+        record("startup_init", package=name, seconds=round(time.monotonic() - began, 3))
+    record("startup_ready", seconds=round(time.monotonic() - started, 3), at=datetime.now(UTC).isoformat(timespec="seconds"))
     tasks = [asyncio.create_task(fn()) for fn in _startup]
 
     async def persist():
