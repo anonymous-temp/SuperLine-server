@@ -13,6 +13,8 @@ transport = None
 SEARCH_TIMEOUT = 6.5
 ENDPOINT_TIMEOUTS = {"literature": 5.5, "instruction": 3.5}
 INSURANCE_TIMEOUT = 8.0
+INSURANCE_RESULTS = 6
+INSURANCE_SUMMARY_CHARS = 500
 LABEL_FIELDS = {
     "indication": ("indication", "indications", "适应症"),
     "dosage": ("dosage", "dosageAndAdministration", "administration", "用法用量"),
@@ -231,19 +233,27 @@ async def label(patient, args):
 
 
 async def insurance(patient, args):
-    evidence = []
-    for row in await _nmpa(args["drug"], timeout=INSURANCE_TIMEOUT):
-        fields = {key: value for key, value in row.items()
-                  if _key(key) in INSURANCE_KEYS and value not in (None, "", [], {})}
-        if fields:
-            updated = next((value for key, value in row.items() if _key(key) in UPDATE_KEYS and value), None)
-            evidence.append({"drug": row.get("genericNames"), "source_url": row.get("url"),
-                             "updated_at": updated, "fields": fields})
-    region = args.get("region")
-    say = "说明书资料里没写医保报销的事。"
-    if evidence:
-        say = "查到了医保报销的说明。具体能报多少，问当地医保。"
-    return {"data": {"source": "NMPA", "region": region, "results": evidence}, "say": say}
+    """Reimbursement facts from the public web, with their sources.
+
+    It used to read insurance fields of EviMed's drug-label index; on 2026-12-01 that index's `medicalInsurance` field
+    held a label's storage line (「30 ℃ 以下保存」) for osimertinib, so a reimbursement answer could be a storage line.
+    The national reimbursement list and its notices are public pages, so the lookup goes to the open web through
+    DeepSeek's search with the server's key, and every result carries its site and date.
+    """
+    from ..integrations import deepseek_tools
+    from ..integrations.base import Unavailable
+
+    drug = _query(args["drug"])
+    region = (args.get("region") or "").strip()
+    query = f"{drug} 国家医保药品目录 报销" + (f" {region}" if region else "")
+    try:
+        rows = await deepseek_tools.search(query[:deepseek_tools.SEARCH_MAX_QUERY], INSURANCE_RESULTS)
+    except Unavailable as exc:
+        raise RuleError("unavailable", "医保资料暂时查不了，等会儿再问我。", retry=True) from exc
+    results = [{**row, "summary": row["summary"][:INSURANCE_SUMMARY_CHARS]} for row in rows]
+    say = ("这是网上公开的医保资料，带出处和日期；具体能报多少、要什么条件，以国家医保局和当地医保部门公布的为准。"
+           if results else "网上没查到这个药的医保资料。")
+    return {"data": {"source": "web", "query": query, "region": region or None, "results": results}, "say": say}
 
 
 HANDLERS = {"kb_literature": literature, "kb_guideline": guideline, "kb_label": label, "kb_insurance": insurance}

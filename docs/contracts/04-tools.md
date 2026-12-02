@@ -113,7 +113,7 @@ Rules that every handler follows:
 | knowledge | `kb_literature` | R | literature search (EviMed search API) |
 | knowledge | `kb_guideline` | R | guideline search |
 | knowledge | `kb_label` | R | drug label (说明书) lookup |
-| knowledge | `kb_insurance` | R | insurance or payment restriction fields from EviMed's NMPA drug-label index, if available. The optional region is echoed for context. Verify local reimbursement separately. |
+| knowledge | `kb_insurance` | R | whether a drug is on the national reimbursement list, its category and payment limits, from the public web through DeepSeek's search with the server's key (site and date on every result; `web_read` opens a result). The optional region is added to the query. The label index's insurance field was dropped on 2026-12-02: it held a storage line for osimertinib. |
 | knowledge | `web_search` | R | open-web search through DeepSeek's Search API with the server's key: title, address, site, day and lead of each result (`query` at most 128 characters, `limit` 1–10). |
 | knowledge | `web_read` | R | the text of one public page through DeepSeek's Fetch API, 8,000 characters a call; `next_start` continues a long page. The argument is `page`, not `url`: installed apps leave a server tool with a `url` argument out of the conversation. |
 | clock | `today` | R | server date and time, his next events — the model calls this when unsure of the date |

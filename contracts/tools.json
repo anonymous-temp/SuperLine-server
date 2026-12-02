@@ -1370,7 +1370,7 @@
    "name": "kb_insurance",
    "title": "查医保",
    "group": "knowledge",
-   "description": "在 EviMed 的药品说明书索引中查医保类别和支付限制字段，附来源及可用的更新日期。当地报销政策请向医保部门核实。",
+   "description": "在公开网页上查药品是否进了国家医保目录、报销类别和支付限制，结果附网站和日期；需要细节时用 web_read 读原页面。当地报销比例请向医保部门核实。",
    "inputSchema": {
     "type": "object",
     "properties": {

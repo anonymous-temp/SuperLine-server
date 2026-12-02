@@ -106,13 +106,28 @@ def test_evimed_paths_filters_and_missing_evidence(client, s1_home, monkeypatch)
     assert guides["list"][0]["text"] == "测试指南片段" and guides["list"][0]["source"] == "测试机构"
     result = call(client, "kb_label", {"drug": "测试药物", "section": "indication"})
     assert result["data"]["results"][0]["indication"] == "索引中的适应症"
+    assert [path.rsplit("/", 1)[1] for path, _ in seen] == ["literature", "guide-block", "instruction"]
+    assert seen[0][1]["count"] == 2 and seen[2][1]["source"] == ["nmpa"]
+
+    # Reimbursement comes from the public web with its sources, not from the label index.
+    from superline.integrations import deepseek_tools
+    asked = []
+
+    def web(request):
+        asked.append(json.loads(request.content)["query"])
+        if "无此药" in asked[-1]:
+            return httpx.Response(200, json={"results": []})
+        return httpx.Response(200, json={"results": [{"title": "国家医保药品目录（2025年）", "url": "https://www.nhsa.gov.cn/x",
+                                                      "site_name": "国家医疗保障局", "date": "2026-01-01T00:00:00+08:00",
+                                                      "summary": "测试药物 乙类，限支付条件。"}]})
+
+    monkeypatch.setattr(deepseek_tools, "transport", httpx.MockTransport(web))
+    (settings.parent / "deepseek.key").write_text("sk-test")
     item = call(client, "kb_insurance", {"drug": "测试药物", "region": "杭州"})["data"]["results"][0]
-    assert item["fields"] == {"medicalInsurance": "乙类", "paymentRestrictions": "限支付条件"}
-    assert item["updated_at"] == "2026-05-01" and item["source_url"].startswith("https://")
-    missing = call(client, "kb_insurance", {"drug": "无索引药物"})
-    assert missing["data"]["results"] == [] and "没写医保" in missing["say"]
-    assert [path.rsplit("/", 1)[1] for path, _ in seen] == ["literature", "guide-block", "instruction", "instruction", "instruction"]
-    assert seen[0][1]["count"] == 2 and all(args["source"] == ["nmpa"] for _, args in seen[2:])
+    assert (item["site"], item["date"], item["url"]) == ("国家医疗保障局", "2026-01-01", "https://www.nhsa.gov.cn/x")
+    assert asked[-1] == "测试药物 国家医保药品目录 报销 杭州"
+    missing = call(client, "kb_insurance", {"drug": "无此药"})
+    assert missing["data"]["results"] == [] and "没查到" in missing["say"]
 
 
 def test_app_contracts_page_handoff_turns_and_documents(client, monkeypatch):
