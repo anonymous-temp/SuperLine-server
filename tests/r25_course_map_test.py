@@ -291,9 +291,20 @@ def test_a_map_without_a_condition_has_stations_behind_and_next_only(client, evi
     assert [[value["value"] for value in row["values"]] for row in data["behind"]] == [[5.6], [6.1]]  # mirror shown once
     assert [(row["kind"], row["title"]) for row in data["next"]] == [("reminder", "空腹抽血"), ("booked", "复诊")]
     assert data["missing"] == ["还缺你的病种记录。"]
+    assert data["start"] == [{"id": "chat:start:condition", "kind": "chat", "label": "说说我的病情"}]
     assert evidence == []
     body, text = course_tool(client, headers)
     assert body["say"] == "下一站：空腹抽血，11 月 20 日。" and text["data"]["missing"] == data["missing"]
+    assert "start" not in text["data"]  # the model reads the map, not its buttons
+    acted = client.post("/m/api/course-map/act", json={"action": "chat:start:condition"})
+    assert acted.status_code == 200 and acted.json()["result"]["kind"] == "chat", acted.text
+    hint = db.connect().execute("SELECT prompt_hint FROM inbox WHERE patient=? ORDER BY rowid DESC LIMIT 1",
+                                (patient,)).fetchone()["prompt_hint"]
+    assert "condition_record" in hint and "course_map" in hint
+    # once a condition is recorded the map has no start button any more
+    assert call(client, "condition_record", {"spec_id": "nsclc_egfr_tki", "request_id": "r26-start-recorded"},
+                headers=headers)["ok"]
+    assert "start" not in open_map(client, headers)
 
 
 def test_partial_record_and_failed_lookups_show_what_is_missing(client, s1_home, monkeypatch, wall_clock):

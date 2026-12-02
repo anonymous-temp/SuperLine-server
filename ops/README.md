@@ -247,20 +247,20 @@ them (about one JPEG a second, longest edge 480 px) and are kept in memory, late
 ### End-to-end check (lab cloud phone + a second phone)
 
 1. Server: deploy this build; `executor create --label 云手机一号`; note the account and code.
-2. Cloud phone: put SuperLine (build 106) into executor mode as above; `executor list` shows it seen within seconds.
-3. Second phone: SuperLine build 106 signed in to an ordinary account (not a demo account). Its bootstrap now carries
-   `cloud_errands` (check with `GET /app/v1/bootstrap` and `X-SuperLine-Build: 106`, or simply go on).
+2. Cloud phone: put SuperLine (build 107) into executor mode as above; `executor list` shows it seen within seconds.
+3. Second phone: SuperLine build 107 signed in to an ordinary account (not a demo account). Its bootstrap now carries
+   `cloud_errands` (check with `GET /app/v1/bootstrap` and `X-SuperLine-Build: 107`, or simply go on).
 4. On the second phone say: 「帮我在美团外卖找评分高的烤串店，挑一家我确认后下单」. Expected: the chat answers in one line and a
-   task row appears whose line reads 「在云端…」 (queued: 「在云端排队，第 N 个」); the small window shows the cloud phone's
+   task row appears whose line reads 「在云手机上…」 (queued: 「云手机正忙，前面还有 N 件，轮到就开始」); the small window shows the cloud phone's
    screen within a few seconds; the second phone's own screen stays free (no virtual display, its apps untouched).
 5. Watch the cloud phone: the task runs in the mobile web (the built-in browser) and stops before any login. Close the small
    window on the second phone, then reopen it: frames stop and resume (`frame` requests stop in the audit log while closed).
 6. When the step ends the chat shows the comparison (the handover's summary and the shops found) and asks which one. Answer
    「第一家」. Expected: a local task starts on the second phone whose goal opens that shop (the handover's link, or its path)
    in the person's own 美团 app, fills the cart and stops at the payment confirmation, which the person gives or declines.
-7. Stop: start another cloud step and say 「停下」 (or tap the task row › 停止任务). The row ends as 「云端那一步停了。」, the
+7. Stop: start another cloud step and say 「停下」 (or tap the task row › 停止任务). The row ends as 「云手机上那一步停了。」, the
    cloud phone's task stops within seconds, and `executor list` shows no step held.
 8. Unavailable: `executor remove` the account (or close SuperLine on the cloud phone for 2 minutes) and repeat step 4: the
-   step runs on the second phone and the chat says the cloud could not take it.
+   step runs on the second phone and the chat says 「云手机现在用不了，这一步改在用户自己的手机上办…」.
 9. Record per step: time on each side (row start → handover, local start → payment page), the step counts, and whether the
    local step landed on the right shop page. Then `executor create` again if step 8 removed it.

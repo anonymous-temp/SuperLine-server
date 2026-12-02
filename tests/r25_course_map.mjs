@@ -141,13 +141,20 @@ test("the full map is one route from the record to the branches, each station op
 
 test("a map without a condition draws the stations behind and next and its missing line", async t => {
   const bare = {...FULL, disease: null, now: null, early_signals: [], branches: [], missing: ["还缺你的病种记录。"],
-    behind: FULL.behind.slice(0, 2), next: FULL.next.slice(1)};
-  const {nodes} = mockPage(t, () => bare);
+    behind: FULL.behind.slice(0, 2), next: FULL.next.slice(1), start: [chat("chat:start:condition", "说说我的病情")]};
+  const {nodes, requests} = mockPage(t, url => url === "/m/api/course-map/act"
+    ? {ok: true, kind: "chat", message: "发到对话里了，回 SuperLine 看看。"} : bare);
   await import("../web/m/course.js?bare");
   await setImmediate();
   const kinds = nodes["#course-route"].children.map(node => node.className);
   assert.deepEqual(kinds, ["station past", "station past", "station next first", "station next"]);
   assert.match(nodes["#course-missing"].text, /还缺你的病种记录。/);
+  // the way forward sits under the missing line: one button that opens the conversation about the condition
+  const start = walk(nodes["#course-missing"]).find(node => node.tag === "button");
+  assert.equal(start.textContent, "说说我的病情");
+  await start.handlers.click();
+  await setImmediate();
+  assert.deepEqual(requests.at(-1), {url: "/m/api/course-map/act", body: {action: "chat:start:condition"}});
   assert.equal(nodes["#course-disease"].hidden, true);
   assert.doesNotMatch(nodes["#course-route"].text, /现在|如果/);
 });

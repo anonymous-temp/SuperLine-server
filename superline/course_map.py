@@ -168,7 +168,7 @@ def model_view(value):
     """What the chat model reads: no curves, no recorded series, no page actions, no machine metadata."""
     if isinstance(value, dict):
         return {key: model_view(item) for key, item in value.items()
-                if key not in {"curve", "history", "actions", "estimate", "model"} and not key.startswith("_")}
+                if key not in {"curve", "history", "actions", "start", "estimate", "model"} and not key.startswith("_")}
     if isinstance(value, list):
         return [model_view(item) for item in value]
     return value
@@ -624,8 +624,15 @@ def _core(patient, now) -> dict:
            "as_of": now.date().isoformat(), "behind": rows, "behind_more": more, "now": None, "next": [],
            "early_signals": [], "branches": [], "missing": missing}
     if spec is None:
-        _, message = wm.input_gaps(patient, None, None)
+        gap, message = wm.input_gaps(patient, None, None)
         missing.append(message)
+        if gap == "condition":
+            # Most new accounts have no condition yet: the map's way forward is telling SuperLine about it.
+            doc["start"] = [_chat("chat:start:condition", "说说我的病情",
+                                  "说说你现在是什么病、在做什么治疗、从哪天开始，我记下来，路线图就能排出来。",
+                                  "用户在路线图上点了「说说我的病情」：路线图还没有病种记录，所以排不出来。用“你”问清楚是什么病、"
+                                  "现在的治疗方案和开始日期，一次只问缺的；说清楚后用 condition_record 记下，再用 course_map "
+                                  "现查，告诉用户路线图上排出了什么。")]
     elif course is None:
         missing.append("这个病种还没有路线图。")
     goal_rows = []
@@ -677,6 +684,7 @@ def say(doc) -> str:
 
 
 def _actions(doc):
+    yield from doc.get("start", ())
     for group in ("behind", "next", "early_signals", "branches"):
         for station in doc[group]:
             yield from station.get("actions", ())

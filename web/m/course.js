@@ -273,6 +273,8 @@ function behindStations(items) {
 export function render(data) {
   route.replaceChildren();
   missingBox.replaceChildren(...(data.missing || []).map(line => element("p", line, "quiet")));
+  const start = actionButtons(data.start || []);
+  if (start) missingBox.append(start);
   if (diseaseBadge) {
     diseaseBadge.textContent = data.disease?.short || "";
     diseaseBadge.hidden = !data.disease;
