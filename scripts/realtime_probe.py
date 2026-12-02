@@ -49,6 +49,7 @@ async def probe(base, token, sentence):
         speech.raise_for_status()
     pcm = to_16k(speech.content)
     marks, tools, heard, said = {}, [], [], []
+    pending, responses = set(), []
     began = time.monotonic()
     async with connect(call["url"], additional_headers=headers, open_timeout=10, max_size=2**20, proxy=None) as ws:
         first = json.loads(await ws.recv())
@@ -73,9 +74,19 @@ async def probe(base, token, sentence):
                 await asyncio.sleep(FRAME_MS / 1000)
 
         async def listen():
-            async for frame in ws:
+            quiet_after = None  # a reply ended with no tool running: end unless another reply starts within 2.5 s
+            while True:
+                try:
+                    frame = await asyncio.wait_for(ws.recv(), 0.5)
+                except TimeoutError:
+                    if quiet_after is not None and time.monotonic() >= quiet_after:
+                        done.set()
+                        return
+                    continue
                 event = json.loads(frame)
                 kind, now = event["type"], time.monotonic()
+                if kind == "response.created":
+                    quiet_after = None
                 if kind == "session.updated" and marks["ready"] is None:
                     marks["ready"] = now
                     sender.append(asyncio.create_task(speak()))
@@ -84,13 +95,16 @@ async def probe(base, token, sentence):
                     heard.append(event.get("transcript", ""))
                 elif kind == "superline.tool":
                     tools.append(f"{event['name']}:{event['state']}")
+                    pending.add(event["name"]) if event["state"] == "running" else pending.discard(event["name"])
+                elif kind == "response.created":
+                    responses.append(now)
                 elif kind == "response.output_audio.delta":
                     marks.setdefault("first_audio", now)
                 elif kind == "response.output_audio_transcript.delta":
                     said.append(event.get("delta", ""))
-                elif kind == "response.done" and "first_audio" in marks:
-                    done.set()
-                    return
+                elif kind == "response.done" and "first_audio" in marks and not pending:
+                    # A reply that announced a tool is followed by the reply with its result: wait briefly for one.
+                    quiet_after = now + 2.5
                 elif kind in ("error", "superline.call.ended"):
                     print("FAIL", json.dumps(event, ensure_ascii=False))
                     done.set()
