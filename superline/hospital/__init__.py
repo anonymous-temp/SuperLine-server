@@ -22,7 +22,7 @@ def init():
 
 
 def page(title, body, *, status=200, operator=False, login=False):
-    brand = "superline" if operator or login else escape(capacity.HOSPITAL_NAME)
+    brand = "SuperLine" if operator or login else escape(capacity.HOSPITAL_NAME)
     root = "/" if login else "/admin/" if operator else "/hospital/"
     nav = "" if operator or login else '<a href="/hospital/mine">我的</a>'
     foot = "运维服务" if operator else "就诊服务"
