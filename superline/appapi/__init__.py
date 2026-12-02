@@ -54,12 +54,18 @@ def dispatch_due():
 
 
 async def scheduler():
+    from .. import errands
+
     while True:
         await asyncio.sleep(1)
         try:
             dispatch_due()
         except Exception:
             log.exception("inbox scheduler failed")
+        try:
+            errands.sweep()
+        except Exception:
+            log.exception("errand sweep failed")
 
 
 def _log_future_records():
@@ -115,6 +121,9 @@ VOICE_MIN_BUILD = 104
 # App builds up to 104 refuse a news card whose body is not exactly three sentences and show 「这张卡没打开」; the
 # rewrite writes as many as the item needs. Those builds are handed the same text in three parts. Delete with 1.0.4.
 NEWS_ANY_LENGTH_BUILD = 105
+# Cloud errands (docs/design/cloud-local-phones.md): builds before 106 do not know `cloud_errands` or `delegate_task`'s
+# `where`; they are never offered it, and never get an `errand_step` inbox row (only executor accounts do).
+CLOUD_MIN_BUILD = 106
 
 
 def three_sentences(sentences, source):
@@ -139,6 +148,7 @@ def bootstrap_clock(stamp):
 @device_required
 async def bootstrap(request):
     from .. import voice_realtime
+    from .. import errands
     from ..proxy import policy as model_policy
     from ..tools.memory import refresh_memory
 
@@ -159,6 +169,12 @@ async def bootstrap(request):
     fields["medical_layer"] = {**fields["medical_layer"], "persona": persona}
     if actions := record.get("quick_actions"):
         fields["medical_layer"]["quick_actions"] = list(actions)
+    if errands.is_executor(patient):
+        # A cloud phone's service account: executor mode, and no medical layer (no patient tools, pushes or chat turns).
+        fields["medical_layer"]["enabled"] = False
+        fields["executor"] = errands.executor_block(patient)
+    elif app_build(request) >= CLOUD_MIN_BUILD and errands.advertised():
+        fields["cloud_errands"] = {"enabled": True}
     return respond({
         **fields,
         "api_base": api_base,
@@ -206,6 +222,9 @@ async def upcoming_reminders(request):
 
 @device_required
 async def get_inbox(request):
+    from .. import errands
+
+    errands.seen(request.state.patient)
     try:
         since = int(request.query_params.get("since", "0"))
         wait = int(request.query_params.get("wait", "25"))
@@ -429,6 +448,7 @@ async def today(request):
 
 
 def routes():
+    from .. import errands
     from . import account, admin, feedback, snapshot
 
     return [
@@ -439,4 +459,5 @@ def routes():
         Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),
         Route("/app/v1/turns", turns, methods=["POST"]), Route("/app/v1/uploads", upload, methods=["POST"]),
         Route("/app/v1/today", today), Route("/app/v1/snapshot", snapshot.get), *account.routes(), *admin.routes(), *feedback.routes(),
+        *errands.routes(),
     ]

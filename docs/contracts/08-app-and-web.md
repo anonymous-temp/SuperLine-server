@@ -197,3 +197,53 @@ unfired reminders from now through seven days ahead, ordered by due time and ID.
 
 The app can use the offset-aware due time to schedule local alarms independently of inbox polling.
 The same reminder ID is returned as `reminder_id` by the inbox, so the app can reconcile notifications.
+
+## Cloud errands (R25, app build 106)
+
+One step of a person's errand can run on a cloud phone (`docs/design/cloud-local-phones.md`). Off unless
+`SUPERLINE_CLOUD_ERRANDS=1` (the default) **and** an executor is enrolled (`ops/README.md`, Cloud phone executors).
+
+**Bootstrap.** A person's app that sends `X-SuperLine-Build` ≥ 106 (`CLOUD_MIN_BUILD`) gets `"cloud_errands": {"enabled": true}`
+while cloud errands are offered; older builds never see the field. An executor account gets instead
+`"executor": {"label", "frame": {"interval_ms": 1000, "max_edge": 480, "quality": 50}}` and `medical_layer.enabled: false`
+(no patient tools, pushes or chat turns). Only the server sets `executor`; nothing the person does can.
+
+**Person's routes** (device token of a person; an executor gets 403 `person_only`). A step is visible only to the person who
+started it (404 otherwise).
+
+| Route | Purpose |
+|---|---|
+| `POST /app/v1/errands` | `{request_id, goal, title}` → 201 `{errand}` (200 with the same step when `request_id` was used before). `goal` ≤ 2000 chars is what the chat model passed (the person's request as written for the step); `title` ≤ 40. Refused: 503 `{error: {code: "cloud_unavailable", reason: disabled \| no_executor \| executor_offline \| cloud_busy}}`, 429 `too_many` (3 active steps per person). The app then runs the step on the person's phone and tells the chat model so. |
+| `GET /app/v1/errands/{id}?after=<seq>&status=<last seen>&wait=0..20` | `{errand}`; long-poll: returns at once when there are steps after `after` or the status differs from `status`, else after `wait` s. Pure read. |
+| `POST /app/v1/errands/{id}/stop` | ends a queued or running step at once (`cancelled`, reason `stopped`) and tells the executor → `{errand}` |
+| `POST /app/v1/errands/{id}/watch` | `{watching: bool}` → `{watching, status}`. A heartbeat: frames are relayed for 20 s after it; the app repeats it every 10 s while the small window shows the cloud screen, and sends `false` when it hides. |
+| `GET /app/v1/errands/{id}/frame?after=<seq>&wait=0..10` | the newest frame after `after`: 200 `image/jpeg` with `X-Frame-Seq`, or 204 when none came within `wait` s. Only the latest frame of a running step is kept, in memory. |
+
+`errand`: `{id: "err_<16 hex>", title, status, created_at, events: [{seq, at, title}], frame_seq, queue_position? (queued),
+reason?, finished_at?, result? (finished), handover? (finished)}`. Statuses: `queued`, `assigned`, `running`, `completed`,
+`partial`, `failed`, `cancelled` (identifiers: an app treats them as an interface). Reasons: `stopped`, `time_limit`
+(`SUPERLINE_ERRAND_STEP_LIMIT_S`, default 600 s from assignment), `executor_lost` (not claimed within 60 s),
+`executor_offline` (queued while no executor was online for 3 min), `executor_removed`, `executor_failed`,
+`executor_cancelled`. The executor is never named.
+
+`handover`: `{summary, found: [{title, detail?, link?}] (≤ 10), continue: {app?, link?, path?}}` — what the cloud step found and
+where the person's phone goes on (an app link, a web page of the same service, or a path to follow). The server checks types,
+lengths and link schemes (`scheme://…`; `javascript`, `file`, `content`, `data`, `intent`, `about`, `blob`, `chrome`,
+`android-app` are dropped); the words are the executor model's.
+
+**Executor's routes** (device token of an executor account; a person gets 403 `executor_only`). A step reaches the executor
+as an inbox `Message` of kind `errand_step` whose `card` is the errand id (`speak` is a fixed sentence, `prompt_hint` empty).
+Only executor accounts ever get this kind; installed person apps reject kinds they do not know.
+
+| Route | Purpose |
+|---|---|
+| `POST /app/v1/executor/steps/{id}/start` | claims an assigned step (again: the same payload) → `{step: {id, goal, title, brief, limit_s, remaining_s, frame}}`; 409 `not_assigned` when the step is no longer this executor's |
+| `GET /app/v1/executor/steps/{id}/control?watching=0\|1&wait=0..20` | `{cancel, watch}`; returns at once when `cancel` is true or `watch` differs from `watching` |
+| `POST /app/v1/executor/steps/{id}/events` | `{events: [{title}]}` (≤ 20, titles ≤ 80 chars, a repeat of the last title is dropped, ≤ 300 per step) → `{cancel, watch}` |
+| `POST /app/v1/executor/steps/{id}/frame` | body `image/jpeg` ≤ 256 KB → `{cancel, watch, accepted}`; dropped unless someone watches |
+| `POST /app/v1/executor/steps/{id}/finish` | `{status: completed\|partial\|failed\|cancelled, result?, handover?}` → `{ok}`. Frees the executor; a step already ended (stopped, over its limit) keeps its status. |
+
+The step payload is all the executor learns: the goal and title the person's chat model wrote, the server's `brief` (the
+executor's own notes: no login, payment, codes or identity; stop at the point that needs them; end with the handover object),
+the limits and the frame settings. Never the person's id, alias, records, memory, chat or original words. One step per
+executor at a time; further steps queue (`queue_position`, at most 5 queued).

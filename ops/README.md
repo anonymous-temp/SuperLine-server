@@ -209,3 +209,58 @@ appointments, feedback and usage rows. The global counter remains aggregate for 
   two paths there: the application host's outbound bandwidth is small and shared) and answers apps that still use it.
 - `SUPERLINE_PUBLIC_BASES` lists both entries plus the cloud phone's `http://172.17.0.1:8791`; `SUPERLINE_VOICE_BASE` is
   unset, so the voice socket follows whichever entry the phone uses.
+
+## Cloud phone executors (R25, P0)
+
+Cloud errands (`docs/design/cloud-local-phones.md`, routes in `docs/contracts/08-app-and-web.md`) let a person's chat run a
+step that needs no login on a cloud phone. They are offered to person apps of build 106 and later while
+`SUPERLINE_CLOUD_ERRANDS=1` (default; `0` switches them off at once) and at least one executor is enrolled. Each step may run
+`SUPERLINE_ERRAND_STEP_LIMIT_S` seconds (default 600, between 60 and 3600) from assignment; one step per executor, at most five
+queued. With no executor online (seen in the last 90 s) a new step is refused and runs on the person's phone instead.
+
+An executor is a **service account** the operator creates; the cloud phone's app takes it over with the printed recovery code.
+Run on the application host with the service's environment (the command refuses to run without the service database, so it
+never creates a stray one):
+
+```bash
+sudo -u superline env $(grep -v '^#' /etc/superline/server.env | xargs) .venv/bin/python -m superline executor create --label 云手机一号
+# executor account P4xxxxx (云手机一号)
+# recovery code XXXX-XXXX-XXXX-XXXX  — enter it on the cloud phone's first-run page (用恢复码找回)
+… python -m superline executor list            # account, label, when it was last seen, the step it holds
+… python -m superline executor remove P4xxxxx  # stop using it (a step it holds fails with executor_removed)
+```
+
+To put the cloud phone's app into executor mode: in SuperLine on the cloud phone open 账号 › 退出登录 (or
+`adb shell pm clear com.superline.mobile`), open SuperLine again, agree to the terms and choose 用恢复码找回 with the code. The
+next bootstrap carries `executor` and turns the medical layer off; the app logs `SuperLineCloud: executor mode on` and polls
+its inbox. Keep SuperLine open on the cloud phone's screen (its steps run on a virtual display; a backgrounded app may not start
+its task service). `executor list` then shows `seen 0 s ago`.
+
+The executor holds no patient data: a step brings only the goal and title the person's chat model wrote, plus the server's
+brief and limits. After each step the app deletes the step's conversation record and workspace and clears the built-in
+browser's cookies and web storage. Not reset in P0: apps the step opened (Mika keeps them behind the main screen), the
+browser's HTTP cache, and Mika's own run records of the last runs (step logs and screenshots, pruned by Mika); P1 resets from
+a clean snapshot. The executor's model calls are charged to its own account; whether it sends screenshots to the model is its
+`vision` entry in `model-policy.json`. Frames of the cloud screen go to the server only while the person's small window shows
+them (about one JPEG a second, longest edge 480 px) and are kept in memory, latest only.
+
+### End-to-end check (lab cloud phone + a second phone)
+
+1. Server: deploy this build; `executor create --label 云手机一号`; note the account and code.
+2. Cloud phone: put SuperLine (build 106) into executor mode as above; `executor list` shows it seen within seconds.
+3. Second phone: SuperLine build 106 signed in to an ordinary account (not a demo account). Its bootstrap now carries
+   `cloud_errands` (check with `GET /app/v1/bootstrap` and `X-SuperLine-Build: 106`, or simply go on).
+4. On the second phone say: 「帮我在美团外卖找评分高的烤串店，挑一家我确认后下单」. Expected: the chat answers in one line and a
+   task row appears whose line reads 「在云端…」 (queued: 「在云端排队，第 N 个」); the small window shows the cloud phone's
+   screen within a few seconds; the second phone's own screen stays free (no virtual display, its apps untouched).
+5. Watch the cloud phone: the task runs in the mobile web (the built-in browser) and stops before any login. Close the small
+   window on the second phone, then reopen it: frames stop and resume (`frame` requests stop in the audit log while closed).
+6. When the step ends the chat shows the comparison (the handover's summary and the shops found) and asks which one. Answer
+   「第一家」. Expected: a local task starts on the second phone whose goal opens that shop (the handover's link, or its path)
+   in the person's own 美团 app, fills the cart and stops at the payment confirmation, which the person gives or declines.
+7. Stop: start another cloud step and say 「停下」 (or tap the task row › 停止任务). The row ends as 「云端那一步停了。」, the
+   cloud phone's task stops within seconds, and `executor list` shows no step held.
+8. Unavailable: `executor remove` the account (or close SuperLine on the cloud phone for 2 minutes) and repeat step 4: the
+   step runs on the second phone and the chat says the cloud could not take it.
+9. Record per step: time on each side (row start → handover, local start → payment page), the step counts, and whether the
+   local step landed on the right shop page. Then `executor create` again if step 8 removed it.
