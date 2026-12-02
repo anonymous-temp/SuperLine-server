@@ -337,6 +337,46 @@
       "name": "奥希替尼 80 mg 每日 1 次"
     }
   ],
+  "course": {
+    "note": "The course map (docs/design/course-map.md). Every item names a source below; nothing here is a new clinical rule: the follow-up interval is the model's own follow_up_weeks default, the early signal is the model's current_state rule, and treatment options at progression come from the live guideline lookup with their own citations.",
+    "horizons_weeks": [12, 26, 52],
+    "goal_zh": "{weeks} 周仍无进展的可能 {value}",
+    "follow_up": [
+      {
+        "id": "follow_up",
+        "zh": "复查",
+        "detail_zh": "肿瘤标志物",
+        "every_weeks_from_action": "follow_up_weeks",
+        "anchor_points": ["x_cea", "x_cyfra211", "x_nse"],
+        "booking_services": ["lab"],
+        "source": "direction"
+      }
+    ],
+    "early_signals": [
+      {
+        "id": "marker_rise",
+        "kind": "marker_threshold",
+        "point": "x_cea",
+        "rule": "current_state",
+        "zh": "CEA 升到 {threshold} {unit} 以上，就提前去复查",
+        "source": "cea_rise"
+      }
+    ],
+    "branches": [
+      {
+        "id": "progression",
+        "zh": "如果出现进展",
+        "when_state": "progression",
+        "chance_zh": "{weeks} 周内出现进展的可能 {value}",
+        "guideline_queries": ["奥希替尼 耐药 后续治疗"],
+        "trials": true,
+        "ask_doctor": [
+          {"zh": "CEA 一直在升的话，要不要提前做检查确认有没有进展？", "source": "cea_rise"}
+        ],
+        "source": "flaura_pfs"
+      }
+    ]
+  },
   "sources": [
     {
       "id": "flaura_pfs",
@@ -365,7 +405,8 @@
     },
     {
       "id": "direction",
-      "text": "Placeholder value set by expected direction; not fitted to data."
+      "text": "Placeholder value set by expected direction; not fitted to data.",
+      "zh": "模型按预期方向设定的参数，没有用数据拟合。"
     }
   ]
 }
