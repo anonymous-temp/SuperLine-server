@@ -98,6 +98,23 @@ addresses before opening enrollment. Do not trust arbitrary incoming forwarding 
 | `SUPERLINE_VOICE_FINAL` | `deepseek`: the final text of an utterance comes from DeepSeek's speech API, the private recogniser is the fallback. `local` keeps it on the private recogniser (about twice the speech length on this host). |
 | `SUPERLINE_FEEDBACK_PER_ACCOUNT_HOUR` | 5 |
 | `SUPERLINE_FEEDBACK_PER_IP_HOUR` | 30 |
+| `SUPERLINE_REALTIME_ENABLED` | `1`: build 107 and later are offered the realtime call (`voice.realtime_call` in bootstrap) when the secret file `dashscope.key` exists. `0` keeps every phone on the ordinary call. |
+| `SUPERLINE_REALTIME_MODEL` | `qwen3.5-omni-flash-realtime` (first audio 0.37 s after a tool answer, measured 2026-12-02). `qwen3.8-omni-flash-realtime` heard first audio at 1.35 s but supports `semantic_vad`/`semantic_vad_ec`. |
+| `SUPERLINE_REALTIME_UPSTREAM` | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime` (the model is added as `?model=`). |
+| `SUPERLINE_REALTIME_TURN_DETECTION` | `server_vad`; `semantic_vad` or `semantic_vad_ec` (qwen3.8, better barge-in); `none` leaves turns to the phone. |
+| `SUPERLINE_REALTIME_SILENCE_MS` | 500 (silence that ends a turn under `server_vad`). |
+| `SUPERLINE_REALTIME_VOICE` | empty: the model's default voice. `Cherry` is refused by qwen3.5; `Ethan` and `Tina` are accepted. |
+| `SUPERLINE_REALTIME_ASR_MODEL` | `qwen3-asr-flash-realtime` (the transcript of what the person says). |
+| `SUPERLINE_REALTIME_MAX_S` | 1800: longest call. |
+| `SUPERLINE_REALTIME_IDLE_S` | 60: a call whose phone sent nothing at all for this long is closed (a live phone sends audio 50 times a second). |
+| `SUPERLINE_REALTIME_MAX_SESSIONS` | 50: calls at once across all accounts (one per account; a new call from the same account replaces the old). |
+| `SUPERLINE_REALTIME_TOOL_TIMEOUT_S` | 25: a server tool in a call answers "timeout" after this; a write already started still finishes. |
+| `SUPERLINE_REALTIME_CANCEL_ON_SPEECH` | `1`: when the person starts speaking, the relay cancels the reply in flight upstream. |
+
+The realtime call opens a WebSocket at `/v1/realtime`, so every public nginx entry needs the `location = /v1/realtime`
+block in [the design note](../docs/design/realtime-call.md#nginx) (the catch-all `location /` sends no Upgrade
+header). Its audit line (`kind: realtime_call`) keeps the outcome, duration, tool names and turn counts, never words.
+Call transcripts (`realtime_calls`) are kept seven days for the app to copy into its conversation.
 
 The model quota charges uncached input and output at full weight and cached input at the configured weight.
 Model quota and trial starts reset at midnight in Asia/Shanghai. Trial confirmations that dispatch a
