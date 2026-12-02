@@ -190,7 +190,7 @@ def test_an_unclaimed_step_fails_and_an_offline_pool_is_refused(client, wall):
     assert start(client, person).json()["error"]["reason"] == "no_executor"
     cloud, account = executor(client)
     assert start(client, person, "req-cloud-off1").json()["error"] == {
-        "code": "cloud_unavailable", "message": "云端手机现在用不了", "reason": "executor_offline"}
+        "code": "cloud_unavailable", "message": "云手机现在用不了", "reason": "executor_offline"}
     online(client, cloud)
     errand = start(client, person, "req-cloud-on01").json()["errand"]["id"]
     wall[0] += errands.CLAIM_S + 1

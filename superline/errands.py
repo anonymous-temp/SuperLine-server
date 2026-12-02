@@ -53,7 +53,7 @@ REFUSED_SCHEMES = {"javascript", "file", "content", "data", "intent", "about", "
 # The executor's notes for every cloud step. Server-owned so it can change without a new app; the executor reads it as
 # its own notes, beside the goal (the person's request as the chat passed it on).
 BRIEF = (
-    "这件事是用户在聊天里交给我的，我在云端手机上办其中不用登录的那部分。这台手机没有登录任何人的账号：我不登录、不注册、"
+    "这件事是用户在聊天里交给我的，我在云手机上办其中不用登录的那部分。这台手机没有登录任何人的账号：我不登录、不注册、"
     "不付款、不收验证码、不填身份信息；用网页（优先用内置浏览器）或不用登录就能用的 App 去搜、比、看。"
     "只办用户要的这件事，页面上已经能回答就结束，不顺带收集没问的信息。办到要登录、付款、下单、提交或验证的那一步就停下，"
     "后面由用户自己的手机接着办。\n"
@@ -178,7 +178,7 @@ def _assign(conn) -> None:
         conn.execute("UPDATE errands SET status='assigned',executor=?,assigned_wall=?,deadline_wall=? WHERE id=?",
                      (executor["patient"], now, now + CONFIG.errand_step_limit_s, row["id"]))
         conn.execute("UPDATE executors SET errand=? WHERE patient=?", (row["id"], executor["patient"]))
-        store.enqueue(executor["patient"], "errand_step", "云端有一步要办", "", card=row["id"], conn=conn)
+        store.enqueue(executor["patient"], "errand_step", "云手机上有一步要办", "", card=row["id"], conn=conn)
 
 
 def _finish(conn, row, status, reason, *, result=None, handover=None) -> None:
@@ -300,7 +300,7 @@ def _routes():
         @functools.wraps(endpoint)
         async def wrapped(request):
             if is_executor(request.state.patient):
-                return refuse("person_only", "云端手机不能用这个接口", 403)
+                return refuse("person_only", "云手机不能用这个接口", 403)
             return await endpoint(request)
         return wrapped
 
@@ -309,7 +309,7 @@ def _routes():
         @functools.wraps(endpoint)
         async def wrapped(request):
             if not is_executor(request.state.patient):
-                return refuse("executor_only", "只有云端手机能用这个接口", 403)
+                return refuse("executor_only", "只有云手机能用这个接口", 403)
             seen(request.state.patient)
             return await endpoint(request)
         return wrapped
@@ -351,8 +351,8 @@ def _routes():
         result, outcome = create(request.state.patient, request_id, goal, title)
         if result is None:
             if outcome == "too_many":
-                return refuse("too_many", "云端同时在办的事太多了", 429)
-            return refuse("cloud_unavailable", "云端手机现在用不了", 503, outcome)
+                return refuse("too_many", "云手机同时在办的事太多了", 429)
+            return refuse("cloud_unavailable", "云手机现在用不了", 503, outcome)
         return respond({"errand": result}, outcome)
 
     @person_required

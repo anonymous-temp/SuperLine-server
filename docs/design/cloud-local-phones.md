@@ -40,7 +40,7 @@ existing confirmation rules stay: the person confirms every payment and every su
 
 ## One progress view
 
-The chat shows one errand, not two tasks: one task row whose steps say where they run ("在云端比价…", "在你的手机上下单…")
+The chat shows one errand, not two tasks: one task row whose steps say where they run ("在云手机上比价…", "在你的手机上下单…")
 and one small window that shows whichever screen is working — the cloud phone's screen is streamed to the small window
 while its step runs (frames relayed by the server), the person's phone shows its own virtual display as today.
 The person can watch, stop, or take over either side.
@@ -91,7 +91,7 @@ the right page.
 - **Handover.** `{summary, found: [{title, detail?, link?}], continue: {app?, link?, path?}}`, checked for structure and link
   schemes. The chat shows the summary and what was found, and the chat model gets one turn with the handover (links and paths
   included) to ask the person or start the local step, which opens the link or follows the path and stops at the confirmation.
-- **One progress view.** The cloud step is the same task row (every line 「在云端…」) and the same small window, fed with the
+- **One progress view.** The cloud step is the same task row (every line 「在云手机上…」) and the same small window, fed with the
   cloud phone's screen: JPEG about once a second, longest edge 480 px, relayed by the server only while the person's window
   shows it (a watch heartbeat every 10 s; frames are fetched by HTTP long-poll, so nothing new is needed in the app's client or
   the entry's proxy). Stop in the chat stops the cloud step.
