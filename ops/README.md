@@ -98,6 +98,38 @@ The public `/healthz` returns `ok`, `server_time` and `today`. Use the operator-
 in UTC. It reports a null timestamp until the first successful snapshot. Check space for seven days of snapshots and the
 next in-progress copy before enabling the timer. Historical copies and audit logs age out on their retention schedules.
 
+## Population start and state file
+
+A start restores the simulated population from `population.npz` and the `transitions` table. Replaying the whole table
+took 85–96 s in production on 2026-12-01 (7.5 M rows) and grows every day. The service therefore keeps
+`population-state.npz` in `SUPERLINE_HOME`: the restored state at one transitions rowid, about 40 MB at 400,000
+patients. A start loads it and replays only the rows written after it, in well under a second on the lab.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `SUPERLINE_POP_SNAPSHOT` | `1` | `0` turns the file off: every start replays the whole table and nothing is written. |
+| `SUPERLINE_POP_SNAPSHOT_HOURS` | `6` | Hours between periodic writes; a write is skipped when nothing changed. `0` keeps only the shutdown write. |
+
+The file is written on every clean shutdown (`systemctl restart` and `stop`), every `SUPERLINE_POP_SNAPSHOT_HOURS`, and
+30 seconds after a start that had to replay the whole table. The first start after installing this release has no file
+yet, so it is slow once; the file exists 30 seconds later. A write copies the changed columns under the population lock
+(about 50 ms at 400,000 patients) and writes them in a background thread to a temporary file that is synced and renamed.
+Leftover `population-state.npz.*.tmp` files from a killed writer are removed on start.
+
+A start ignores the file and replays the whole table, giving the reason, when the file is missing, unreadable or from
+another format or replay code; `population.npz` was regenerated or the population size or seed changed; the database is
+another or a recreated one; the database was restored from an older backup or vacuumed, or rows below the file's rowid
+were reused; or the purge log was pruned past the file. Deleting the file is always safe. Deleted transitions (operator
+reseed, account deletion, `scripts/purge_patient.py`) are recorded by a trigger in `population_purges`, and the next start
+rebuilds those patients from the baseline and their remaining rows. The file is not part of the database backup and
+does not need to be.
+
+Each start writes one audit record to `var/logs/superline.log`: `kind` `population_start`, `path` (`snapshot` or
+`replay`), `reason` for a replay, `seconds` for the whole population start, `restore_seconds`, `tail_rows` and
+`covered_rowid`. Each write records `kind` `population_snapshot` with `reason` (`periodic` or `shutdown`), `outcome`
+(`written`, `unchanged` or `failed`), `seconds`, `copy_ms`, `bytes` and `covered_rowid`. A full replay with the file
+enabled is also logged as a warning to journald. Check after a deploy with `grep '"population_' var/logs/superline.log | tail`.
+
 ## Public launch and subsequent APK releases
 
 Install the checkout with its pinned dependencies, including Segno for the local QR encoder. Configure

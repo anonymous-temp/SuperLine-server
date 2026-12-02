@@ -1,5 +1,6 @@
 """Mutable population state, replay journal and event application."""
 import json
+import time
 from contextlib import contextmanager
 from datetime import datetime
 from functools import cached_property
@@ -8,6 +9,7 @@ from threading import RLock
 import numpy as np
 
 from superline import bus, clock, db, ids, points
+from . import state_file
 from .counters import Counters, MOMENTS
 from .generate import (CHOICES, CURRENT, DEPTS, NUMERIC, OPTIONS, REGIMENS, STAGES, TITLES,
                        array_day, bit_position, cohort_facts, iso_day, number, refresh_traits, scaled,
@@ -36,19 +38,27 @@ def _level_slot(value):
 
 
 class Population:
-    def __init__(self, arrays, conn, seed=20261118):
+    def __init__(self, arrays, conn, seed=20261118, snapshots=None):
         from .engine import Engine
 
         self.arrays = arrays
         self.conn = conn
         self.n = len(arrays["level"])
         self.doctors = len(arrays["doctor_dept"])
+        self.seed = seed
         self.lock = RLock()
         self._journal = None
         self.external_revision = 0
         self._observed = {}
         self._text = {}
         self.placed = {}
+        # Snapshot bookkeeping (see state_file.py): columns some transition has written, patients whose live state is
+        # not their replay image, and the journaled values of columns the engine moves without a transition.
+        self.snapshots = snapshots
+        self._touched = set()
+        self._dirty = set()
+        self._journaled = {}
+        self._snapshot_key = None
         from .layout import baseline_counts
 
         self.layout_counts = baseline_counts(arrays, array_day("2026-11-18"))
@@ -187,21 +197,126 @@ class Population:
         return int(candidates[ids.patient_num(patient) % len(candidates)])
 
     def _restore(self):
+        from .engine import drift_fields
+
+        began = time.perf_counter()
         self.conn.execute("CREATE INDEX IF NOT EXISTS population_transition_event ON transitions(event_id)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS population_transition_history ON transitions(patient, field)")
-        # Transitions carry absolute replacement values. Only the last assignment per field is needed
-        # for recovery. Replay these in row order because some historical fields address a single array word.
-        for row in self.conn.execute(
-            "SELECT patient, field, new FROM transitions WHERE rowid IN "
-            "(SELECT max(rowid) FROM transitions GROUP BY patient, field) ORDER BY rowid"
-        ):
+        state_file.prepare(self.conn)
+        self._db_file = self.conn.execute("PRAGMA database_list").fetchone()[2]
+        # Read before any transition so a purge during the start is later counted as one after it.
+        self._start_purge_seq = state_file.purge_seq(self.conn)
+        restored, reason = None, "snapshots off"
+        if self.snapshots is not None:
+            try:
+                plan = self._check_snapshot()
+            except state_file.Unusable as exc:
+                reason = str(exc)
+            except Exception as exc:  # A file that parses but makes no sense is a reason to replay, not to stop.
+                reason = f"unusable ({type(exc).__name__}: {exc})"
+            else:
+                restored = self._apply_snapshot(*plan)
+        if restored is None:
+            # Transitions carry absolute replacement values. Only the last assignment per field is needed
+            # for recovery. Replay these in row order because some historical fields address a single array word.
+            restored = {"path": "replay", "reason": reason, "rows": self._replay(
+                "SELECT patient, field, new FROM transitions WHERE rowid IN "
+                "(SELECT max(rowid) FROM transitions GROUP BY patient, field) ORDER BY rowid")}
+        refresh_traits(self.arrays, slice(None))
+        bus.restore(self.conn)
+        self._journaled = {key: self.arrays[key].copy() for key in drift_fields()
+                           if key in self.arrays and self.arrays[key].ndim == 1}
+        self.restored = {**restored, "restore_seconds": round(time.perf_counter() - began, 3)}
+
+    def _replay(self, sql, params=()):
+        rows = 0
+        for row in self.conn.execute(sql, params):
             try:
                 index = self.index(row["patient"])
             except ValueError:
                 continue
             self._write(index, row["field"], json.loads(row["new"]))
-        refresh_traits(self.arrays, slice(None))
-        bus.restore(self.conn)
+            rows += 1
+        return rows
+
+    def _check_snapshot(self):
+        """Read the snapshot file and check it against this population and database without changing anything.
+        Returns what `_apply_snapshot` needs; raises (state_file.Unusable with the reason) to replay instead."""
+        loaded = self.snapshots.read()
+        meta = loaded.meta
+        expected = state_file.stamp(self.arrays, seed=self.seed, baseline=self.snapshots.baseline,
+                                  replay=state_file.code_digest(Population._write))
+        if meta["stamp"] != expected:
+            differs = sorted(key for key in expected if meta["stamp"].get(key) != expected[key])
+            raise state_file.Unusable(f"stamp differs ({', '.join(differs)})")
+        for name, column in loaded.columns.items():
+            if column.dtype != self.arrays[name].dtype or column.shape != self.arrays[name].shape:
+                raise state_file.Unusable(f"column {name} has another dtype or shape")
+        state_file.check_database(self.conn, meta)
+        dirty = set(meta["dirty"]) | state_file.purged_between(self.conn, meta["purge_seq"], self._start_purge_seq)
+        indexes = sorted(index for index in map(self._index_of, dirty) if index is not None)
+        observed = {(int(i), key): value for i, key, value in loaded.observed}
+        text = {(int(i), key): value for i, key, value in loaded.text}
+        return loaded, indexes, observed, text
+
+    def _apply_snapshot(self, loaded, indexes, observed, text):
+        """Restore from the checked file, then rebuild dirty patients and replay the transitions after it.
+
+        Equivalence with a full replay: every value is an absolute replacement, so a memory cell ends at the latest
+        row that writes it. The file holds, per cell, the latest row at or below R (or the baseline); the tail applies
+        the latest row above R of each key in rowid order, so a cell written above R ends at its latest row there, and
+        a cell that is not keeps the file's value. Rowid order keeps this true even if two keys address the same cell
+        (the single-word fields the replay comment warns of). A dirty patient is the baseline plus all his rows, which
+        is his replay image by definition; replaying his tail rows again changes nothing."""
+        meta = loaded.meta
+        # Dirty patients keep the baseline (which the start's glucose adjustment has already touched).
+        baseline = {name: self.arrays[name][..., indexes].copy() for name in loaded.columns} if indexes else {}
+        for name, column in loaded.columns.items():
+            np.copyto(self.arrays[name], column, casting="no")
+            if indexes:
+                self.arrays[name][..., indexes] = baseline[name]
+        skip = set(indexes)
+        self._observed = {key: value for key, value in observed.items() if key[0] not in skip}
+        self._text = {key: value for key, value in text.items() if key[0] not in skip}
+        self._touched = set(loaded.columns)
+        rows = sum(self._replay(state_file.PATIENT, (ids.patient(index + 1),)) for index in indexes)
+        tail = self._replay(state_file.TAIL, (meta["covered"],))
+        self._snapshot_key = (meta["covered"], meta["purge_seq"], 0)
+        return {"path": "snapshot", "covered_rowid": meta["covered"], "tail_rows": tail, "dirty": len(indexes),
+                "dirty_rows": rows, "columns": len(loaded.columns), "snapshot_written_at": meta.get("written_at")}
+
+    def _index_of(self, patient):
+        return self.index_or_none(patient) if isinstance(patient, str) and ids.PATIENT_RE.match(patient) else None
+
+    def take_snapshot(self):
+        """Copy what the snapshot file stores, under the lock and with the rowid it covers read in the same critical
+        section, so no transition can land between the two. None when nothing changed since the last file."""
+        stamp = state_file.stamp(self.arrays, seed=self.seed, baseline=self.snapshots.baseline,
+                                 replay=state_file.code_digest(Population._write))
+        began = time.perf_counter()
+        with self.lock:
+            if self._journal is not None:
+                raise RuntimeError("A snapshot cannot be taken inside a population transaction.")
+            covered, anchor, seq = state_file.cover(self.conn)
+            key = (covered, seq, len(self._dirty))
+            if key == self._snapshot_key:
+                return None
+            purged = state_file.purged_between(self.conn, self._start_purge_seq, seq)
+            dirty = self._dirty | {index for index in map(self._index_of, purged) if index is not None}
+            columns = {name: self._journaled.get(name, self.arrays[name]).copy() for name in sorted(self._touched)}
+            observed = json.dumps([[i, key, value] for (i, key), value in self._observed.items()], ensure_ascii=False)
+            text = json.dumps([[i, key, value] for (i, key), value in self._text.items()], ensure_ascii=False)
+            order = self.snapshots.next_seq()
+            database = state_file.database_id(self.conn)
+        taken_ms = round((time.perf_counter() - began) * 1000, 2)
+        meta = {"stamp": stamp, "database": database, "covered": covered, "anchor": anchor, "purge_seq": seq,
+                "prune_upto": self._start_purge_seq, "dirty": sorted(ids.patient(index + 1) for index in dirty),
+                "columns": sorted(columns), "written_at": clock.real.iso()}
+        return state_file.Taken(order, key, meta, columns, observed.encode(), text.encode(), db_file=self._db_file,
+                                taken_ms=taken_ms)
+
+    def snapshot_written(self, taken):
+        self._snapshot_key = taken.key
 
     def _read(self, i, field):
         if field.startswith("@observed:"):
@@ -222,6 +337,8 @@ class Population:
         return value.item()
 
     def _write(self, i, field, value):
+        # Every journaled change and every replayed row comes through here; anything else that changes the arrays
+        # must be derived on start or handled in state_file.py's list, or a snapshot would keep what a replay drops.
         if field == "@external":
             return
         if field.startswith("@observed:"):
@@ -229,12 +346,15 @@ class Population:
         elif field.startswith("ever:"):
             key, word = field.rsplit(":", 1)
             self.arrays[key][int(word), i] = value
+            self._touched.add(key)
         elif field not in self.arrays:
             self._text[i, field] = value
         elif self.arrays[field].ndim == 2:
             self.arrays[field][:, i] = value
+            self._touched.add(field)
         else:
             self.arrays[field][i] = np.nan if value is None else value
+            self._touched.add(field)
 
     @contextmanager
     def transaction(self):
@@ -259,11 +379,18 @@ class Population:
             except BaseException:
                 for _, i, _, field, previous, _, _ in reversed(self._journal):
                     self._write(i, field, previous)
+                    # `previous` is the rounded `_read` value, so the row may now differ from its replay image.
+                    self._dirty.add(i)
                 refresh_traits(self.arrays, slice(None))
                 self.counters = Counters(self.arrays)
                 self.rebuild_groups()
                 raise
             else:
+                if self._journaled:
+                    # Committed rows only: the journaled copy is what a replay of the table would give.
+                    for _, i, _, field, _, new, _ in self._journal:
+                        if field in self._journaled:
+                            self._journaled[field][i] = np.nan if new is None else new
                 for counts, current, fields, flow, group_flow in self._event_changes:
                     if group_flow:
                         self.group_counts[group_flow[0]] -= 1
@@ -524,6 +651,7 @@ class Population:
             index = self.index(patient)
             for field, old in changes:
                 self._write(index, field, json.loads(old))
+            self._dirty.add(index)  # The journal's old values are rounded; a start rebuilds him from the baseline.
             refresh_traits(self.arrays, index)
             self.counters = Counters(self.arrays)
             self.rebuild_groups()

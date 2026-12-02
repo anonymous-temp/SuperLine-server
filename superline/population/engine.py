@@ -18,6 +18,17 @@ PFMT_DAYS = ("0天", "1天", "2天", "3天", "7天")
 PFMT_SETS = ("0组（未做）", "1组", "2组", "3组", "4组", "5组及以上")
 
 
+def is_course(spec):
+    """Specs stepped by `_weekly_course`; the others (`log_decay`) by `_weekly_levels`."""
+    return spec.kind != "log_decay"
+
+
+def drift_fields():
+    """Columns `_weekly_course` moves without a transition (each course disease's primary marker). A restart keeps
+    only their journaled values; the population snapshot stores those, not the drifted ones (see state_file.py)."""
+    return frozenset(spec.model["marker_points"]["primary"] for spec in wm.specs.specs() if is_course(spec))
+
+
 class Engine:
     def __init__(self, state, seed):
         self.state = state
@@ -179,10 +190,10 @@ class Engine:
     def weekly(self, at):
         a = self.state.arrays
         for spec in wm.specs.specs():
-            if spec.kind == "log_decay":
-                yield from self._weekly_levels(at, spec)
-            else:
+            if is_course(spec):
                 yield from self._weekly_course(at, spec)
+            else:
+                yield from self._weekly_levels(at, spec)
 
     def _weekly_course(self, at, spec):
         """Each member moves by the spec's weekly hazards; the marker drifts by state without an event."""
@@ -201,6 +212,7 @@ class Engine:
         drift = np.where(new == progression, np.log(2) / rule["progression_doubling_weeks"]["median"], 0.0)
         values = a[marker][indices].astype(np.float64)
         moved = np.isfinite(values)
+        # Not journaled: `drift_fields` names this column so the snapshot keeps its journaled value instead.
         a[marker][indices[moved]] = np.maximum(0.1, values[moved] * np.exp(
             drift[moved] + rule["noise_sigma"] * self.course_rng.standard_normal(np.count_nonzero(moved)))).astype(np.float32)
         changed = new != old
