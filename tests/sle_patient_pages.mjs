@@ -59,75 +59,43 @@ test("a trial opens its detail with blocking and missing information", async t =
   assert.match(detail.text, /还缺什么[\s\S]*病理报告[\s\S]*检查日期/);
 });
 
-test("trajectory draws history before either stream or peers and draws only the median and interquartile band", async t => {
-  const nodes = mockPage(t, ["#status", "#forecast-status", "#recovery-chart", "#forecast-summary", "#peers-text", "#peers-chart", "#tasks", "#labs", "#page-loading", "#trajectory-content", "#peers-status",
-    "#trend-select", "#trend-choice", "#recovery-title", ".legend .current", ".legend .training"]);
-  nodes[".legend .current"].parentElement = new Element("span");
-  nodes[".legend .training"].parentElement = {lastChild: {textContent: ""}};
+test("trajectory draws recorded series, tasks and peers and leaves the forecast to the course map", async t => {
+  const nodes = mockPage(t, ["#status", "#recovery-chart", "#peers-text", "#peers-chart", "#tasks", "#labs", "#page-loading",
+    "#trajectory-content", "#peers-status", "#trend-select", "#trend-choice", "#recovery-title"]);
   const peers = Promise.withResolvers();
-  const streams = new Map();
   const requests = [];
   globalThis.fetch = async url => {
     requests.push(url);
     if (url === "/m/api/trajectory?include_peers=0") {
-      return json({history: [{value: 2}], disease: {outcome: {zh: "随访指标", unit: "片"}, horizon: {default: 16},
-        forks: [{zh: "训练情景"}]},
+      return json({history: [{value: 2}], disease: {outcome: {zh: "随访指标", unit: "片"}, horizon: {default: 16}},
+        lab_trends: [{point: "x_cea", label: "CEA", unit: "ng/mL", history: [{value: 4.6}, {value: 7.9}]}],
         tasks: [{id: "booking:B", kind: "lab", label: "抽血", date: "2026-11-19"}],
         labs: [{detail: "癌胚抗原 7.9 ↑", date: "2026-11-18", reference: "ng/mL · 参考 0–5"},
           {detail: "血红蛋白 128", date: "2026-11-18", reference: "g/L · ↓（报告标注）"}]});
     }
     if (url === "/m/api/trajectory/peers") return peers.promise;
-    if (url.startsWith("/m/api/forecast?")) {
-      const scenario = new URL(url, "http://test").searchParams.get("scenario");
-      return {ok: true, body: new ReadableStream({start: controller => streams.set(scenario, controller)})};
-    }
     throw new Error(`Unexpected request ${url}`);
   };
   await import("../web/m/trajectory.js");
   await setImmediate();
   const chart = nodes["#recovery-chart"];
-  assert.equal(requests[0], "/m/api/trajectory?include_peers=0");
-  assert.equal(streams.size, 2);
-  assert.equal(chart.draws, 1);
+  assert.deepEqual(requests, ["/m/api/trajectory?include_peers=0", "/m/api/trajectory/peers"]);
+  assert.equal(chart.children.filter(node => node.tag === "circle").length, 2);
   assert.match(chart.text, /最近记录/);
-  assert.ok(chart.children.some(node => node.tag === "circle"));
+  assert.doesNotMatch(chart.text, /往后/);
+  assert.equal(nodes["#recovery-title"].textContent, "CEA · ng/mL");
   assert.match(nodes["#tasks"].text, /抽血/);
   assert.match(nodes["#labs"].text, /7.9 ↑[\s\S]*0–5/);
   assert.match(nodes["#labs"].text, /128[\s\S]*↓（报告标注）/);
-  assert.equal(nodes["#peers-chart"].draws, 1);
-
-  const encoder = new TextEncoder();
-  for (const stream of streams.values()) {
-    for (let i = 0; i < 3; i++) stream.enqueue(encoder.encode('{"type":"paths","paths":[[2,1.8]]}\n'));
-  }
-  await setImmediate();
-  assert.equal(chart.draws, 1);
-  assert.match(nodes["#forecast-status"].text, /正在算/);
-  assert.equal(chart.children.find(node => node.tag === "g").children.length, 0);
-
   peers.resolve(json({ok: true, peers: {text: "模型参考组中的位置", position: {percentile: 75}}}));
-  for (const stream of streams.values()) {
-    stream.enqueue(encoder.encode('{"type":"summary","quantiles":{"p25":[2,1],"p50":[2,1.5],"p75":[2,2]},"goal":{"headline":{"text":"约第 9 周做到"}}}\n{"type":"end"}\n'));
-    stream.close();
-  }
   await setImmediate();
-  assert.equal(chart.draws, 2);
-  const paths = chart.children.find(node => node.tag === "g").children;
-  assert.equal(paths.filter(node => node.tag === "polygon").length, 2);
-  assert.equal(paths.filter(node => node.tag === "path").length, 2);
-  assert.match(chart.text, /往后 26 周/);
-  assert.match(nodes["#forecast-summary"].text, /约第 9 周做到/);
-  assert.equal(nodes["#forecast-status"].textContent, "");
-  assert.equal(nodes["#forecast-status"].children.length, 0);
   assert.match(nodes["#peers-text"].text, /模型参考组中的位置/);
+  assert.ok(!requests.some(url => url.startsWith("/m/api/forecast")));
 });
 
 test("trajectory draws any recorded lab series without a forecast spec", async t => {
-  const nodes = mockPage(t, ["#status", "#forecast-status", "#recovery-chart", "#forecast-summary", "#peers-chart",
-    "#tasks", "#labs", "#page-loading", "#trajectory-content", "#trend-select", "#trend-choice",
-    "#recovery-title", ".legend .current", ".legend .training"]);
-  nodes[".legend .current"].parentElement = new Element("span");
-  nodes[".legend .training"].parentElement = new Element("span");
+  const nodes = mockPage(t, ["#status", "#recovery-chart", "#peers-chart", "#tasks", "#labs", "#page-loading",
+    "#trajectory-content", "#trend-select", "#trend-choice", "#recovery-title"]);
   const requests = [];
   globalThis.fetch = async url => {
     requests.push(url);
@@ -145,6 +113,5 @@ test("trajectory draws any recorded lab series without a forecast spec", async t
   nodes["#trend-select"].value = "x_cea";
   nodes["#trend-select"].onchange();
   assert.equal(nodes["#recovery-title"].textContent, "CEA · ng/mL");
-  assert.equal(nodes["#forecast-status"].hidden, true);
   assert.deepEqual(requests, ["/m/api/trajectory?include_peers=0"]);
 });

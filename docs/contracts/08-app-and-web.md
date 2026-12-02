@@ -69,7 +69,7 @@ the HTTP status, returns a fixed Chinese JSON error, and logs only call metadata
 | Route | Owner | What |
 |---|---|---|
 | `/hospital/` … | S1 | 临江医院: 首页、科室和医生、停诊通知、预约（抽血、注射、门诊）、我的预约、检验报告、就诊记录 |
-| `/m/trajectory` | S4 | 我的轨迹: recovery curve with the two futures (streams `/m/api/forecast`), compare with similar people, to-do and done |
+| `/m/trajectory` | S4 | 我的轨迹: opens on the 路线图 (course map, `/m/api/course-map`); the recorded-series chart, compare with similar people, to-do and done below it |
 | `/m/memory` | S4 | 我的记忆: grouped lines with provenance (day + original sentence), edit, forget, restore |
 | `/m/foryou` | S4 | 给你看看: pushed news and trials, source links, "以后少推这类" |
 | `/m/api/*` | S4 (`superline/pages/`) | page data for the patient, page-token auth (`superline.auth.page_patient`) |
@@ -119,6 +119,17 @@ minimum rows. Keep the native title and the three web bottom tabs.
   This request no longer creates a separate `receipt` card.
 - A `chart.recovery` card also exposes `p25` and `p75` under `current` and, when
   present, `scenario`. These are the 50% band bounds. The earlier quantiles remain.
+
+### Course map (R25)
+
+- `GET /m/api/course-map` returns the whole map of docs/design/course-map.md (`disease`, `behind`, `now`, `next`,
+  `early_signals`, `branches`, `missing`). Every station carries `actions` (`{id, kind: "chat"|"reminder", label}`).
+- `POST /m/api/course-map/act` with `{"action": "<id>"}` runs one: a `reminder` goes through the `reminder_set` path
+  (09:00 on the due day, or the next 09:00; a fixed request id, so a second tap reports it already set); a `chat`
+  action posts an inbox message of an existing kind (`task_receipt`, or `trial` for trial checks) whose `speak` the app
+  shows and whose `prompt_hint` the model follows up. The page sends only the action id; the server builds the text.
+  An action that is no longer on the map is 404.
+- `/m/foryou` reads `?section=trials` and `?trial=<registry id>` so the map's trial options open there.
 
 ## Upcoming reminders for local alarms
 

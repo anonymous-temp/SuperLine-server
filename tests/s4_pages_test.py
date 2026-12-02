@@ -152,8 +152,11 @@ def test_page_structures_and_required_medical_wording(app):
         trajectory = client.get("/m/trajectory", params={"t": token()}).text
         client.cookies.clear()
         foryou = client.get("/m/foryou", params={"t": token()}).text
-    for text in ("恢复曲线", "照现在这样", "模型参考组", "要办的", "最近化验"):
+    # R25: the page opens on the course map; the forecast band and its legend live in the map's "now" station.
+    for text in ("路线图", "模型参考组", "要办的", "最近化验"):
         assert text in trajectory
+    assert trajectory.index('id="course"') < trajectory.index('id="recovery-title"')
+    assert "照现在这样" in (pages.ASSETS / "course.js").read_text(encoding="utf-8")
     for text in ("新进展", "可能适合你的试验", "与你相关"):
         assert text in foryou
     assert "SuperLine 挑来的新消息" not in foryou

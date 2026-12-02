@@ -89,7 +89,8 @@ Rules that every handler follows:
 | care | `scale_submit` | W | submit answers of one questionnaire (ICIQ / EPIC26 / SSRS / PFMT) |
 | care | `status_read` | R | current status: level, last values, next injection, next visit, beacons |
 | care | `condition_record` | W | record the reported disease, current regimen and its confirmed ISO start date. `spec_id` is a shipped disease id or `other` |
-| care | `forecast` | R | recovery forecast, optionally under a what-if (`pfmt_sets_per_day`); returns summary + card |
+| care | `course_map` | R | the course map (docs/design/course-map.md): stations behind from the record, now from the forecast engine (goal shares at the spec's `course.horizons_weeks`), next stations (follow-up dates, early-warning thresholds, the person's plan), branches (cited guideline passages, recruiting trials, questions to ask) and `missing`; the model's text copy leaves out curves, recorded series and page actions |
+| care | `forecast` | R | recovery forecast, optionally under a what-if (`pfmt_sets_per_day`); returns summary + card. For “what happens next” the description sends the model to `course_map` |
 | care | `baseline` | R | his own usual level for one indicator |
 | care | `peers_compare` | R | how similar patients went; his position among them |
 | care | `symptom_triage` | R | rule-based triage of a symptom: self-care / call the clinic / go now; never a diagnosis |
