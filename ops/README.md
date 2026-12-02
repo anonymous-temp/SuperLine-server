@@ -209,6 +209,14 @@ appointments, feedback and usage rows. The global counter remains aggregate for 
   two paths there: the application host's outbound bandwidth is small and shared) and answers apps that still use it.
 - `SUPERLINE_PUBLIC_BASES` lists both entries plus the cloud phone's `http://172.17.0.1:8791`; `SUPERLINE_VOICE_BASE` is
   unset, so the voice socket follows whichever entry the phone uses.
+- The overseas entry depends on `superline-tunnel` (systemd on the application host, `ssh -R 18791` to the lab as user
+  `sltunnel`). On 2026-12-02 it restart-looped with `remote port forwarding failed for listen port 18791`: the lab still
+  held the previous session. The lab's sshd now drops a dead `sltunnel` session after 45 s
+  (`/etc/ssh/sshd_config.d/60-sltunnel.conf`); check with `systemctl is-active superline-tunnel` and
+  `curl https://85.189.66.192/app/v1/version`.
+- The application host's outbound bandwidth is shared with other products: on 2026-12-02 another product's transfer took
+  ~2 MB/s and Beijing downloads fell to ~25 KB/s. A slow download there is not a SuperLine fault; the overseas copy is the
+  fallback.
 
 ## Cloud phone executors (R25, P0)
 
