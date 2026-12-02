@@ -95,6 +95,7 @@ addresses before opening enrollment. Do not trust arbitrary incoming forwarding 
 | `SUPERLINE_MODEL_GLOBAL_DAILY_TOKENS` | 1000000000000 |
 | `SUPERLINE_MODEL_CACHED_WEIGHT` | 0.1 |
 | `SUPERLINE_TRIAL_DAILY_LIMIT` | 1000000 |
+| `SUPERLINE_VOICE_FINAL` | `deepseek`: the final text of an utterance comes from DeepSeek's speech API, the private recogniser is the fallback. `local` keeps it on the private recogniser (about twice the speech length on this host). |
 | `SUPERLINE_FEEDBACK_PER_ACCOUNT_HOUR` | 5 |
 | `SUPERLINE_FEEDBACK_PER_IP_HOUR` | 30 |
 

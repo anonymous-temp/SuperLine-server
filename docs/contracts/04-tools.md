@@ -114,6 +114,8 @@ Rules that every handler follows:
 | knowledge | `kb_guideline` | R | guideline search |
 | knowledge | `kb_label` | R | drug label (说明书) lookup |
 | knowledge | `kb_insurance` | R | insurance or payment restriction fields from EviMed's NMPA drug-label index, if available. The optional region is echoed for context. Verify local reimbursement separately. |
+| knowledge | `web_search` | R | open-web search through DeepSeek's Search API with the server's key: title, address, site, day and lead of each result (`query` at most 128 characters, `limit` 1–10). |
+| knowledge | `web_read` | R | the text of one public page through DeepSeek's Fetch API, 8,000 characters a call; `next_start` continues a long page. The argument is `page`, not `url`: installed apps leave a server tool with a `url` argument out of the conversation. |
 | clock | `today` | R | server date and time, his next events — the model calls this when unsure of the date |
 
 ✋ = `x-superline-confirm`.

@@ -296,5 +296,7 @@ async def usage_route(request):
 
 
 def routes():
+    from . import relays
+
     return [Route("/v1/models", models), Route("/v1/chat/completions", chat, methods=["POST"]),
-            Route("/api/v1/usage", usage_route)]
+            Route("/api/v1/usage", usage_route), *relays.routes()]

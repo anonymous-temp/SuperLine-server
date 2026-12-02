@@ -55,11 +55,11 @@ def init():
 
 
 def _import_extensions():
-    from . import memory, news, trials
+    from . import memory, news, trials, web
     for group in (records, care, schedule, knowledge, overview):
         for name, handler in group.HANDLERS.items():
             register(name, handler)
-    for group in (memory, news, trials):
+    for group in (memory, news, trials, web):
         for name, handler in group.HANDLERS.items():
             registry.register(name, handler)
     if HANDLERS.keys() != SCHEMAS.keys():

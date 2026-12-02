@@ -147,7 +147,7 @@ def test_public_legal_pages_have_the_app_version(client, path, title, content):
     assert policy["version"] == policy["legal_version"] == public_site.LEGAL_VERSION
     response = client.get(f"/legal/{path}")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
-    assert all(phrase in response.text for phrase in (title, *content, "2026-11-29", "SuperLine 团队", "设置 › 关于 › 意见反馈"))
+    assert all(phrase in response.text for phrase in (title, *content, public_site.LEGAL_VERSION, "SuperLine 团队", "设置 › 关于 › 意见反馈"))
 
 
 def test_feedback_auth_rate_limits_operator_view_and_deletion(client, monkeypatch):

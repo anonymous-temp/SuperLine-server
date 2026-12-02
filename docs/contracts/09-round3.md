@@ -46,7 +46,9 @@ Everything in v1 stays (old apps keep working). New top-level fields:
   can be found by either reference. The week label is 本周X, 下周X, or 下下周X. Both existing `today` fields
   remain ISO date strings.
 - The voice URLs come only from bootstrap (no default in the APK that could fall back to `.129` or `staic.evimed.com`).
-  The app connects to the voice service directly (plain `ws://`, cleartext is allowed); the server never proxies audio.
+  Since 2026-11-27 the app's socket goes to this server (`/inputbase/voice-input/realtime`), which relays it to the private
+  recogniser for live words. Since 2026-12-02 the final text of an utterance is DeepSeek's (`/v1/tools/asr`, about one
+  second) with the private model as the fallback; `SUPERLINE_VOICE_FINAL=local` keeps it private.
 - The app never calls `documents/extract` itself: uploads go to our server (§5).
 - `medical_layer.enabled=false` from the server, or the app's own switch, turns the layer off on the device.
 

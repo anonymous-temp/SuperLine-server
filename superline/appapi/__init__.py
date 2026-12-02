@@ -112,6 +112,18 @@ async def shutdown():
 # engine (a Compose fault in the voice-call button, fixed in build 104). Those builds send no build number; 1.0.4 and later
 # send X-SuperLine-Build. Without the voice block the old builds stay open (without voice) long enough to update.
 VOICE_MIN_BUILD = 104
+# App builds up to 104 refuse a news card whose body is not exactly three sentences and show 「这张卡没打开」; the
+# rewrite writes as many as the item needs. Those builds are handed the same text in three parts. Delete with 1.0.4.
+NEWS_ANY_LENGTH_BUILD = 105
+
+
+def three_sentences(sentences, source):
+    parts = [part for part in sentences if isinstance(part, str) and part.strip()]
+    if len(parts) > 3:
+        return [parts[0], parts[1], "".join(parts[2:])]
+    origin = [f"出处：{source['name']}。"] if isinstance(source, dict) and source.get("name") else []
+    dated = [f"日期：{source['date']}。"] if isinstance(source, dict) and source.get("date") else []
+    return (parts + origin + dated + ["原文见出处链接。"] * 3)[:3]
 
 
 def app_build(request):
@@ -220,6 +232,10 @@ async def card(request):
     elif data and data["type"] == "push.trial":
         from ..tools import trials
         data["data"] = trials.refresh_stored_review(request.state.patient, data["data"])
+    elif data and data["type"] == "push.news" and app_build(request) < NEWS_ANY_LENGTH_BUILD:
+        body = data["data"]
+        if isinstance(body.get("sentences"), list) and len(body["sentences"]) != 3:
+            data["data"] = {**body, "sentences": three_sentences(body["sentences"], body.get("source"))}
     return respond(data) if data else respond({"error": "这张卡没打开，再试一次。"}, 404)
 
 

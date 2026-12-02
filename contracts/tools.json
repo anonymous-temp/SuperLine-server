@@ -1394,6 +1394,68 @@
    }
   },
   {
+   "name": "web_search",
+   "title": "搜网页",
+   "group": "knowledge",
+   "description": "在公开网页上搜索（新闻、政策、机构、商家、常识等），返回标题、网址、日期和摘要。病情和用药的专业资料优先用 kb_ 和 news_ 开头的工具；引用查到的内容时带上出处。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "搜索内容，最多 128 个字"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "default": 5
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "搜网页",
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "web_read",
+   "title": "读网页",
+   "group": "knowledge",
+   "description": "读取一个公开网页的正文，网址来自 web_search 的结果或本人给出的链接。正文较长时返回 next_start，用它作为 start 接着读。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "page": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 8192,
+      "description": "完整的网页地址，http 或 https 开头"
+     },
+     "start": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "从正文的第几个字开始读"
+     }
+    },
+    "required": [
+     "page"
+    ],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "读网页",
+    "readOnlyHint": true
+   }
+  },
+  {
    "name": "appointment_record",
    "title": "记录院外预约",
    "group": "schedule",
