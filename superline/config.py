@@ -43,6 +43,8 @@ class Config:
     matching: str = field(default_factory=lambda: _integration_mode("SUPERLINE_MATCHING"))
     wm_delay_ms: int = field(default_factory=lambda: int(_env("SUPERLINE_WM_DELAY_MS", "0")))
     engine: bool = field(default_factory=lambda: _env("SUPERLINE_ENGINE", "1") == "1")
+    pop_snapshot: bool = field(default_factory=lambda: _env("SUPERLINE_POP_SNAPSHOT", "1") == "1")
+    pop_snapshot_hours: float = field(default_factory=lambda: float(_env("SUPERLINE_POP_SNAPSHOT_HOURS", "6")))
 
     enrollment_enabled: bool = field(default_factory=lambda: _env("SUPERLINE_ENROLLMENT_ENABLED", "1") == "1")
     enrollment_per_ip_hour: int = field(default_factory=lambda: int(_env("SUPERLINE_ENROLLMENT_PER_IP_HOUR", "10")))
@@ -68,6 +70,8 @@ class Config:
             raise ValueError("SUPERLINE_MODEL_CACHED_WEIGHT must be between 0 and 1")
         if self.trial_daily_limit < 0:
             raise ValueError("SUPERLINE_TRIAL_DAILY_LIMIT must be nonnegative")
+        if not self.pop_snapshot_hours >= 0:
+            raise ValueError("SUPERLINE_POP_SNAPSHOT_HOURS must be nonnegative")
         bases = _env("SUPERLINE_PUBLIC_BASES", self.public_base)
         self.public_bases = tuple(base.strip().rstrip("/") for base in bases.split(",") if base.strip())
 

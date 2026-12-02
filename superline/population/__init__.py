@@ -1,18 +1,30 @@
 """Population interfaces shared by the ledger, forecast, operator API and matching."""
 import asyncio
+import logging
+import time
 from contextlib import suppress
 
 from superline import clock, config, db
+from . import state_file
 from .detail import seed_details
 from .generate import load_or_generate
 from .prescreen import prescreen as run_prescreen
 from .state import Population
 
+log = logging.getLogger(__name__)
 _state = None
 _waiting_live = set()
 _engine_enabled = False
 _run_lock = None
 _task = None
+# After a full replay the first snapshot is written this soon, so the next start is fast even if this process dies.
+FIRST_SNAPSHOT_AFTER_REPLAY_S = 30
+
+
+def _audit(kind, **fields):
+    from superline.appapi.audit import record
+
+    record(kind, **fields)
 
 
 def patient_beacons(patient):
@@ -36,10 +48,23 @@ def init():
     if _state is not None:
         return
     settings = config.CONFIG
+    began = time.perf_counter()
     conn = db.connect(settings.db_path)
-    arrays = load_or_generate(settings.home / "population.npz", settings.pop_n, settings.doc_n, settings.seed)
+    baseline = settings.home / "population.npz"
+    arrays = load_or_generate(baseline, settings.pop_n, settings.doc_n, settings.seed)
     seed_details(arrays, settings.detail_n, settings.seed, conn)
-    _state = Population(arrays, conn, settings.seed)
+    store = None
+    if settings.pop_snapshot:
+        store = state_file.Store(settings.home / state_file.FILE, state_file.file_digest(baseline))
+        store.clear_temporary()
+    _state = Population(arrays, conn, settings.seed, snapshots=store)
+    started = {**_state.restored, "seconds": round(time.perf_counter() - began, 3)}
+    _audit("population_start", **started)
+    if store is not None and started["path"] == "replay":
+        log.warning("population: full replay (%s): %s rows in %.1f s", started["reason"], started["rows"],
+                    started["seconds"])
+    else:
+        log.info("population: started %s", started)
     for patient in sorted(_waiting_live):
         mark_live(patient)
     _waiting_live.clear()
@@ -62,8 +87,42 @@ async def _shutdown():
                 await _task
     finally:
         if _state is not None:
+            await save_snapshot(_state, "shutdown")
             _state.close()
             _state = None
+
+
+async def save_snapshot(state, reason):
+    """Copy the state under its lock, write the file off the event loop, and audit the outcome. Never raises."""
+    if state.snapshots is None:
+        return None
+    began = time.perf_counter()
+    try:
+        taken = state.take_snapshot()
+        if taken is None:
+            _audit("population_snapshot", reason=reason, outcome="unchanged")
+            return "unchanged"
+        result = await asyncio.to_thread(state.snapshots.write, taken)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.exception("population snapshot failed (%s)", reason)
+        _audit("population_snapshot", reason=reason, outcome="failed", error=f"{type(exc).__name__}: {exc}")
+        return "failed"
+    if result["outcome"] == "written":
+        state.snapshot_written(taken)
+    _audit("population_snapshot", reason=reason, **result, seconds=round(time.perf_counter() - began, 3),
+           copy_ms=taken.taken_ms, covered_rowid=taken.meta["covered"], columns=len(taken.columns),
+           dirty=len(taken.meta["dirty"]))
+    return result["outcome"]
+
+
+async def _snapshots(state, hours):
+    interval = hours * 3600
+    await asyncio.sleep(FIRST_SNAPSHOT_AFTER_REPLAY_S if state.restored["path"] == "replay" else interval)
+    while True:
+        await save_snapshot(state, "periodic")
+        await asyncio.sleep(interval)
 
 
 async def _run():
@@ -87,6 +146,8 @@ async def _run():
             tasks.create_task(stream())
             if _engine_enabled:
                 tasks.create_task(engine())
+            if state.snapshots is not None and config.CONFIG.pop_snapshot_hours > 0:
+                tasks.create_task(_snapshots(state, config.CONFIG.pop_snapshot_hours))
     finally:
         _task = None
 
