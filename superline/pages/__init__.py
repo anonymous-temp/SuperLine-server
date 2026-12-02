@@ -24,7 +24,7 @@ log = logging.getLogger("superline.pages")
 ASSETS = ROOT / "web" / "m"
 # Keep the version in the page links and ES module imports in sync.
 ASSET_VERSION = "6"
-ASSET_VERSIONS = {"trajectory.js": "7", "foryou.js": "7"}
+ASSET_VERSIONS = {"trajectory.js": "8", "foryou.js": "8", "course.js": "1", "course.css": "1"}
 CATEGORIES = {"about", "habit", "doing"}
 SERVICE_LABELS = {"inject": "打针", "clinic": "复诊", "lab": "抽血"}
 
@@ -146,6 +146,39 @@ async def peer_comparison(patient, problems):
         log.exception("patient peers unavailable")
         problems["peers"] = unavailable("暂时比不了。")
         return None
+
+
+async def course_map_data(request):
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    from .. import course_map
+
+    try:
+        doc = await course_map.build(patient)
+    except Exception:
+        log.exception("patient course map unavailable")
+        return error_response(request, "unavailable", "路线图暂时打不开。", 503, True)
+    return data_response(request, {"ok": True, "patient": patient, **course_map.public(doc)})
+
+
+async def course_map_act(request):
+    """One action shown on the map: a reminder, or a message into the conversation (docs/design/course-map.md)."""
+    patient, error = patient_or_error(request)
+    if error:
+        return error
+    from .. import course_map
+
+    try:
+        action = (await body_json(request)).get("action")
+        if not isinstance(action, str) or not 1 <= len(action) <= 120:
+            raise ValueError("再点一次试试。")
+        result = await course_map.act(patient, action)
+    except ValueError as exc:
+        return error_response(request, "invalid_argument", str(exc))
+    except ledger.RuleError as exc:
+        return memory_error(request, exc)
+    return data_response(request, {"ok": True, "action": action, "result": result, "message": result["message"]})
 
 
 async def trajectory_peers(request):
@@ -461,6 +494,8 @@ def routes():
         Route("/m/foryou", page("foryou"), name="patient_foryou"),
         Route("/m/api/trajectory", trajectory_data, name="patient_trajectory_data"),
         Route("/m/api/trajectory/peers", trajectory_peers, name="patient_trajectory_peers"),
+        Route("/m/api/course-map", course_map_data, name="patient_course_map"),
+        Route("/m/api/course-map/act", course_map_act, methods=["POST"], name="patient_course_map_act"),
         Route("/m/api/forecast", forecast_data, name="patient_forecast_data"),
         Route("/m/api/ledger", ledger_data, name="patient_ledger_data"),
         Route("/m/api/memory", memory_data, name="patient_memory_data"),

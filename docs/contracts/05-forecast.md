@@ -18,6 +18,10 @@ and `server_time`.
 | `impact` | `{patient, fact: {point, value, observed_at}}` | `{changed: [{what, before, after}], forecast_shift: {weeks_to_goal_median: [before, after]}}` |
 | `attribution` | `{patient, before_ts, after_ts}` | `{delta: {weeks_to_goal_median}, contributions: [{fact_id, point, share}]}` |
 
+The course map (`superline.course_map`, docs/design/course-map.md) reads `predict` once per request (1,000 paths to the
+largest of the spec's `course.horizons_weeks`, plus one run per `compare_fork`) and `p_by_week` at each horizon; it never
+builds the population.
+
 ## `predict` result
 
 Non-streaming (`stream: false`, used by tools):

@@ -106,6 +106,17 @@ class Spec:
         }
 
 
+def course_items(raw: dict):
+    """(section, item) for every object of a spec's `course` block that states something: each must cite a source."""
+    course = raw.get("course") or {}
+    for section in ("follow_up", "early_signals", "branches"):
+        for item in course.get(section, ()):
+            yield section, item
+            for part in ("checks", "ask_doctor"):
+                for entry in item.get(part, ()):
+                    yield f"{section}.{part}", entry
+
+
 def _validate(raw: dict, path: Path) -> dict:
     required = ("id", "order", "name", "short", "identify", "states", "outcome", "goal", "time_on",
                 "horizon", "model", "population")
@@ -120,6 +131,9 @@ def _validate(raw: dict, path: Path) -> dict:
     for action in raw.get("actions", ()):
         if action.get("source") and action["source"] not in sources:
             raise SpecError(f"{path.name}: action {action['id']} cites an unknown source")
+    for section, item in course_items(raw):
+        if item.get("source") not in sources:
+            raise SpecError(f"{path.name}: course {section} item cites no known source")
     return raw
 
 

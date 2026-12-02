@@ -12,11 +12,11 @@ from superline.appapi.auth import operator_required
 from . import _spec as specs
 from ._course import population_step
 from ._decay import Transition
-from ._inputs import RequestError
+from ._inputs import RequestError, number, read_facts, snapshot
 from ._model import delay_seconds, metadata, stream
 from ._service import (
-    attribution, baseline, cohort, disease_for, impact, inputs_for, model_time, peers, predict, predict_stream, prepare_stream,
-    state,
+    attribution, baseline, cohort, disease_for, impact, input_gaps, inputs_for, model_time, peers, predict, predict_stream,
+    prepare_stream, state,
 )
 
 __all__ = [
@@ -38,6 +38,12 @@ def disease_of(patient, now=None):
     """The spec that describes this patient from his ledger (or cohort profile), else None."""
     spec, _ = inputs_for(patient, now or model_time(patient))
     return spec
+
+
+def series(patient, point, now):
+    """[(observed datetime, value)] of one point's positive numbers as the engine reads them (corrections applied)."""
+    return [(fact.observed, value) for fact in snapshot(read_facts(patient, point=point), now)
+            if (value := number(fact.value)) is not None and value > 0]
 
 
 def care_plan(patient):

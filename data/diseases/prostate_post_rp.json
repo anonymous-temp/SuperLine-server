@@ -123,7 +123,20 @@
   ],
   "trial_conditions": ["prostate_cancer"],
   "regimen": [],
+  "course": {
+    "note": "The course map (docs/design/course-map.md). No guideline follow-up schedule is encoded: the next stations come from the person's own plan (bookings, questionnaires, injections) and options come from the live guideline lookup with their own citations.",
+    "horizons_weeks": [4, 12, 26],
+    "goal_zh": "{weeks} 周内做到的可能 {value}",
+    "follow_up": [],
+    "early_signals": [],
+    "branches": [
+      {"id": "slow_recovery", "zh": "如果漏尿好得慢", "when_goal_missed": true,
+       "chance_zh": "到第 {weeks} 周还没做到的可能 {value}", "compare_fork": "每天练满三组",
+       "guideline_queries": ["前列腺癌根治术后 尿失禁 康复"], "trials": true, "source": "direction"}
+    ]
+  },
   "sources": [
-    {"id": "direction", "text": "Five-state weekly continence transitions and the individual recovery curve are placeholder parameters set by expected direction (more training, faster recovery); not learned from data."}
+    {"id": "direction", "text": "Five-state weekly continence transitions and the individual recovery curve are placeholder parameters set by expected direction (more training, faster recovery); not learned from data.",
+     "zh": "模型按预期方向设定的参数（练得越多恢复越快），没有用数据拟合。"}
   ]
 }

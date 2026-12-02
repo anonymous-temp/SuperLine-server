@@ -4,8 +4,10 @@ const status = document.querySelector("#status");
 const pageLoading = document.querySelector("#page-loading");
 const content = document.querySelector("#feed-content");
 const sheet = document.querySelector("#news-sheet");
-let section = null;      // "news" | "trials": the full list of one kind
-let openTrial = null;    // trial id whose detail is open
+// Other pages link here with ?section=trials or ?trial=<registry id> (the course map's trial options).
+const params = new URLSearchParams(globalThis.location?.search || "");
+let section = ["news", "trials"].includes(params.get("section")) ? params.get("section") : null;  // full list of one kind
+let openTrial = params.get("trial");    // trial id whose detail is open
 let latest = null;
 let loadId = 0;
 const MISSING = "登记里没写";

@@ -62,6 +62,10 @@ CREATE INDEX IF NOT EXISTS transitions_patient ON transitions(patient);
 CREATE TABLE IF NOT EXISTS frontier_items (item_id TEXT PRIMARY KEY, raw_json TEXT NOT NULL, fetched_at TEXT NOT NULL, rewrite_json TEXT, relevance_json TEXT);
 CREATE TABLE IF NOT EXISTS frontier_pushes (patient TEXT NOT NULL, item_id TEXT NOT NULL, pushed_at TEXT NOT NULL, feedback TEXT, PRIMARY KEY (patient, item_id));
 CREATE TABLE IF NOT EXISTS memory_cache (patient TEXT PRIMARY KEY, list_json TEXT NOT NULL, fetched_at TEXT NOT NULL);
+-- Course map: live guideline lookups per disease and query (no patient data). rows_json/fetched_at hold the last
+-- success, checked_at the last attempt, so a failing lookup is retried after a pause instead of on every request.
+CREATE TABLE IF NOT EXISTS course_guidelines (disease TEXT NOT NULL, query TEXT NOT NULL, rows_json TEXT, fetched_at TEXT,
+  checked_at TEXT NOT NULL, PRIMARY KEY (disease, query));
 CREATE TABLE IF NOT EXISTS trial_runs (job_id TEXT PRIMARY KEY, patient TEXT NOT NULL, trial_id TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT, started_at TEXT NOT NULL, finished_at TEXT);
 
 CREATE TABLE IF NOT EXISTS frontier_push_meta (

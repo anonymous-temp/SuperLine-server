@@ -214,15 +214,21 @@ def _match_say(title: str, result: dict, label: str) -> str:
 
 # ---------------------------------------------------------------- handlers
 
+def prescreen_fits(patient: str) -> tuple[set, dict, list]:
+    """(conditions, trials_view result, recruiting trials not ruled out) from the stored per-patient screening."""
+    conditions = cat.patient_conditions(patient)
+    res = trials_view(patient, with_match=False, conditions=conditions)
+    fits = [card for card in res["trials"] if card["fit_status"] != "ineligible"
+            and v2.view.recruiting_now(card.get("recruiting"))]
+    return conditions, res, fits
+
+
 async def trial_prescreen(ctx, args: dict) -> dict:
     # Explicit pages instead of a silent cap: `cursor` is an offset into the screening order, `next_cursor` is null on
     # the last page.
     limit = max(1, min(10, int(args.get("limit") or 5)))
     offset = max(0, int(args.get("cursor") or 0))
-    conditions = cat.patient_conditions(ctx.patient)
-    res = trials_view(ctx.patient, with_match=False, conditions=conditions)
-    fits = [card for card in res["trials"] if card["fit_status"] != "ineligible"
-            and v2.view.recruiting_now(card.get("recruiting"))]
+    conditions, res, fits = prescreen_fits(ctx.patient)
     shown = fits[offset:offset + limit]
     data = {"trials": [v2.summary(card) for card in shown], "counts": res["counts"], "total_trials": len(res["trials"]),
             "matching_total": len(fits), "next_cursor": offset + limit if offset + limit < len(fits) else None,
