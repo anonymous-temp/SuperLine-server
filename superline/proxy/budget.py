@@ -88,6 +88,33 @@ def reserve(patient, estimated_prompt, requested_output):
     return Reservation(today, patient, tokens, cap)
 
 
+def has_room(patient):
+    """Whether the account and the service still have any allowance today (a realtime call is admitted on this)."""
+    today_ = day()
+    conn = db.connect()
+    total = conn.execute("SELECT used+reserved FROM model_budget_global WHERE day=?", (today_,)).fetchone()
+    account = conn.execute("SELECT used+reserved FROM model_budget_accounts WHERE day=? AND patient=?",
+                           (today_, patient)).fetchone()
+    return min(CONFIG.model_global_daily_tokens - (total[0] if total else 0),
+               CONFIG.model_account_daily_tokens - (account[0] if account else 0)) >= 1
+
+
+def charge(patient, prompt, completion, cached):
+    """Book usage that was reported after the fact (one realtime response), at the same weights as a settlement."""
+    prompt, completion = prompt or 0, completion or 0
+    hits = cached if cached is not None and cached <= prompt else 0
+    amount = prompt - hits + hits * CONFIG.model_cached_weight + completion
+    if amount <= 0:
+        return 0
+    today_ = day()
+    with db.tx() as conn:
+        conn.execute("""INSERT INTO model_budget_global(day,used) VALUES (?,?)
+                        ON CONFLICT(day) DO UPDATE SET used=used+excluded.used""", (today_, amount))
+        conn.execute("""INSERT INTO model_budget_accounts(day,patient,used) VALUES (?,?,?)
+                        ON CONFLICT(day,patient) DO UPDATE SET used=used+excluded.used""", (today_, patient, amount))
+    return amount
+
+
 def today():
     current = day()
     conn = db.connect()

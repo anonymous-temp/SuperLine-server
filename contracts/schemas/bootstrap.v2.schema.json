@@ -399,6 +399,48 @@
         },
         "finish_timeout_s": {
           "const": 30
+        },
+        "realtime_call": {
+          "description": "Build 107 and later, when the server can serve realtime calls: the realtime voice call (docs/design/realtime-call.md). Absent: the ordinary call only.",
+          "type": "object",
+          "required": [
+            "url",
+            "protocol",
+            "model",
+            "input_sample_rate",
+            "output_sample_rate",
+            "calls_url",
+            "max_seconds"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^wss?://[^/]+/(.*/)?v1/realtime$"
+            },
+            "protocol": {
+              "const": "openai-realtime"
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "input_sample_rate": {
+              "const": 16000
+            },
+            "output_sample_rate": {
+              "const": 24000
+            },
+            "calls_url": {
+              "type": "string",
+              "pattern": "^https?://[^/]+/.*app/v1/realtime/calls$"
+            },
+            "max_seconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
         }
       }
     },

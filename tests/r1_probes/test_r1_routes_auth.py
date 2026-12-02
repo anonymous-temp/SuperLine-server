@@ -90,6 +90,12 @@ def test_r1_auth_every_route_rejects_wrong_credentials(client):
                 failures.append((label, method, path, r.status_code))
         is_operator = template.startswith(("/api/v1/", "/wm/v1/", "/admin/"))
         is_device = template.startswith(("/app/v1/", "/mcp", "/v1/"))
+        if method == "WS":
+            if is_device:  # the realtime call: the operator cookie does not open a device socket either
+                with pytest.raises(WebSocketDisconnect):
+                    with client.websocket_connect(path, headers=OPERATOR):
+                        pytest.fail("operator cookie opened a device socket")
+            continue
         if is_operator:
             r = client.request(method, path, headers=DEVICE, follow_redirects=False)
             if r.status_code != 401:
