@@ -191,6 +191,10 @@ def _finish(conn, row, status, reason, *, result=None, handover=None) -> None:
 
 def sweep() -> None:
     """Called every second: step limits, unclaimed steps, lost executors, releases and assignment."""
+    # Idle (nothing queued, assigned, running or held): no write transaction.
+    if not db.connect().execute("SELECT 1 FROM errands WHERE status IN ('queued','assigned','running') "
+                                "UNION ALL SELECT 1 FROM executors WHERE errand IS NOT NULL LIMIT 1").fetchone():
+        return
     now = _wall()
     with db.tx() as conn:
         for row in conn.execute("SELECT * FROM errands WHERE status IN ('assigned','running')").fetchall():
