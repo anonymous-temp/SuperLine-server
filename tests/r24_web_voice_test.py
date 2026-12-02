@@ -227,3 +227,25 @@ def test_the_private_model_finishes_the_utterance_when_deepseek_cannot(client, d
     answers["/v1/tools/asr"] = httpx.Response(200, json={"text": "不该用到"})
     peer, done = utterance(client, monkeypatch)
     assert done["text"] == "本地结果"
+
+
+def tools(*names):
+    return [{"type": "function", "function": {"name": name, "parameters": {"type": "object"}}} for name in names]
+
+
+def test_a_request_is_told_apart_by_the_tools_it_offers_and_gets_its_accounts_setting(tmp_path, monkeypatch):
+    from superline.proxy import policy
+
+    monkeypatch.setattr(CONFIG, "home", tmp_path)
+    chat, task = {"tools": tools("delegate_task", "ledger_query")}, {"tools": tools("phone_launch_app", "end_not_done")}
+    assert [policy.kind(body) for body in (chat, task, {"messages": []}, {"tools": tools("web_navigate")})] == ["chat", "task", "helper", "task"]
+    assert policy.effort("P1", task) is None  # no file: nothing changes
+    policy.path().write_text(json.dumps({"default": {"helper": "none", "task": None},
+                                         "accounts": {"P1": {"task": "none", "chat": "sometimes"}}}))
+    assert policy.effort("P1", task) == "none" and policy.effort("P2", task) is None
+    assert policy.effort("P2", {"messages": []}) == "none"
+    assert policy.effort("P1", chat) is None  # an unknown value is not sent
+    assert policy.effort("P1", {**task, "reasoning_effort": "high"}) is None  # the phone's own choice stands
+    assert policy.effort("P1", {**task, "thinking": {"type": "enabled"}}) is None
+    policy.path().write_text("not json")
+    assert policy.effort("P1", task) is None

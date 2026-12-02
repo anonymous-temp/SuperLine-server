@@ -12,7 +12,7 @@ from ..appapi.audit import AuditRoute as Route
 from ..appapi import audit
 from ..appapi.auth import PRIVATE, device_required, operator_required, respond
 from ..config import CONFIG
-from . import budget
+from . import budget, policy
 
 UPSTREAM = "https://api.deepseek.com/v1/chat/completions"
 # DeepSeek's window is 1,000,000 tokens. A full window of Chinese text JSON-escaped by the client (\uXXXX, six bytes
@@ -161,6 +161,8 @@ async def chat(request):
         if data.get("model", MODEL) not in (MODEL, "deepseek-chat"):
             return _error("请选择受支持的模型", 400)
         data["model"] = MODEL
+        if chosen := policy.effort(request.state.patient, data):
+            data["reasoning_effort"] = chosen
         stream = data.get("stream", False)
         if type(stream) is not bool:
             raise ValueError
