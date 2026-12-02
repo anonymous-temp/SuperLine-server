@@ -86,7 +86,7 @@ class Config:
     # The realtime voice call (phone <-> this server <-> Bailian). See docs/design/realtime-call.md.
     realtime_enabled: bool = field(default_factory=lambda: _env("SUPERLINE_REALTIME_ENABLED", "1") == "1")
     # qwen3.5-omni-flash-realtime measured faster to its first audio (0.37 s against 1.35 s for qwen3.8, 2026-12-02).
-    realtime_model: str = field(default_factory=lambda: _env("SUPERLINE_REALTIME_MODEL", "qwen3.5-omni-flash-realtime"))
+    realtime_model: str = field(default_factory=lambda: _env("SUPERLINE_REALTIME_MODEL", "qwen3.8-omni-flash-realtime"))
     realtime_upstream: str = field(default_factory=lambda: _env(
         "SUPERLINE_REALTIME_UPSTREAM", "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"))
     # server_vad, semantic_vad, semantic_vad_ec (qwen3.8 only, better barge-in) or none (the phone commits turns).

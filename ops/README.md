@@ -138,7 +138,7 @@ addresses before opening enrollment. Do not trust arbitrary incoming forwarding 
 | `SUPERLINE_FEEDBACK_PER_ACCOUNT_HOUR` | 5 |
 | `SUPERLINE_FEEDBACK_PER_IP_HOUR` | 30 |
 | `SUPERLINE_REALTIME_ENABLED` | `1`: build 107 and later are offered the realtime call (`voice.realtime_call` in bootstrap) when the secret file `dashscope.key` exists. `0` keeps every phone on the ordinary call. |
-| `SUPERLINE_REALTIME_MODEL` | `qwen3.5-omni-flash-realtime` (first audio 0.37 s after a tool answer, measured 2026-12-02). `qwen3.8-omni-flash-realtime` heard first audio at 1.35 s but supports `semantic_vad`/`semantic_vad_ec`. |
+| `SUPERLINE_REALTIME_MODEL` | `qwen3.8-omni-flash-realtime`. Live relay 2026-12-02 (persona, snapshot, 33 tools, spoken input): qwen3.5-omni-flash-realtime said it had set a reminder and noted a cough without calling any tool; qwen3.8-omni-flash-realtime called reminder_set, ledger_add and web_search and spoke the results, first audio 2.9–3.5 s after the end of speech including the tool. |
 | `SUPERLINE_REALTIME_UPSTREAM` | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime` (the model is added as `?model=`). |
 | `SUPERLINE_REALTIME_TURN_DETECTION` | `server_vad`; `semantic_vad` or `semantic_vad_ec` (qwen3.8, better barge-in); `none` leaves turns to the phone. |
 | `SUPERLINE_REALTIME_SILENCE_MS` | 500 (silence that ends a turn under `server_vad`). |
