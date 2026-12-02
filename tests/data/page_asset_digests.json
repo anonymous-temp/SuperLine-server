@@ -1,0 +1,34 @@
+{
+ "api.js": {
+  "sha256": "3bc93400f5110d3ca9191a90f66479b5d2015ba1e6a7bcb63f5d44f9db9508b2",
+  "version": "7"
+ },
+ "chart.js": {
+  "sha256": "631d722f780aeeeabdeed3ac52f7efc24490dd6b1f0e343da446ca2708462fed",
+  "version": "7"
+ },
+ "course.css": {
+  "sha256": "f4c91dbda838226fedd19510f9e0e96a5095e4150fd908212cd393b96e2e4501",
+  "version": "1"
+ },
+ "course.js": {
+  "sha256": "e8ae33b47e246df4fa2a97b170b6839b190b5d1c86936df2139138d39b2fe951",
+  "version": "2"
+ },
+ "foryou.js": {
+  "sha256": "831989505c48919c29881ffe8bf17bac0f3077b319e2106af1134963e32ae199",
+  "version": "9"
+ },
+ "memory.js": {
+  "sha256": "7814d83cdf76cfe69557e69e5e55ba06e7c1d0ef2ad1052c2cc586832f8df8c3",
+  "version": "7"
+ },
+ "pages.css": {
+  "sha256": "44b241036db15362f58e43175028b6108a3da703e304ce44b865c86b4e0be9f5",
+  "version": "7"
+ },
+ "trajectory.js": {
+  "sha256": "ed1941e14aaad7698c5af73e1afcc14d4ef464e0e0d20878de4e63a835f2d1d7",
+  "version": "9"
+ }
+}

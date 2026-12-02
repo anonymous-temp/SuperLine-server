@@ -1,5 +1,5 @@
-import {day, element, getJSON, postJSON, progressDots, retryCard} from "./api.js?v=6";
-import {drawRecovery} from "./chart.js?v=6";
+import {day, element, getJSON, postJSON, progressDots, retryCard} from "./api.js?v=7";
+import {drawRecovery} from "./chart.js?v=7";
 
 const route = document.querySelector("#course-route");
 const statusBox = document.querySelector("#course-status");

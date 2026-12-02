@@ -23,8 +23,8 @@ from ..integrations.trials_v2.view import recruiting_now
 log = logging.getLogger("superline.pages")
 ASSETS = ROOT / "web" / "m"
 # Keep the version in the page links and ES module imports in sync.
-ASSET_VERSION = "6"
-ASSET_VERSIONS = {"trajectory.js": "8", "foryou.js": "8", "course.js": "1", "course.css": "1"}
+ASSET_VERSION = "7"
+ASSET_VERSIONS = {"trajectory.js": "9", "foryou.js": "9", "course.js": "2", "course.css": "1"}
 CATEGORIES = {"about", "habit", "doing"}
 SERVICE_LABELS = {"inject": "打针", "clinic": "复诊", "lab": "抽血"}
 

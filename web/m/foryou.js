@@ -1,4 +1,4 @@
-import {actionSheet, day, element, getJSON, postJSON, retryCard, showStatus} from "./api.js?v=6";
+import {actionSheet, day, element, getJSON, postJSON, retryCard, showStatus} from "./api.js?v=7";
 
 const status = document.querySelector("#status");
 const pageLoading = document.querySelector("#page-loading");
