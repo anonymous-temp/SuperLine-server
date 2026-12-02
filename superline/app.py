@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import account_deletion, auth, bus, clock, db
+from . import account_deletion, auth, bus, clock, db, sms
 from .appapi.auth import PRIVATE, operator_required
 from .config import CONFIG, ROOT
 
@@ -66,7 +66,8 @@ async def operator_health(request):
     now = clock.real.now()
     return JSONResponse({"ok": True, "server_time": clock.real.iso(now), "today": now.date().isoformat(),
                          "rate": clock.rate(), **storage_health(), "integrations": {
-                             kind: getattr(CONFIG, kind) for kind in ("memory", "frontier", "matching")}},
+                             kind: getattr(CONFIG, kind) for kind in ("memory", "frontier", "matching")},
+                         "sms": sms.status()},
                         headers=PRIVATE)
 
 

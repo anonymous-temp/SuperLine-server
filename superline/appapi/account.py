@@ -1,8 +1,8 @@
-"""Open enrollment and account maintenance for installation credentials."""
+"""Open enrollment, sign-in by mobile number and account maintenance for installation credentials."""
 import asyncio
 import json
 
-from .. import account_deletion, auth, installations
+from .. import account_deletion, auth, installations, phone_login
 from .audit import AuditRoute as Route
 from .auth import respond
 
@@ -22,6 +22,8 @@ def _run(operation, *args, **kwargs):
         payload, status = operation(*args, **kwargs)
     except installations.RecoveryUnavailable:
         payload, status = {"reason": "recovery_unavailable", "error": "恢复码服务暂时不可用，请稍后再试。"}, 503
+    except phone_login.Unavailable:
+        payload, status = phone_login.UNAVAILABLE, 503
     return _result(payload, status)
 
 
@@ -71,6 +73,44 @@ async def recover(request):
     return _run(installations.recover, token, _source(request), code if isinstance(code, str) else "")
 
 
+async def login_methods(request):
+    # Unauthenticated: the first-run page asks before the installation has an account.
+    return respond(phone_login.methods(), headers={"Cache-Control": "no-cache"})
+
+
+def _text(data, name):
+    value = data.get(name)
+    return value if isinstance(value, str) else ""
+
+
+async def sms_send(request):
+    token = _token(request)
+    if token is None:
+        return _unauthorized()
+    phone = _text(await _data(request), "phone")
+    try:
+        payload, status = await phone_login.send(token, _source(request), phone)
+    except phone_login.Unavailable:
+        payload, status = phone_login.UNAVAILABLE, 503
+    return _result(payload, status)
+
+
+async def sms_verify(request):
+    token = _token(request)
+    if token is None:
+        return _unauthorized()
+    data = await _data(request)
+    return _run(phone_login.verify, token, _source(request), _text(data, "phone"), _text(data, "code"),
+                auth.static_device_patients())
+
+
+async def phone(request):
+    token = _token(request)
+    if token is None:
+        return _unauthorized()
+    return _run(phone_login.account_phone, token)
+
+
 async def delete(request):
     token = _token(request)
     if token is None:
@@ -93,4 +133,8 @@ def routes():
         Route("/app/v1/account/recovery-code", code, methods=["GET", "POST"]),
         Route("/app/v1/recover", recover, methods=["POST"]),
         Route("/app/v1/account/delete", delete, methods=["POST"]),
+        Route("/app/v1/auth/methods", login_methods),
+        Route("/app/v1/auth/sms/send", sms_send, methods=["POST"]),
+        Route("/app/v1/auth/sms/verify", sms_verify, methods=["POST"]),
+        Route("/app/v1/account/phone", phone),
     ]

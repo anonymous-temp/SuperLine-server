@@ -50,6 +50,56 @@ Both text fields identify it as missed. Reminders due on the current simulated d
 | `receipt` | `{what, when, where, reminders: [...], booking_id?}` |
 | `lab.diff` | `{panel, items: [{name, value, unit, last, baseline, flag}]}` |
 
+## Accounts and sign-in
+
+Every installation makes its own device token (`sl2.` + 64 hex) and sends it as `Authorization: Bearer` on every call
+below except `GET /app/v1/auth/methods`. The token is the installation's identity; an account (patient id) is attached
+to it by enrolling, by a recovery code or by a verified mobile number. One installation holds an account at a time;
+moving an account to a new installation retires the previous token (its calls answer 401 and its page links stop).
+Refusals carry a stable `reason`, often a display-ready Chinese `error`, and `Retry-After` when a limit applies.
+
+| Route | Purpose |
+|---|---|
+| `GET /app/v1/auth/methods` | No token. `{login: {sms: bool, recovery_code: true}}`. Bootstrap carries the same `login` object. `sms` is false until a text-message provider is configured; the app then shows the 1.0.5 first-run page. |
+| `POST /app/v1/enroll` | `{}` → 201 `{patient_id, recovery_code}` for a new account; 200 `{patient_id}` when this token already has one. |
+| `POST /app/v1/recover` | `{recovery_code}` → `{patient_id, recovery_code}` (the code rotates); the account moves to this token. |
+| `GET` / `POST /app/v1/account/recovery-code` | Read the current code (made once if the account has none) / rotate it. |
+| `POST /app/v1/auth/sms/send` | `{phone}` → 200 `{sent: true, resend_after: 60, expires_in: 300}`. Texts a six-digit code. The reply is the same whether or not the number has an account. |
+| `POST /app/v1/auth/sms/verify` | `{phone, code}` → `{patient_id, phone: "154****0001"}`. See below. |
+| `GET /app/v1/account/phone` | `{phone: "154****0001"}` or `{phone: null}`. |
+| `POST /app/v1/account/delete` | `{confirm: true}` → `{status: "pending" \| "deleted"}`; repeat until `deleted`. Removes the number binding with the account. |
+
+`phone` is a mainland mobile number, 11 digits starting 13–19; spaces, dashes, brackets and a `+86`, `0086` or `86`
+prefix are accepted. A code is good for 5 minutes, on the installation that asked for it, and dies after 5 wrong tries;
+a new code for the same number can be asked for after 60 seconds.
+
+`verify` with the right code makes this installation's account own the number:
+
+| This token | The number | Result |
+|---|---|---|
+| has no account | belongs to account A | 200, A moves here (the old phone is signed out) |
+| has no account | belongs to nobody | 201, a new account under the enrollment limits, number bound |
+| has account B | belongs to B | 200 (a repeat) |
+| has account B without a number | belongs to nobody | 200, number bound to B (the account page's 「绑定手机号」) |
+| has account B | belongs to another account | 409 `phone_bound_elsewhere` |
+| has account B with another number | belongs to nobody | 409 `phone_already_set` |
+| any | its account is being deleted | 409 `account_deleting` |
+
+The same installation may repeat a successful (or refused) `verify` with the same code for 5 minutes and gets the answer
+the rows give then, so a lost reply can be asked again. Unbinding a number is not offered.
+
+| `reason` | Status | When |
+|---|---|---|
+| `sms_unavailable` | 503 | no provider configured, or the phone key is missing while numbers depend on it |
+| `invalid_installation` | 401 | the token is retired, deleted, or malformed |
+| `invalid_phone` | 400 | not a mainland mobile number |
+| `invalid_sms_code` | 401 | wrong, expired, voided, or asked for by another installation |
+| `sms_send_failed` | 503 | the provider did not take the message; the number may ask again at once |
+| `sms_resend_wait` | 429 | less than 60 s since the last code to this number |
+| `sms_number_hour`, `sms_number_day`, `sms_device_hour`, `sms_ip_hour`, `sms_day` | 429 | send limits (ops README) |
+| `sms_verify_ip_hour` | 429 | verify attempts from one address |
+| `enrollment_*` | 429 / 503 | creating a new account hit the enrollment limits |
+
 ## Model proxy `/v1/*` (device token)
 
 OpenAI-compatible: `GET /v1/models`, `POST /v1/chat/completions` (streaming SSE and non-streaming,

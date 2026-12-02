@@ -114,6 +114,26 @@ CREATE TABLE IF NOT EXISTS account_recovery_receipts (
     expires INTEGER NOT NULL
 );
 
+-- Sign-in by mobile number. The number is never stored: `phone_hash` is an HMAC of it under the secret
+-- account-phone.key, `masked` keeps the first three and last four digits for display. One number per account.
+CREATE TABLE IF NOT EXISTS account_phones (
+    patient TEXT PRIMARY KEY,
+    phone_hash TEXT NOT NULL UNIQUE,
+    masked TEXT NOT NULL,
+    bound_at INTEGER NOT NULL
+);
+-- The code last texted to a number (HMAC under the same key), bound to the installation that asked for it. A verified
+-- row stays a few minutes so a client that lost the reply can repeat the same request.
+CREATE TABLE IF NOT EXISTS sms_codes (
+    phone_hash TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    device TEXT NOT NULL,
+    sent_at INTEGER NOT NULL,
+    expires INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    verified_at INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS patient_profile (
     patient TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, source TEXT NOT NULL, updated_at TEXT NOT NULL,
     PRIMARY KEY (patient, key));

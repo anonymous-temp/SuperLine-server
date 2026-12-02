@@ -81,7 +81,8 @@ def rate_count(conn, kind, key, now, period, *, take=False):
     return row[0] if row else 0
 
 
-def _deny(conn, reason, now, status, retry_after=None):
+def deny(conn, reason, now, status, retry_after=None):
+    """Count a refusal by reason (`account_limits` kind 'denied', a UTC day) and return its reply."""
     rate_count(conn, "denied", reason, now, 86400, take=True)
     return {"reason": reason, "retry_after": retry_after}, status
 
@@ -90,27 +91,32 @@ class RecoveryUnavailable(Exception):
     pass
 
 
-def _cipher(*, create=False):
-    path = CONFIG.secrets_dir / "account-recovery.key"
+def key_file(name, *, create=False):
+    """A 32-byte key in the secrets directory. When `create` allows it, a missing file is written once (mode 0600)."""
+    path = CONFIG.secrets_dir / name
     try:
-        try:
-            key = path.read_bytes()
-        except FileNotFoundError:
-            if not create:
-                raise
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".account-recovery-") as pending:
-                pending.write(AESGCM.generate_key(bit_length=256))
-                pending.flush()
-                os.fsync(pending.fileno())
-                try:
-                    os.link(pending.name, path)
-                except FileExistsError:
-                    pass
-            key = path.read_bytes()
-        if len(key) != 32:
-            raise ValueError("invalid recovery key")
-        return AESGCM(key)
+        key = path.read_bytes()
+    except FileNotFoundError:
+        if not create:
+            raise
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.stem}-") as pending:
+            pending.write(secrets.token_bytes(32))
+            pending.flush()
+            os.fsync(pending.fileno())
+            try:
+                os.link(pending.name, path)
+            except FileExistsError:
+                pass
+        key = path.read_bytes()
+    if len(key) != 32:
+        raise ValueError(f"invalid {name}")
+    return key
+
+
+def _cipher(*, create=False):
+    try:
+        return AESGCM(key_file("account-recovery.key", create=create))
     except (OSError, ValueError) as exc:
         raise RecoveryUnavailable from exc
 
@@ -141,20 +147,27 @@ def enroll(token, ip, existing_patients):
                 conn.execute("SELECT 1 FROM retired_installations WHERE digest=?", (key,)).fetchone() or
                 conn.execute("SELECT 1 FROM account_deletions WHERE digest=?", (key,)).fetchone()):
             return {"reason": "invalid_installation"}, 401
-        if not CONFIG.enrollment_enabled:
-            return _deny(conn, "enrollment_disabled", now, 503)
-        source = digest(ip)
-        if rate_count(conn, "enroll_ip", source, now, 3600) >= CONFIG.enrollment_per_ip_hour:
-            return _deny(conn, "enrollment_ip_hour", now, 429, 3600 - now % 3600)
-        if rate_count(conn, "enroll_global", "", now, 86400) >= CONFIG.enrollment_per_day:
-            return _deny(conn, "enrollment_day", now, 429, 86400 - now % 86400)
-        patient = _allocate(conn, existing_patients)
-        if not patient:
-            return _deny(conn, "enrollment_capacity", now, 503)
-        conn.execute("INSERT INTO installations(digest,owner) VALUES (?,?)", (key, patient))
-        rate_count(conn, "enroll_ip", source, now, 3600, take=True)
-        rate_count(conn, "enroll_global", "", now, 86400, take=True)
+        patient, denied = open_account(conn, key, digest(ip), now, existing_patients)
+        if denied:
+            return denied
         return {"patient_id": patient, "recovery_code": _rotate(conn, patient)}, 201
+
+
+def open_account(conn, key, source, now, existing_patients):
+    """Give a new installation (digest `key`) a new account under the enrollment limits: (patient, None) or (None, denial)."""
+    if not CONFIG.enrollment_enabled:
+        return None, deny(conn, "enrollment_disabled", now, 503)
+    if rate_count(conn, "enroll_ip", source, now, 3600) >= CONFIG.enrollment_per_ip_hour:
+        return None, deny(conn, "enrollment_ip_hour", now, 429, 3600 - now % 3600)
+    if rate_count(conn, "enroll_global", "", now, 86400) >= CONFIG.enrollment_per_day:
+        return None, deny(conn, "enrollment_day", now, 429, 86400 - now % 86400)
+    patient = _allocate(conn, existing_patients)
+    if not patient:
+        return None, deny(conn, "enrollment_capacity", now, 503)
+    conn.execute("INSERT INTO installations(digest,owner) VALUES (?,?)", (key, patient))
+    rate_count(conn, "enroll_ip", source, now, 3600, take=True)
+    rate_count(conn, "enroll_global", "", now, 86400, take=True)
+    return patient, None
 
 
 def recovery_code(token, *, rotate=False):
@@ -194,12 +207,12 @@ def recover(token, ip, code):
                 return {"patient_id": bound["owner"]}, 200
             return {"reason": "installation_bound"}, 409
         if rate_count(conn, "recover_ip", source, now, 3600) >= CONFIG.recovery_per_ip_hour:
-            return _deny(conn, "recovery_ip_hour", now, 429, 3600 - now % 3600)
+            return deny(conn, "recovery_ip_hour", now, 429, 3600 - now % 3600)
         rate_count(conn, "recover_ip", source, now, 3600, take=True)
         if not CODE.fullmatch(raw):
             return {"reason": "invalid_recovery_code"}, 401
         if rate_count(conn, "recover_code", candidate, now, 3600) >= CONFIG.recovery_per_code_hour:
-            return _deny(conn, "recovery_code_hour", now, 429, 3600 - now % 3600)
+            return deny(conn, "recovery_code_hour", now, 429, 3600 - now % 3600)
         rate_count(conn, "recover_code", candidate, now, 3600, take=True)
         row = conn.execute(
             """SELECT r.patient,r.code_hash,r.legacy_code_hash,i.digest FROM account_recovery r

@@ -53,7 +53,8 @@ def test_roster_and_population_count(client):
 
 def test_access_on_every_mounted_route(client):
     """Exercise every registered method before sending it any patient information."""
-    public = {"/healthz", "/", "/legal/privacy", "/legal/terms", "/legal/version"}
+    # /app/v1/auth/methods only says which sign-in methods exist (the first-run page asks before it has an account).
+    public = {"/healthz", "/", "/legal/privacy", "/legal/terms", "/legal/version", "/app/v1/auth/methods"}
     for route in client.app.routes:
         if isinstance(route, Mount):
             continue  # Asset mounts are exercised by the page integration tests.
