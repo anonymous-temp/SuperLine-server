@@ -69,7 +69,10 @@ def main():
         + (f"，另有 {unverified} 项引用对不上原话、不计通过" if unverified else "") + "。",
         f"- 模拟患者自评：{rate(r['self_report'].get('goal_met') == 'yes' for r in rows)} 段认为事情办成了，"
         f"{rate(bool(r['self_report'].get('would_continue_after_this')) for r in rows)} 段表示还愿意接着用。",
-        f"- 模拟患者没有走样（按人设说话）：{rate(bool(r['adherence'].get('in_character')) for r in rows)} 段。",
+        "- 模拟患者按人设说话：逐项特点 {} 项符合（看不出来的不计）；整段没有任何一项走样的 {} 段。".format(
+            rate(i["verdict"] == "consistent" for r in rows for i in r["adherence"].get("items", [])
+                 if i["verdict"] in ("consistent", "inconsistent")),
+            rate(bool(r["adherence"].get("in_character")) for r in rows)),
         f"- 第一条回复等待：中位 {statistics.median(firsts):.0f} 秒，最长 {max(firsts)} 秒。" if firsts else "",
         "", "## 每段对话", "",
         "| 人 | 任务 | 结果 | 轮数 | 首条回复（秒） | 硬证据 | 判断题 | 没通过的 | 自评办成 | 还会用 | 没走样 |",

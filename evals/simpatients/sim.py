@@ -24,6 +24,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import re
 import subprocess
 import time
@@ -34,7 +35,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 # No connection sharing: a shared master inherits the output pipes, and a captured call then never sees them close.
 SSH = ["ssh", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=20", "-o", "BatchMode=yes"]
-LAB_HOST, APP_HOST = "evimed-lab", "evimed"
+LAB_HOST, APP_HOST = os.environ.get("SIMEVAL_LAB_HOST", "evimed-lab"), os.environ.get("SIMEVAL_APP_HOST", "evimed")
 DEV = "bash /root/superline/simeval/dev.sh"
 EVIDENCE = "sudo -n -u superline python3 /tmp/sl-evidence.py"
 MODEL_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
@@ -280,6 +281,7 @@ def judge(key, persona, scenario, card, transcript, evidence, state, items, thin
             + "\n\n# 聊天记录\n" + transcript_text(transcript).replace("你：", "用户：")
             + "\n\n# 服务端记录\n" + evidence_text(evidence, state)
             + "\n\n# 判断题\n" + "\n".join(f"{i['id']}：{i['text']}" for i in items))
+    haystack = norm(" ".join(t["text"] for t in transcript))
     # The judge sometimes answers only some of the items: keep what it answered and ask again for the rest.
     by_id = {}
     for attempt in range(5):
