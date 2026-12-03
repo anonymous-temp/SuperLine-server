@@ -80,9 +80,13 @@ def query(patient, args):
 
 
 def correct(patient, args):
-    return ledger.write(patient, args["request_id"], "ledger_correct",
-                        lambda conn, effects: ledger.dated_result(ledger.correct(conn, effects, patient, args)),
-                        arguments=args)
+    def operation(conn, effects):
+        data = ledger.correct(conn, effects, patient, args)
+        if data.get("status") == "withdrawn":
+            return {"data": data, "say": "这条备注撤掉了，记录里和以后的回答里都不会再有。"}
+        return ledger.dated_result(data)
+
+    return ledger.write(patient, args["request_id"], "ledger_correct", operation, arguments=args)
 
 
 def timeline(patient, args):

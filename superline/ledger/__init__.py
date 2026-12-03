@@ -506,6 +506,8 @@ def _correction_target(conn, patient, fact_id):
     row = conn.execute("SELECT * FROM facts WHERE patient=? AND id=?", (patient, fact_id)).fetchone()
     if row is None:
         raise RuleError("not_found", "找不到这条记录")
+    if row["status"] == "withdrawn":
+        raise RuleError("not_found", "这条备注已经撤掉了")
     if row["status"] != "active":
         raise RuleError("invalid_argument", "这条记录已更正，请选择当前记录")
     return row
@@ -513,6 +515,15 @@ def _correction_target(conn, patient, fact_id):
 
 def correct(conn, effects, patient, args):
     old = _correction_target(conn, patient, args["fact_id"])
+    if args.get("withdraw") is True:
+        # A note the person gave in their own words is theirs to take back: it leaves the record and every answer
+        # (seen 2026-12-04: asked to delete an allergy note, the assistant could only mark it void and said so).
+        # Measurements and lab values are corrected, not withdrawn: other records are computed from them.
+        if old["point"] != "x_note":
+            raise RuleError("invalid_argument", "只有本人说的备注可以撤掉；化验和测量记错了请改成正确的值。")
+        conn.execute("UPDATE facts SET status='withdrawn' WHERE id=? AND patient=?", (old["id"], patient))
+        return {"status": "withdrawn", "observed_at": old["observed_at"],
+                "withdrawn": {"id": old["id"], "point": old["point"], "value": json.loads(old["value_json"])}}
     if "value" not in args and "observed_at" not in args:
         raise RuleError("invalid_argument", "请提供更正后的取值或日期")
     value = args.get("value", json.loads(old["value_json"]))

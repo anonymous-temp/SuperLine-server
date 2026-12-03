@@ -106,7 +106,7 @@
    "name": "ledger_correct",
    "title": "更正",
    "group": "ledger",
-   "description": "更正一条记错的记录：新记录替换旧记录，旧记录保留为已更正。",
+   "description": "更正一条记错的记录：新记录替换旧记录，旧记录保留为已更正。本人要求删掉自己说过的一条备注（x_note）时，填 withdraw: true 把它撤掉：这条不再出现在记录和回答里，不用换成别的说法。化验和测量不能撤，只能更正。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -122,6 +122,10 @@
      "reason": {
       "type": "string",
       "maxLength": 120
+     },
+     "withdraw": {
+      "type": "boolean",
+      "description": "true：撤掉这条本人说的备注（只对 x_note 有效）；更正取值或日期时不填"
      },
      "request_id": {
       "type": "string",
