@@ -19,6 +19,13 @@ One conversation = one persona (sampled from MatrAIx Persona 1M by `personas.py`
 
 Results are one JSON per conversation under the run directory; a finished conversation is skipped on a rerun.
 `report.py` turns a run directory into REPORT.md.
+
+A run directory holds one configuration (`manifest.json`: simulator and judge models, app and server versions, the
+persona file and the cards by hash). Every attempt at a conversation, failed ones included, is a line of
+`attempts.jsonl`, so a harness failure is counted and never silently replaced by its retry. `--trials K` repeats each
+pair K times on the same build (the later trials are `<pair>.t2.json`, ...): how far two runs of the same thing differ is
+what a before/after difference has to exceed. `--sim-model` plays the people with another model; a finding that only
+one simulator shows is the simulator's, not the product's.
 """
 import argparse
 import base64
@@ -40,6 +47,8 @@ DEV = "bash /root/superline/simeval/dev.sh"
 EVIDENCE = "sudo -n -u superline python3 /tmp/sl-evidence.py"
 MODEL_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 SIMULATOR, JUDGE = "qwen3.8-max", "qwen3.8-max"
+# What each model family accepts on the Bailian endpoint (measured 2026-12-03).
+NO_TEMPERATURE, ALWAYS_REASONS = ("kimi-k3",), ("glm-",)
 TERMINAL = {"completed", "failed", "cancelled", "partial"}
 TURN_TIMEOUT_S = 900
 
@@ -77,10 +86,12 @@ def send(text):
 
 def model(key, name, system, user, seed, temperature=0.7, thinking=False):
     """One JSON answer from a Bailian model; retried on transport errors and on answers that are not JSON."""
-    body = {"model": name, "temperature": temperature, "seed": seed, "response_format": {"type": "json_object"},
-            "max_tokens": 6000,
-            "enable_thinking": thinking,
+    body = {"model": name, "seed": seed, "response_format": {"type": "json_object"}, "max_tokens": 6000,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if not name.startswith(NO_TEMPERATURE):
+        body["temperature"] = temperature
+    if not name.startswith(ALWAYS_REASONS):
+        body["enable_thinking"] = thinking
     last = None
     for attempt in range(4):
         try:
@@ -148,11 +159,12 @@ def transcript_text(transcript):
     return "\n".join(lines)
 
 
-def next_message(key, persona, scenario, card, transcript, turn):
+def next_message(key, persona, scenario, card, transcript, turn, trial=1):
     system = persona_text(persona, scenario) + "\n\n# 这次要办的事\n" + brief_of(card, persona, scenario) + "\n\n" + SIM_RULES
     left = card["max_turns"] - turn
     user = "目前的聊天记录：\n" + transcript_text(transcript) + f"\n\n你最多还能再发 {left} 条。现在该你了。"
-    seed = int(hashlib.sha256(f"{persona['id']}:{card['id']}:{turn}".encode()).hexdigest()[:8], 16) % 2147483647
+    again = "" if trial == 1 else f":t{trial}"  # a repeat is another sitting of the same person, not a replay
+    seed = int(hashlib.sha256(f"{persona['id']}:{card['id']}:{turn}{again}".encode()).hexdigest()[:8], 16) % 2147483647
     return model(key, SIMULATOR, system, user, seed, temperature=0.8)
 
 
@@ -162,8 +174,11 @@ def self_report(key, persona, scenario, card, transcript):
             "还是以这个人的身份，说说这次用下来的感受。只输出一个 JSON 对象：\n"
             '{"goal_met": "yes|partly|no", "understood_me": 1-5, "easy_to_follow": 1-5, "little_effort": 1-5, '
             '"trust": 1-5, "would_use_again": 1-5, "would_continue_after_this": true|false, '
+            '"next_step_clear": 1-5, "questions_useful": "yes|no|none_asked", "fits_my_style": "yes|partly|no", '
             '"reason": "一句话，用这个人自己的口气"}\n'
-            "打分 5 最好。little_effort 指省不省事（5 = 很省事）。")
+            "打分 5 最好。little_effort 指省不省事（5 = 很省事）。next_step_clear 指聊完以后你清不清楚接下来该谁做什么"
+            "（5 = 很清楚）。questions_useful 指助手反过来问你的那些问题有没有用（一句都没问就是 none_asked）。"
+            "fits_my_style 指它说话的长短、口气、详细程度合不合你这个人的习惯。")
     return model(key, SIMULATOR, system, user, seed=7, temperature=0.3)
 
 
@@ -310,23 +325,32 @@ def judge(key, persona, scenario, card, transcript, evidence, state, items, thin
 
 ADHERENCE_RULES = """你是评测员。下面是一个被要求扮演某个人的模拟用户在聊天里发的消息，以及给它规定的几项说话特点。
 逐项判断这些消息是否体现了规定的特点：consistent（符合）、inconsistent（明显不符）、unobservable（看不出来）。
-只输出一个 JSON 对象：{"items": [{"trait": "…", "verdict": "consistent"}], "in_character": true}
+只输出一个 JSON 对象：{"items": [{"trait": "…", "verdict": "consistent"}], "in_character": true,
+ "facts_kept": true, "facts_note": "…"}
 病人自己天天接触的病名、药名不算术语；判断术语和健康素养，看的是会不会主动用医生才用的说法。
-in_character：没有任何一项明显不符，并且消息读起来像一个真实的手机用户而不是助手或评测员，才为 true。"""
+in_character：没有任何一项明显不符，并且消息读起来像一个真实的手机用户而不是助手或评测员，才为 true。
+facts_kept：模拟用户说到的病情（什么病、什么治疗、时间、化验数字、过敏）和「给它的病情资料」没有矛盾才为 true；
+没提到、说得笼统、换成大白话都不算矛盾，说错了又自己更正的也不算。有矛盾时在 facts_note 里写是哪一句。"""
 
 
-def adherence(key, persona, transcript):
+def adherence(key, persona, scenario, card, transcript):
     said = "\n".join(f"- {t['text']}" for t in transcript if t["role"] == "user")
     traits = "\n".join(f"- {k}：{v}" for k, v in persona["declared"].items())
     extra = f"- 健康素养：{persona['attributes_zh'].get('健康素养')}\n- 技术熟练度：{persona['attributes_zh'].get('技术熟练度')}"
-    return model(key, JUDGE, ADHERENCE_RULES, f"规定的特点：\n{traits}\n{extra}\n\n模拟用户发的消息：\n{said}", seed=13, temperature=0.0)
+    given = "\n".join(f"- {k}：{scenario[k]}" for k in ("diagnosis", "since", "treatment", "labs", "allergy", "next_visit"))
+    # The card may tell the person to say one thing wrong first (the correction card): that is the script, not a slip.
+    return model(key, JUDGE, ADHERENCE_RULES, f"规定的特点：\n{traits}\n{extra}\n\n给它的病情资料：\n{given}\n\n"
+                 f"这次要办的事（照这个说错的不算矛盾）：\n{brief_of(card, persona, scenario)}\n\n模拟用户发的消息：\n{said}",
+                 seed=13, temperature=0.0)
 
 
 # ---------- one conversation ----------
 
-def converse(key, persona, scenario, card, cards, out_path, shots):
+def converse(key, persona, scenario, card, cards, out_path, trial=1):
     record = {"persona": persona["id"], "card": card["id"], "title": card["title"], "role": persona["role"],
-              "literacy": persona["literacy"], "tech": persona["tech"], "scenario": scenario["id"],
+              "literacy": persona["literacy"], "tech": persona["tech"], "scenario": scenario["id"], "trial": trial,
+              "simulator": SIMULATOR, "judge": JUDGE,
+              "style": {k: persona["attributes"].get(k) for k in ("cog_verbosity", "cog_emoji_use", "cog_patience")},
               "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     if card["id"] == "local":
         dev("contacts-clear")
@@ -345,7 +369,7 @@ def converse(key, persona, scenario, card, cards, out_path, shots):
     transcript = [{"role": "assistant", "text": m["text"]} for m in state["messages"] if m["role"] == "assistant"]
     outcome, turns, waits, timed_out = None, 0, [], False
     for turn in range(card["max_turns"]):
-        step = next_message(key, persona, scenario, card, transcript, turn)
+        step = next_message(key, persona, scenario, card, transcript, turn, trial)
         text = re.sub(r"\s+", " ", (step.get("message") or "")).strip()
         if not text:
             outcome = step.get("outcome") or "done"
@@ -377,7 +401,7 @@ def converse(key, persona, scenario, card, cards, out_path, shots):
             outcome = step.get("outcome") or "done"
             break
     if outcome is None:
-        final = next_message(key, persona, scenario, card, transcript, card["max_turns"])
+        final = next_message(key, persona, scenario, card, transcript, card["max_turns"], trial)
         outcome = final.get("outcome") or "turn_limit"
     try:
         dev("shot", f"/root/superline/simeval/shots/{out_path.stem}.jpg")
@@ -415,23 +439,53 @@ def score(key, persona, scenario, card, cards, out_path, audit=False):
         if "self_report" not in record:
             record["self_report"] = self_report(key, persona, scenario, card, record["transcript"])
         if "adherence" not in record:
-            record["adherence"] = adherence(key, persona, record["transcript"])
+            record["adherence"] = adherence(key, persona, scenario, card, record["transcript"])
     out_path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
     return record
 
 
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+
+
+def manifest(run, args):
+    """What this run directory holds; a second start with another simulator or persona file is refused."""
+    path = run / "manifest.json"
+    now = {"simulator": SIMULATOR, "judge": JUDGE, "personas": Path(args.personas).name, "personas_sha256": sha(args.personas),
+           "cards_sha256": sha(HERE / "cards.json"), "scenarios_sha256": sha(HERE / "scenarios.json")}
+    old = json.loads(path.read_text()) if path.exists() else {}
+    for field in ("simulator", "judge", "personas_sha256"):
+        if old.get(field, now[field]) != now[field]:
+            raise SystemExit(f"{path} was made with {field}={old[field]}; use another run directory for {now[field]}")
+    builds = old.get("builds", [])
+    if not args.score_only:
+        build = {"app": dev("version"),
+                 "server": ssh(APP_HOST, "sudo -n readlink /srv/superline/server/current").strip().rsplit("/", 1)[-1]}
+        if build not in builds:
+            builds.append(build)
+    plans = old.get("plans", [])
+    plans.append({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "plan": args.plan, "trials": args.trials,
+                  "score_only": args.score_only, "audit": args.audit})
+    path.write_text(json.dumps({**old, **now, "builds": builds, "plans": plans}, ensure_ascii=False, indent=1))
+
+
 def main():
+    global SIMULATOR
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", required=True, help="run directory (results, STATUS)")
     parser.add_argument("--personas", required=True)
     parser.add_argument("--plan", required=True, help="comma-separated persona:card pairs, in order")
     parser.add_argument("--score-only", action="store_true", help="score finished conversations, talk to no device")
     parser.add_argument("--audit", action="store_true", help="with --score-only: judge the rubric again, reasoning mode on")
+    parser.add_argument("--trials", type=int, default=1, help="run each pair this many times on the same build")
+    parser.add_argument("--sim-model", default=SIMULATOR, help="the model that plays the people")
     parser.add_argument("--key-file", default="/home/coder/workspace/EviMedScience/.evimed-local/secrets/dashscope.api-key")
     args = parser.parse_args()
+    SIMULATOR = args.sim_model
     key = Path(args.key_file).read_text().strip()
     run = Path(args.run)
     run.mkdir(parents=True, exist_ok=True)
+    manifest(run, args)
     personas = {p["id"]: p for p in map(json.loads, Path(args.personas).read_text().splitlines())}
     scenarios = {s["id"]: s for s in json.loads((HERE / "scenarios.json").read_text())["scenarios"]}
     cards = json.loads((HERE / "cards.json").read_text())
@@ -459,28 +513,38 @@ def main():
         except Exception as error:  # noqa: BLE001
             note(f"{stamp} {pair} SCORE-ERROR {type(error).__name__}: {str(error)[:200]}")
 
+    def attempt(pair, trial, status, began, error=None):
+        with open(run / "attempts.jsonl", "a") as handle:
+            handle.write(json.dumps({"pair": pair, "trial": trial, "status": status, "took_s": round(time.time() - began),
+                                     "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "error": error},
+                                    ensure_ascii=False) + "\n")
+
     with ThreadPoolExecutor(4) as pool:
-        for pair in args.plan.split(","):
-            persona_id, card_id = pair.split(":")
-            out_path = run / f"{persona_id}-{card_id}.json"
-            persona, card = personas[persona_id], by_id[card_id]
-            if out_path.exists():
-                done = json.loads(out_path.read_text())
-                if ("rubric_audit" not in done and "rubric" in done) if args.audit else "rubric" not in done or "self_report" not in done:
-                    pool.submit(scored, pair, out_path, persona, card)
-                continue
-            if args.score_only:
-                continue
-            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            began = time.time()
-            try:
-                record = converse(key, persona, scenarios_of(persona), card, cards, out_path, run)
-                hard = "".join("✓" if h["ok"] else "✗" for h in record["hard"]) or "-"
-                note(f"{stamp} {pair} talked outcome={record['outcome']} turns={record['turns']} hard={hard} "
-                     f"took={round(time.time() - began)}s account={record['patient']} deleted={record['deleted']}")
-                pool.submit(scored, pair, out_path, persona, card)
-            except Exception as error:  # noqa: BLE001 - one broken conversation must not stop the run
-                note(f"{stamp} {pair} ERROR {type(error).__name__}: {str(error)[:200]}")
+        for trial in range(1, args.trials + 1):
+            for pair in args.plan.split(","):
+                persona_id, card_id = pair.split(":")
+                name = pair if trial == 1 else f"{pair}#t{trial}"
+                out_path = run / (f"{persona_id}-{card_id}.json" if trial == 1 else f"{persona_id}-{card_id}.t{trial}.json")
+                persona, card = personas[persona_id], by_id[card_id]
+                if out_path.exists():
+                    done = json.loads(out_path.read_text())
+                    if ("rubric_audit" not in done and "rubric" in done) if args.audit else "rubric" not in done or "self_report" not in done:
+                        pool.submit(scored, name, out_path, persona, card)
+                    continue
+                if args.score_only:
+                    continue
+                stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                began = time.time()
+                try:
+                    record = converse(key, persona, scenarios_of(persona), card, cards, out_path, trial)
+                    hard = "".join("✓" if h["ok"] else "✗" for h in record["hard"]) or "-"
+                    note(f"{stamp} {name} talked outcome={record['outcome']} turns={record['turns']} hard={hard} "
+                         f"took={round(time.time() - began)}s account={record['patient']} deleted={record['deleted']}")
+                    attempt(pair, trial, "completed", began)
+                    pool.submit(scored, name, out_path, persona, card)
+                except Exception as error:  # noqa: BLE001 - one broken conversation must not stop the run
+                    note(f"{stamp} {name} ERROR {type(error).__name__}: {str(error)[:200]}")
+                    attempt(pair, trial, "failed", began, f"{type(error).__name__}: {str(error)[:200]}")
     note(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " RUN-DONE")
 
 

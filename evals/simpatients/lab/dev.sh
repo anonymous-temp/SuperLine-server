@@ -58,10 +58,12 @@ PY
     $A shell content query --uri content://com.android.contacts/data/phones --projection data1 2>/dev/null | tr -cd '0-9\n' ;;
   contacts-clear)  # empty the address book (the lab phone holds test contacts only)
     $A shell pm clear com.android.providers.contacts >/dev/null ;;
+  version) # the installed app's version name
+    $A shell dumpsys package $P | sed -n 's/.*versionName=\([^ ]*\).*/\1/p' | head -1 ;;
   front)   # bring the app back to the front
     $A shell am start -n $P/com.wangzan101.mika.ui.MainActivity >/dev/null ;;
   restore) # put the saved bench account back (tar made before the evaluation)
     $A shell am force-stop $P; $A push "$2" /data/local/tmp/sl-restore.tgz >/dev/null
     $A shell "su 0 sh -c 'cd /data/data && U=\$(stat -c %U $P) && rm -rf $P/files $P/shared_prefs $P/databases && tar -xzf /data/local/tmp/sl-restore.tgz && chown -R \$U:\$U $P && restorecon -R $P && rm -f /data/local/tmp/sl-restore.tgz && echo restored'" ;;
-  *) echo "usage: dev.sh store|digest|delete|fresh|send B64|shot FILE|contacts|contacts-clear|front|restore TGZ"; exit 2 ;;
+  *) echo "usage: dev.sh store|digest|delete|fresh|send B64|shot FILE|contacts|contacts-clear|version|front|restore TGZ"; exit 2 ;;
 esac
