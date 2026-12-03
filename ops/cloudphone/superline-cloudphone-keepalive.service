@@ -1,0 +1,8 @@
+[Unit]
+Description=SuperLine executor keepalive on the cloud phone
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/superline-cloudphone/venv/bin/python /opt/superline-cloudphone/keepalive.py
+TimeoutStartSec=200

@@ -275,3 +275,31 @@ them (about one JPEG a second, longest edge 480 px) and are kept in memory, late
    step runs on the second phone and the chat says 「云手机现在用不了，这一步改在用户自己的手机上办…」.
 9. Record per step: time on each side (row start → handover, local start → payment page), the step counts, and whether the
    local step landed on the right shop page. Then `executor create` again if step 8 removed it.
+
+### The production cloud phone (Wuying, Beijing)
+
+Since 2026-12-03 the only executor is **云手机二号** on a rented Alibaba Wuying cloud phone (instance
+`acp-acm4bxo5707wjnqv8`, group `ag-acm4bxo5707wetnqz`, region cn-beijing; Android 12, arm64 + 32-bit, 2 CPU / 4 GB, shared
+5 Mbps uplink measured at 5.8 Mbps, 6.6 ms to Tencent). The lab redroid's executor was removed: it sits abroad (domestic sites
+redirect or ask for login) and its app was killed in the background beside the person app. It is managed through the
+eds-aic OpenAPI (endpoint `eds-aic.cn-shanghai.aliyuncs.com`) with a RAM key allowed `eds-aic:*`; its **remote commands run
+as root**. A shared-network instance has no public adb, no `su` for apps and Wi-Fi off, so none of the app's three ways of
+starting its phone helper (wireless debugging, a computer over USB, root) is available. Instead:
+
+- `ops/cloudphone/Drop.java`, built to a dex with `d8` on the lab (`/root/superline/dropper/`) and kept at
+  `/data/local/tmp/drop.dex`, turns a root remote command into shell (uid 2000, SELinux context unchanged `u:r:shell:s0`)
+  and runs the app's own `usb-start.sh` from a root-made copy, because shell lacks `ext_data_rw` for the original.
+- `ops/cloudphone/sl-keepalive.sh` (on the phone at `/data/local/tmp/sl-keepalive.sh`) restores only what is missing: the
+  accessibility service (an install clears it), the app, the helper (waiting for the app to rewrite `usb-start.sh` with a
+  fresh one-time code), and brings SuperLine to the front after any restore.
+- `ops/cloudphone/keepalive.py` with `superline-cloudphone-keepalive.{service,timer}` runs it every 3 minutes from the
+  Tencent host (`/opt/superline-cloudphone/`, key and instance id in root-only `/etc/superline/cloudphone/`);
+  `journalctl -u superline-cloudphone-keepalive` shows one line a run (`nothing to do`, or what it restored).
+
+Set-up from a new instance (each line is one remote command): `curl` the release APK from the Beijing entry into
+`/data/local/tmp` and `pm install -r -g` it; push `drop.dex` and `sl-keepalive.sh` (base64 in the command) and run the
+keepalive; take the first-run page to 用恢复码找回 with `input tap`. Type the recovery code with the Wuying pseudo IME
+(`ime set com.wuying.wyime/.PseudoImeService`, then back to Gboard): Gboard's pinyin mode garbles `input text`. Screenshots
+come back in 16 KB pieces (`screencap`, `dd`, `base64`), since one remote command returns at most about 24 KB; do not
+use `uiautomator dump`, which can unbind the accessibility service. Update the app the same way as the install; the
+keepalive then restores accessibility and the helper.
