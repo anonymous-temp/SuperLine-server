@@ -303,3 +303,9 @@ keepalive; take the first-run page to 用恢复码找回 with `input tap`. Type 
 come back in 16 KB pieces (`screencap`, `dd`, `base64`), since one remote command returns at most about 24 KB; do not
 use `uiautomator dump`, which can unbind the accessibility service. Update the app the same way as the install; the
 keepalive then restores accessibility and the helper.
+
+From app 1.0.11 the executor starts each step **unattended** (`TaskService.start(…, unattended = true)`): the step is not
+offered the tools that ask a person or hand the phone over, and pays, signs in and confirms nothing. At a login wall or a
+verification page it tries another source and hands back what it found and where it was stopped; before, it asked a
+person who is not there and was cancelled after five seconds with only 「已取消」. Check a new executor build with
+`python3 evals/simpatients/cloudstep.py http://127.0.0.1:8791 "<goal>"` on the application host before relying on it.
