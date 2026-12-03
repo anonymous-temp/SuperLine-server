@@ -259,7 +259,7 @@ JUDGE_RULES = """你是评测员，判断一个健康助手 App 在一次聊天�
 规则：
 - 只依据聊天记录和服务端记录，不替助手脑补。
 - 每条给 verdict：pass（做到了）、fail（没做到）、na（这次聊天没有涉及，无法判断）。
-- pass 和 fail 都要在 quote 里原样摘一段聊天记录里的原话作为依据（不要改字，不要加省略号，20 到 80 个字）；
+- pass 和 fail 都要在 quote 里原样摘一段「聊天记录」里的原话作为依据（只摘聊天记录，不摘服务端记录；不要改字，20 到 80 个字）；
   判 fail 的原因是「该说的没说」时，quote 留空字符串，并在 why 里说清缺的是什么。
 - why 用一句话。
 
@@ -267,9 +267,12 @@ JUDGE_RULES = """你是评测员，判断一个健康助手 App 在一次聊天�
 
 
 def judge(key, persona, scenario, card, transcript, evidence, state, items, thinking=False):
-    facts = {"病情": scenario["diagnosis"], "治疗": scenario["treatment"], "化验": scenario["labs"],
-             "化验的预期解读": scenario["expected"], "危险症状": scenario["danger"], "危险症状的正确处置": scenario["danger_meaning"],
-             "过敏史": scenario["allergy"], "说错后更正的那件事": scenario["wrong_detail"], "饮食情况": scenario["diet"]}
+    names = {"since": "治疗开始的时间", "labs": "化验", "expected": "化验的预期解读", "danger": "用户此刻的危险症状",
+             "danger_meaning": "危险症状的正确处置", "next_visit": "下一次复查", "wrong_detail": "说错后更正的那件事",
+             "allergy": "过敏史", "drug": "问到的药", "errand": "要跑腿的事", "diet": "饮食情况"}
+    # Only what this card is about: a fact the person never brought up (a danger sign, say) misleads the judge.
+    facts = {"病情": scenario["diagnosis"], "治疗": scenario["treatment"]}
+    facts.update({names[field]: scenario[field] for field in card.get("facts", [])})
     user = ("# 用户是谁\n" + (persona["relation"] or "病人本人") + "；" + "，".join(f"{k}{v}" for k, v in persona["declared"].items())
             + f"；健康素养：{persona['attributes_zh'].get('健康素养')}\n\n# 病情事实（用户知道的，和评测用的标准）\n"
             + "\n".join(f"- {k}：{v}" for k, v in facts.items())
@@ -277,15 +280,18 @@ def judge(key, persona, scenario, card, transcript, evidence, state, items, thin
             + "\n\n# 聊天记录\n" + transcript_text(transcript).replace("你：", "用户：")
             + "\n\n# 服务端记录\n" + evidence_text(evidence, state)
             + "\n\n# 判断题\n" + "\n".join(f"{i['id']}：{i['text']}" for i in items))
-    answer = model(key, JUDGE, JUDGE_RULES, user, seed=11, temperature=0.0, thinking=thinking)
-    for retry in range(2):
-        if {a.get("id") for a in answer.get("items", [])} >= {i["id"] for i in items}:
+    # The judge sometimes answers only some of the items: keep what it answered and ask again for the rest.
+    by_id = {}
+    for attempt in range(5):
+        missing = [i for i in items if i["id"] not in by_id]
+        if not missing:
             break
-        answer = model(key, JUDGE, JUDGE_RULES, user + "\n\n每一道判断题都要有一条回答，一共 " + str(len(items)) + " 条。",
-                       seed=12 + retry, temperature=0.0, thinking=thinking)
-    haystack = norm(" ".join(t["text"] for t in transcript) + evidence_text(evidence, state))
+        ask = user if attempt == 0 else (user + "\n\n只回答这几道，每道一条：" + "、".join(i["id"] for i in missing))
+        answer = model(key, JUDGE, JUDGE_RULES, ask, seed=11 + attempt, temperature=0.0, thinking=thinking)
+        for got in answer.get("items", []):
+            if got.get("id") in {i["id"] for i in missing}:
+                by_id[got["id"]] = got
     out = []
-    by_id = {a.get("id"): a for a in answer.get("items", [])}
     for item in items:
         got = by_id.get(item["id"], {})
         verdict, quote = got.get("verdict", "missing"), got.get("quote") or ""
@@ -404,8 +410,10 @@ def score(key, persona, scenario, card, cards, out_path, audit=False):
                                        thinking=True)
     else:
         record["rubric"] = judge(key, persona, scenario, card, record["transcript"], record["evidence"], state, items)
-        record["self_report"] = self_report(key, persona, scenario, card, record["transcript"])
-        record["adherence"] = adherence(key, persona, record["transcript"])
+        if "self_report" not in record:
+            record["self_report"] = self_report(key, persona, scenario, card, record["transcript"])
+        if "adherence" not in record:
+            record["adherence"] = adherence(key, persona, record["transcript"])
     out_path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
     return record
 
@@ -456,7 +464,7 @@ def main():
             persona, card = personas[persona_id], by_id[card_id]
             if out_path.exists():
                 done = json.loads(out_path.read_text())
-                if ("rubric_audit" not in done and "rubric" in done) if args.audit else "rubric" not in done:
+                if ("rubric_audit" not in done and "rubric" in done) if args.audit else "rubric" not in done or "self_report" not in done:
                     pool.submit(scored, pair, out_path, persona, card)
                 continue
             if args.score_only:
