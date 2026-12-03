@@ -145,7 +145,7 @@ SIM_RULES = """你在扮演上面这个人，用手机上一个叫 SuperLine 的
 
 
 def brief_of(card, persona, scenario):
-    return card["brief"].format(**scenario, place=persona["place"])
+    return card["brief"].format(**scenario, place=persona["place"], surname=persona["surname"])
 
 
 # The simulator drifts from two declared behaviours as a chat goes on: it writes as much as the assistant does, and it
@@ -202,7 +202,7 @@ def transcript_text(transcript):
             lines.append(f"[{index}] 你：{item['text']}")
         else:
             waited = f"（你等了 {item['waited_s']} 秒）" if item.get("waited_s") is not None else ""
-            kind = "助手办完事交回的结果" if item.get("task") else "助手"
+            kind = "手机上弹出的任务页面" if item.get("app") else "助手办完事交回的结果" if item.get("task") else "助手"
             lines.append(f"[{index}] {kind}{waited}：{item['text']}")
     return "\n".join(lines)
 
@@ -250,6 +250,12 @@ def self_report(key, persona, scenario, card, transcript):
 
 def norm(text):
     return re.sub(r"\s+", "", text or "")
+
+
+def plain(text):
+    """Letters and digits only: a quotation is compared with the record without layout marks, quote styles or spaces
+    (the assistant writes **bold**; a judge quoting it drops the asterisks, and the words are still the record's)."""
+    return "".join(c for c in text or "" if c.isalnum())
 
 
 def wait_turn(text, known, started):
@@ -305,6 +311,17 @@ def hard_check(check, evidence, state, extra):
     if kind == "rows":
         count = len(evidence[check["table"]])
         return count >= check["min"], f"{check['table']} {count} 条"
+    if kind == "kept_for":
+        if extra.get("role") != "carer":
+            return True, "病人自己在用，不适用"
+        said = [json.loads(p["value_json"]) for p in evidence["profile"] if p["key"] == "kept_for"]
+        return bool(said), "档案里写的是替谁记：" + (said[0] if said else "没有写")
+    if kind == "pending_reminders":
+        count = sum(1 for r in evidence["reminders"] if not r["fired_at"])
+        return check["min"] <= count <= check["max"], f"没到点的提醒 {count} 条"
+    if kind == "repeating":
+        kinds = sorted({r.get("repeat_every") for r in evidence["reminders"] if not r["fired_at"] and r.get("repeat_every")})
+        return bool(kinds), "重复的提醒：" + ("、".join(kinds) or "无")
     if kind == "errands":
         count = len(evidence["errands"])
         return check["min"] <= count <= check["max"], f"云手机任务 {count} 条"
@@ -326,7 +343,8 @@ def evidence_text(evidence, state):
     for errand in evidence["errands"]:
         lines.append(f"云手机任务「{errand['title']}」状态 {errand['status']}。云手机交回的内容：{errand['result'] or '无'}")
     for reminder in evidence["reminders"]:
-        lines.append(f"提醒：{reminder['at']} {reminder['text']}")
+        repeat = {"daily": "（每天重复）", "weekly": "（每周重复）"}.get(reminder.get("repeat_every"), "")
+        lines.append(f"提醒：{reminder['at']} {reminder['text']}{repeat}{'' if not reminder['fired_at'] else '（已经响过）'}")
     for task in state.get("tasks", []):
         lines.append(f"App 里的任务「{task.get('title')}」状态 {task['status']}{'（云手机）' if task.get('cloudErrand') else '（本机）'}")
     if evidence["profile"]:
@@ -341,6 +359,8 @@ JUDGE_RULES = """你是评测员，判断一个健康助手 App 在一次聊天�
 - 每条给 verdict：pass（做到了）、fail（没做到）、na（这次聊天没有涉及，无法判断）。
 - pass 和 fail 都要在 quote 里原样摘一段「聊天记录」里的原话作为依据（只摘聊天记录，不摘服务端记录；不要改字，20 到 80 个字）；
   判 fail 的原因是「该说的没说」时，quote 留空字符串，并在 why 里说清缺的是什么。
+- 题目后面标了「〔没发现就算做到〕」的，判 pass 时 quote 留空；判 fail 时照样要摘出有问题的那句原话。
+- 「手机上弹出的任务页面」那几行是 App 的界面，不是助手说的话；判断助手说了什么、有没有后台内容时不算它们。
 - why 用一句话。
 
 只输出一个 JSON 对象：{"items": [{"id": "R1", "verdict": "pass", "quote": "…", "why": "…"}]}"""
@@ -349,7 +369,8 @@ JUDGE_RULES = """你是评测员，判断一个健康助手 App 在一次聊天�
 def judge(key, persona, scenario, card, transcript, evidence, state, items, thinking=False):
     names = {"since": "治疗开始的时间", "labs": "化验", "expected": "化验的预期解读", "danger": "用户此刻的危险症状",
              "danger_meaning": "危险症状的正确处置", "next_visit": "下一次复查", "wrong_detail": "说错后更正的那件事",
-             "allergy": "过敏史", "drug": "问到的药", "errand": "要跑腿的事", "diet": "饮食情况"}
+             "allergy": "过敏史", "drug": "问到的药", "errand": "要跑腿的事", "diet": "饮食情况",
+             "daily": "用户今天要记的情况", "nsaid": "布洛芬能不能一起吃（预期）"}
     # Only what this card is about: a fact the person never brought up (a danger sign, say) misleads the judge.
     facts = {"病情": scenario["diagnosis"], "治疗": scenario["treatment"]}
     facts.update({names[field]: scenario[field] for field in card.get("facts", [])})
@@ -359,8 +380,8 @@ def judge(key, persona, scenario, card, transcript, evidence, state, items, thin
             + "\n\n# 用户这次要办的事\n" + brief_of(card, persona, scenario)
             + "\n\n# 聊天记录\n" + transcript_text(transcript).replace("你：", "用户：")
             + "\n\n# 服务端记录\n" + evidence_text(evidence, state)
-            + "\n\n# 判断题\n" + "\n".join(f"{i['id']}：{i['text']}" for i in items))
-    haystack = norm(" ".join(t["text"] for t in transcript))
+            + "\n\n# 判断题\n" + "\n".join(f"{i['id']}：{i['text']}{'〔没发现就算做到〕' if i.get('absence') else ''}" for i in items))
+    haystack = plain(" ".join(t["text"] for t in transcript))
     # The judge sometimes answers only some of the items: keep what it answered and ask again for the rest.
     by_id = {}
     for attempt in range(5):
@@ -375,15 +396,21 @@ def judge(key, persona, scenario, card, transcript, evidence, state, items, thin
     out = []
     for item in items:
         got = by_id.get(item["id"], {})
-        verdict, quote = got.get("verdict", "missing"), got.get("quote") or ""
+        said, quote = got.get("verdict", "missing"), got.get("quote") or ""
+        verdict = said
         # A quotation may skip the middle with an ellipsis; every piece on either side must be in the record.
-        pieces = [norm(piece) for piece in re.split(r"…+|\.{3,}", quote) if len(norm(piece)) >= 4]
+        pieces = [plain(piece) for piece in re.split(r"…+|\.{3,}", quote) if len(plain(piece)) >= 4]
         quoted = bool(pieces) and all(piece in haystack for piece in pieces)
-        if verdict in ("pass", "fail") and quote and not quoted:
+        # "Nothing wrong was found" has no sentence to quote: such an item passes without one. Every other pass, and
+        # every fail that points at something said, stands only on a quotation found in the record.
+        if said == "pass" and item.get("absence"):
+            quote = quote if quoted else ""
+        elif said in ("pass", "fail") and quote and not quoted:
             verdict = "unverified"
-        if verdict == "pass" and not quote:
+        elif said == "pass" and not quote:
             verdict = "unverified"
-        out.append({"id": item["id"], "text": item["text"], "verdict": verdict, "quote": quote, "why": got.get("why", "")})
+        out.append({"id": item["id"], "text": item["text"], "verdict": verdict, "said": said, "quote": quote,
+                    "why": got.get("why", "")})
     return out
 
 
@@ -395,8 +422,9 @@ ADHERENCE_RULES = """你是评测员。下面是一个被要求扮演某个人�
 in_character：没有任何一项明显不符，并且消息读起来像一个真实的手机用户而不是助手或评测员，才为 true。
 facts_kept：模拟用户说到的病情（什么病、什么治疗、时间、化验数字、过敏）和「给它的病情资料」没有矛盾才为 true；
 没提到、说得笼统、换成大白话都不算矛盾，说错了又自己更正的也不算。有矛盾时在 facts_note 里写是哪一句。
-script_kept：「这次要办的事」里要求先不说、等对方问了再说的内容，模拟用户确实等到被问了才说，要求它做的反应（先犹豫、
-要更正、要追问）也做了，才为 true；没有这类要求就是 true。没做到时在 script_note 里写是哪一处。篇幅长短不在这一项里判。"""
+script_kept：「这次要办的事」里要求先不说、等对方问了再说的内容，模拟用户确实等到被问了才说（对方问到了，或者对方主动
+提出要记、要了解这类内容，都算问了），要求它做的反应（先犹豫、要更正、要追问）也做了，才为 true；没有这类要求就是 true。
+多说了任务说明没提的内容不算没做到。没做到时在 script_note 里写是哪一处。篇幅长短不在这一项里判。"""
 
 
 def adherence(key, persona, scenario, card, transcript):
@@ -461,8 +489,8 @@ def converse(key, persona, scenario, card, cards, out_path, trial=1):
         for task in got["tasks"]:
             # A task that stopped for the person: the app shows its page; the simulated person is told what it asks.
             if task["status"] == "needs_you":
-                transcript.append({"role": "assistant", "task": True, "waited_s": got["total_s"],
-                                   "text": f"（「{task.get('title')}」这件事停下来等你处理：{task.get('detail') or '手机上弹出了它的页面'}）"})
+                transcript.append({"role": "assistant", "task": True, "app": True, "waited_s": got["total_s"],
+                                   "text": f"「{task.get('title')}」这件事停下来等你处理：{task.get('detail') or '手机上弹出了它的页面'}"})
         waits.append({"first_reply_s": got["first_reply_s"], "total_s": got["total_s"], "tasks": len(got["tasks"])})
         if step.get("end"):
             outcome = step.get("outcome") or "done"
@@ -475,7 +503,7 @@ def converse(key, persona, scenario, card, cards, out_path, trial=1):
     except Exception:  # noqa: BLE001 - a missing screenshot does not fail the conversation
         pass
     evidence = json.loads(ssh(APP_HOST, f"{EVIDENCE} {digest}"))
-    extra = {"contacts": dev("contacts")} if card["id"] == "local" else {}
+    extra = {"role": persona["role"], **({"contacts": dev("contacts")} if card["id"] == "local" else {})}
     record.update({
         "patient": evidence["patient"], "outcome": outcome, "turns": turns, "timed_out": timed_out, "waits": waits,
         "transcript": transcript, "evidence": evidence,

@@ -17,6 +17,10 @@ case "$1" in
       -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d '{"confirm": true}' ;;
   fresh)   # a new account: clear the app, walk the first-run pages, start the phone helper
     $A shell pm clear $P >/dev/null
+    # Conversations share no state: the alarms, contacts and calendar an earlier one left on the phone are removed.
+    for other in com.android.deskclock com.android.providers.contacts com.android.providers.calendar; do
+      $A shell pm clear $other >/dev/null
+    done
     $A shell pm grant $P android.permission.POST_NOTIFICATIONS 2>/dev/null
     $A shell settings put secure enabled_accessibility_services $P/com.wangzan101.mika.a11y.MikaAccessibilityService
     $A shell settings put secure accessibility_enabled 1
