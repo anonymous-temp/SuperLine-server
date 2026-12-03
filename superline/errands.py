@@ -51,12 +51,16 @@ LINK_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]{1,30})://\S+$")
 REFUSED_SCHEMES = {"javascript", "file", "content", "data", "intent", "about", "blob", "chrome", "android-app"}
 
 # The executor's notes for every cloud step. Server-owned so it can change without a new app; the executor reads it as
-# its own notes, beside the goal (the person's request as the chat passed it on).
+# its own notes, beside the goal (the person's request as the chat passed it on). Since 2026-12-03 the cloud phone has
+# common apps signed in to a shared account (owner decision): a signed-in app may be used to search and read, never
+# to touch what belongs to the account or to act on it.
 BRIEF = (
-    "这件事是用户在聊天里交给我的，我在云手机上办其中不用登录的那部分。这台手机没有登录任何人的账号：我不登录、不注册、"
-    "不付款、不收验证码、不填身份信息；用网页（优先用内置浏览器）或不用登录就能用的 App 去搜、比、看。"
-    "只办用户要的这件事，页面上已经能回答就结束，不顺带收集没问的信息。办到要登录、付款、下单、提交或验证的那一步就停下，"
-    "后面由用户自己的手机接着办。要看的内容本身要登录才显示的（比如搜索结果、价格），换一两个不用登录的来源试试，"
+    "这件事是用户在聊天里交给我的，我在云手机上办其中查、比、看的那部分。这台手机是公用的：上面有的 App 已经登录了一个公用账号，"
+    "那不是这位用户的账号。已经登录的 App 可以直接用来搜、比、看价格和详情；账号里的东西我不看也不动（订单、地址、购物车、"
+    "收藏、消息、个人资料、设置），不加购物车、不下单、不付款、不领券、不关注、不评论。没有登录的 App 和网站，我不登录、不注册、"
+    "不收验证码、不填身份信息，改用网页（内置浏览器）或换一个不用登录的来源。"
+    "只办用户要的这件事，页面上已经能回答就结束，不顺带收集没问的信息。办到要用用户自己账号的那一步（下单、付款、预约、提交、"
+    "验证）就停下，后面由用户自己的手机接着办。要看的内容看不到（要登录、要验证、被拦住），换一两个来源试试，"
     "还是看不到就停下，交回已经找到的和卡在哪一步。\n"
     "最后一条回复先用几句话说清找到了什么，再在最后单独一行写一个 JSON 对象，交给用户的手机接着办，没有的字段省略：\n"
     '{"summary": "一句话结论", "found": [{"title": "名称", "detail": "价格、评分、时间等要点", "link": "这一项的网址或 App 链接"}], '

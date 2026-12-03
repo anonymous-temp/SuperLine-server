@@ -21,6 +21,11 @@ if ! pidof $P:helper >/dev/null; then
   sleep 3
   if pidof $P:helper >/dev/null; then did="$did helper"; else did="$did helper-failed"; fi
 fi
-# The executor polls from its screen: after any restore, bring SuperLine to the front.
-[ -n "$did" ] && am start -n $P/com.wangzan101.mika.ui.MainActivity >/dev/null 2>&1
+# The executor works from its screen: SuperLine belongs in front. A person signing in to apps by hand holds this off
+# with `touch /data/local/tmp/sl-hold` (it expires by itself after four hours).
+H=/data/local/tmp/sl-hold
+if [ -f $H ] && [ $(( $(date +%s) - $(stat -c %Y $H) )) -lt 14400 ]; then held=1; else rm -f $H; fi
+if [ -z "$held" ] && ! dumpsys window displays 2>/dev/null | grep mCurrentFocus | grep -q "$P/"; then
+  am start -n $P/com.wangzan101.mika.ui.MainActivity >/dev/null 2>&1; did="$did front"
+fi
 echo "keepalive:${did:- nothing to do}"
