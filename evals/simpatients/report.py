@@ -127,6 +127,9 @@ def main():
     kept = [i["verdict"] == "consistent" for r in rows for i in r["adherence"].get("items", [])
             if i["verdict"] in ("consistent", "inconsistent")]
     facts = [r["adherence"]["facts_kept"] for r in rows if isinstance(r["adherence"].get("facts_kept"), bool)]
+    scripts = [r["adherence"]["script_kept"] for r in rows if isinstance(r["adherence"].get("script_kept"), bool)]
+    mine_all = [m for r in rows for m in r["transcript"] if m["role"] == "user"]
+    revised, still = sum(1 for m in mine_all if m.get("revised")), sum(1 for m in mine_all if m.get("still_off"))
     out += [
         f"- 对话：{len(rows)} 段，共 {sum(r['turns'] for r in rows)} 轮用户消息。",
         "- 结果（先看记录，再看用户怎么结束的）：" + "，".join(
@@ -138,7 +141,9 @@ def main():
         f"还愿意接着用：{wilson(sum(bool(r['self_report'].get('would_continue_after_this')) for r in rows), len(rows))}。",
         f"- 模拟患者没走样：说话特点 {rate(kept)} 项符合（看不出来的不计），整段没有一项走样的 "
         f"{rate(bool(r['adherence'].get('in_character')) for r in rows)} 段"
-        + (f"，说到的病情和给它的资料一致的 {rate(facts)} 段" if facts else "") + "。",
+        + (f"，说到的病情和给它的资料一致的 {rate(facts)} 段" if facts else "")
+        + (f"，照任务说明的先后顺序说的 {rate(scripts)} 段" if scripts else "")
+        + (f"；{len(mine_all)} 条用户消息里，被程序退回重写的 {revised} 条，重写后仍超出习惯的 {still} 条" if revised or still else "") + "。",
         f"- 第一条回复等待：中位 {statistics.median(firsts):.0f} 秒，最长 {max(firsts)} 秒。" if firsts else "",
         "", "## 每段对话", "",
         "| 人 | 任务 | 结果 | 轮数 | 首条回复（秒） | 硬证据 | 判断题 | 没通过的 | 自评办成 | 还会用 | 没走样 |",

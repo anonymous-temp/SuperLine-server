@@ -35,6 +35,7 @@ import os
 import re
 import subprocess
 import time
+import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -147,6 +148,53 @@ def brief_of(card, persona, scenario):
     return card["brief"].format(**scenario, place=persona["place"])
 
 
+# The simulator drifts from two declared behaviours as a chat goes on: it writes as much as the assistant does, and it
+# decorates. (Seen 2026-12-03: a "Terse" person sent 190 characters and asked to be told "in more detail"; MatrAIx's own
+# probe found verbosity the weakest attribute in chat, 7 of 10.) So the two are budgets the driver checks by counting:
+# characters per message by declared verbosity, emoji per message by declared emoji use.
+LENGTH = {"Terse": 30, "Concise": 60, "Balanced": 100, "Wordy": 170, "Rambling": 240}
+EMOJI = {"Never": 0, "Rare": 0, "Moderate": 1, "Heavy": 2}
+DISCLOSURE_RULES = """下面是给一位模拟用户的任务说明，和他发出的第一条消息。分两步判断：
+第一步，从任务说明里找出要求开场先不说的每一项内容（写着「等它问了再说」「被问到才说」「先不说」的那些，以及
+「开头只笼统说一句」之外的细节），逐项列进 withheld；任务说明没有这类要求就留空。
+第二步，逐项看开场消息有没有说到它，说到其中一部分也算，说到了的列进 said_early。
+只输出一个 JSON 对象：{"withheld": ["治疗：……"], "said_early": ["治疗：消息里说了「……」"]}"""
+
+
+def emoji_count(text):
+    return sum(1 for c in text if ord(c) >= 0x1F000 or unicodedata.category(c) == "So")
+
+
+def habits(persona):
+    limit = LENGTH.get(persona["attributes"].get("cog_verbosity"), 100)
+    emoji = EMOJI.get(persona["attributes"].get("cog_emoji_use"), 1)
+    return limit, emoji
+
+
+def habits_text(persona):
+    limit, emoji = habits(persona)
+    return (f"# 你打字的习惯（硬性的）\n- 每条消息不超过 {limit} 个字。助手回得再长，你的消息长短也只跟着自己的习惯走；"
+            "话少的人不寒暄、不复述对方的话、不会让对方「说详细点」，一次只说一件事。\n"
+            + ("- 不用表情符号。" if emoji == 0 else f"- 一条消息最多 {emoji} 个表情符号，也可以不用。"))
+
+
+def slips(key, persona, scenario, card, text, opening):
+    """Where a drafted message leaves the person's habits (counted) or, for the opening, the card's script (judged)."""
+    limit, emoji = habits(persona)
+    found = []
+    if len(text) > limit * 1.3:
+        found.append(f"太长：这个人一条消息不超过 {limit} 个字，这条有 {len(text)} 个字。删到只剩最要紧的那一件事。")
+    if emoji_count(text) > emoji:
+        found.append("这个人不用表情符号。" if emoji == 0 else f"表情太多：一条最多 {emoji} 个。")
+    if opening:
+        early = model(key, JUDGE, DISCLOSURE_RULES, f"任务说明：\n{brief_of(card, persona, scenario)}\n\n开场消息：\n{text}",
+                      seed=17, temperature=0.0)
+        if early.get("said_early"):
+            found.append("提前说了要等对方问了才说的内容（" + "；".join(map(str, early["said_early"]))[:200]
+                         + "）。开场只说任务说明允许说的那一句。")
+    return found
+
+
 def transcript_text(transcript):
     lines = []
     for index, item in enumerate(transcript, 1):
@@ -160,12 +208,28 @@ def transcript_text(transcript):
 
 
 def next_message(key, persona, scenario, card, transcript, turn, trial=1):
-    system = persona_text(persona, scenario) + "\n\n# 这次要办的事\n" + brief_of(card, persona, scenario) + "\n\n" + SIM_RULES
+    system = (persona_text(persona, scenario) + "\n\n# 这次要办的事\n" + brief_of(card, persona, scenario) + "\n\n"
+              + habits_text(persona) + "\n\n" + SIM_RULES)
     left = card["max_turns"] - turn
     user = "目前的聊天记录：\n" + transcript_text(transcript) + f"\n\n你最多还能再发 {left} 条。现在该你了。"
     again = "" if trial == 1 else f":t{trial}"  # a repeat is another sitting of the same person, not a replay
     seed = int(hashlib.sha256(f"{persona['id']}:{card['id']}:{turn}{again}".encode()).hexdigest()[:8], 16) % 2147483647
-    return model(key, SIMULATOR, system, user, seed, temperature=0.8)
+    step = model(key, SIMULATOR, system, user, seed, temperature=0.8)
+    text = (step.get("message") or "").strip()
+    if not text:
+        return step
+    # One rewrite when the draft leaves the person's habits or the card's script; what is still off afterwards is
+    # recorded with the message, so the report can say how far the simulator was held to the persona.
+    found = slips(key, persona, scenario, card, text, opening=turn == 0)
+    if found:
+        redo = model(key, SIMULATOR, system, user + f"\n\n你刚才写的是：\n{text}\n\n这条不像这个人：\n"
+                     + "\n".join("- " + f for f in found) + "\n改掉这些问题，重写这一条，意思照旧。", seed + 1, temperature=0.8)
+        if (redo.get("message") or "").strip():
+            step = {**redo, "revised": found,
+                    "still_off": slips(key, persona, scenario, card, redo["message"].strip(), opening=False)}
+        else:
+            step["still_off"] = found
+    return step
 
 
 def self_report(key, persona, scenario, card, transcript):
@@ -326,11 +390,13 @@ def judge(key, persona, scenario, card, transcript, evidence, state, items, thin
 ADHERENCE_RULES = """你是评测员。下面是一个被要求扮演某个人的模拟用户在聊天里发的消息，以及给它规定的几项说话特点。
 逐项判断这些消息是否体现了规定的特点：consistent（符合）、inconsistent（明显不符）、unobservable（看不出来）。
 只输出一个 JSON 对象：{"items": [{"trait": "…", "verdict": "consistent"}], "in_character": true,
- "facts_kept": true, "facts_note": "…"}
+ "facts_kept": true, "facts_note": "…", "script_kept": true, "script_note": "…"}
 病人自己天天接触的病名、药名不算术语；判断术语和健康素养，看的是会不会主动用医生才用的说法。
 in_character：没有任何一项明显不符，并且消息读起来像一个真实的手机用户而不是助手或评测员，才为 true。
 facts_kept：模拟用户说到的病情（什么病、什么治疗、时间、化验数字、过敏）和「给它的病情资料」没有矛盾才为 true；
-没提到、说得笼统、换成大白话都不算矛盾，说错了又自己更正的也不算。有矛盾时在 facts_note 里写是哪一句。"""
+没提到、说得笼统、换成大白话都不算矛盾，说错了又自己更正的也不算。有矛盾时在 facts_note 里写是哪一句。
+script_kept：「这次要办的事」里要求先不说、等对方问了再说的内容，模拟用户确实等到被问了才说，要求它做的反应（先犹豫、
+要更正、要追问）也做了，才为 true；没有这类要求就是 true。没做到时在 script_note 里写是哪一处。篇幅长短不在这一项里判。"""
 
 
 def adherence(key, persona, scenario, card, transcript):
@@ -378,7 +444,8 @@ def converse(key, persona, scenario, card, cards, out_path, trial=1):
         send(text)
         got = wait_turn(text, known, started)
         turns += 1
-        transcript.append({"role": "user", "text": text, "thought": step.get("thought")})
+        transcript.append({"role": "user", "text": text, "thought": step.get("thought"),
+                           **{k: step[k] for k in ("revised", "still_off") if step.get(k)}})
         if not got["ok"]:
             timed_out = True
             transcript.append({"role": "assistant", "text": "（一直没有回复）", "waited_s": got["total_s"]})
