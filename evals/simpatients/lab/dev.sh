@@ -44,7 +44,13 @@ for y in range(1700, min(im.height, 2260), 4):
 print(f"{sum(xs)//len(xs)} {sum(ys)//len(ys)}" if len(xs) > 40 else "")
 PY
 )
-    if [ -z "$XY" ]; then echo not-typed; else $A shell input tap $XY; echo sent; fi ;;
+    if [ -z "$XY" ]; then
+      mkdir -p /root/superline/simeval/shots; cp /tmp/simeval-send.png /root/superline/simeval/shots/not-typed-$(date +%H%M%S).png
+      # The app may have opened a task's own page (a task that needs the person): go back to the chat for the retry.
+      $A shell input keyevent 4; sleep 1
+      $A shell am start -n $P/com.wangzan101.mika.ui.MainActivity >/dev/null
+      echo not-typed
+    else $A shell input tap $XY; echo sent; fi ;;
   shot)    # screenshot to $2 (jpg, half size)
     $A exec-out screencap -p > /tmp/simeval-shot.png
     python3 -c "import sys; from PIL import Image; im=Image.open('/tmp/simeval-shot.png').convert('RGB'); im.thumbnail((540,1170)); im.save(sys.argv[1], quality=60)" "$2" ;;

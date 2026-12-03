@@ -9,7 +9,7 @@
    "name": "ledger_add",
    "title": "记一条",
    "group": "ledger",
-   "description": "把一条病程事实记进账本（化验值、用药、症状、备注等）。只记本人提供的内容或单据上的信息，不要猜。数值类先用 ledger_query 看看是否已经记过，并核对写入结果的日期。",
+   "description": "把一条病程事实记进账本：化验值，血压、体重这类测量，症状（x_symptom），备注（x_note）。在吃什么药不记在这里，写进 condition_record 的 regimen。只记本人提供的内容或单据上的信息，不要猜。数值类先用 ledger_query 看看是否已经记过，并核对写入结果的日期。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -476,7 +476,7 @@
    "name": "condition_record",
    "title": "记录病情",
    "group": "care",
-   "description": "记录本人明确告知的病情。由你选择匹配病种和治疗的 spec_id，不自行诊断。nsclc_egfr_tki 用于接受奥希替尼治疗的 EGFR 突变非小细胞肺癌；prostate_post_rp 用于前列腺癌根治术后随访；其余选 other 并填写病种名称。如果本人提供用药或开始日期，一起填写；只说用了多久时，先核对日期。再次调用可补充同一病种的资料。",
+   "description": "记录本人明确告知的病情。由你选择匹配病种和治疗的 spec_id，不自行诊断。nsclc_egfr_tki 用于接受奥希替尼治疗的 EGFR 突变非小细胞肺癌；prostate_post_rp 用于前列腺癌根治术后随访；其余选 other 并填写病种名称。如果本人提供用药或开始日期，一起填写；只说用了多久时，先核对日期。治疗是哪天开始的还没说，记下之后问一句（复查安排按这个日期排），本人记不清就不追问。再次调用可补充同一病种的资料。",
    "inputSchema": {
     "type": "object",
     "properties": {

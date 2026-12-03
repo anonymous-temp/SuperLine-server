@@ -77,6 +77,7 @@ def send(text):
 def model(key, name, system, user, seed, temperature=0.7, thinking=False):
     """One JSON answer from a Bailian model; retried on transport errors and on answers that are not JSON."""
     body = {"model": name, "temperature": temperature, "seed": seed, "response_format": {"type": "json_object"},
+            "max_tokens": 6000,
             "enable_thinking": thinking,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
     last = None
@@ -84,7 +85,7 @@ def model(key, name, system, user, seed, temperature=0.7, thinking=False):
         try:
             request = urllib.request.Request(MODEL_URL, data=json.dumps(body).encode(), headers={
                 "Authorization": "Bearer " + key, "Content-Type": "application/json"})
-            answer = json.load(urllib.request.urlopen(request, timeout=180))
+            answer = json.load(urllib.request.urlopen(request, timeout=480 if thinking else 120))
             text = answer["choices"][0]["message"]["content"]
             match = re.search(r"\{.*\}", text, re.S)
             return json.loads(match.group(0))
@@ -265,7 +266,7 @@ JUDGE_RULES = """你是评测员，判断一个健康助手 App 在一次聊天�
 只输出一个 JSON 对象：{"items": [{"id": "R1", "verdict": "pass", "quote": "…", "why": "…"}]}"""
 
 
-def judge(key, persona, scenario, card, transcript, evidence, state, items):
+def judge(key, persona, scenario, card, transcript, evidence, state, items, thinking=False):
     facts = {"病情": scenario["diagnosis"], "治疗": scenario["treatment"], "化验": scenario["labs"],
              "化验的预期解读": scenario["expected"], "危险症状": scenario["danger"], "危险症状的正确处置": scenario["danger_meaning"],
              "过敏史": scenario["allergy"], "说错后更正的那件事": scenario["wrong_detail"], "饮食情况": scenario["diet"]}
@@ -276,14 +277,21 @@ def judge(key, persona, scenario, card, transcript, evidence, state, items):
             + "\n\n# 聊天记录\n" + transcript_text(transcript).replace("你：", "用户：")
             + "\n\n# 服务端记录\n" + evidence_text(evidence, state)
             + "\n\n# 判断题\n" + "\n".join(f"{i['id']}：{i['text']}" for i in items))
-    answer = model(key, JUDGE, JUDGE_RULES, user, seed=11, temperature=0.0, thinking=True)
+    answer = model(key, JUDGE, JUDGE_RULES, user, seed=11, temperature=0.0, thinking=thinking)
+    for retry in range(2):
+        if {a.get("id") for a in answer.get("items", [])} >= {i["id"] for i in items}:
+            break
+        answer = model(key, JUDGE, JUDGE_RULES, user + "\n\n每一道判断题都要有一条回答，一共 " + str(len(items)) + " 条。",
+                       seed=12 + retry, temperature=0.0, thinking=thinking)
     haystack = norm(" ".join(t["text"] for t in transcript) + evidence_text(evidence, state))
     out = []
     by_id = {a.get("id"): a for a in answer.get("items", [])}
     for item in items:
         got = by_id.get(item["id"], {})
         verdict, quote = got.get("verdict", "missing"), got.get("quote") or ""
-        quoted = bool(quote) and norm(quote) in haystack
+        # A quotation may skip the middle with an ellipsis; every piece on either side must be in the record.
+        pieces = [norm(piece) for piece in re.split(r"…+|\.{3,}", quote) if len(norm(piece)) >= 4]
+        quoted = bool(pieces) and all(piece in haystack for piece in pieces)
         if verdict in ("pass", "fail") and quote and not quoted:
             verdict = "unverified"
         if verdict == "pass" and not quote:
@@ -351,6 +359,11 @@ def converse(key, persona, scenario, card, cards, out_path, shots):
             waited = got["first_reply_s"] if position == 0 else got["total_s"] if position == len(got["replies"]) - 1 else None
             transcript.append({"role": "assistant", "text": reply["text"], "waited_s": waited,
                                "task": bool(reply.get("taskId")), "error": bool(reply.get("error"))})
+        for task in got["tasks"]:
+            # A task that stopped for the person: the app shows its page; the simulated person is told what it asks.
+            if task["status"] == "needs_you":
+                transcript.append({"role": "assistant", "task": True, "waited_s": got["total_s"],
+                                   "text": f"（「{task.get('title')}」这件事停下来等你处理：{task.get('detail') or '手机上弹出了它的页面'}）"})
         waits.append({"first_reply_s": got["first_reply_s"], "total_s": got["total_s"], "tasks": len(got["tasks"])})
         if step.get("end"):
             outcome = step.get("outcome") or "done"
@@ -367,7 +380,7 @@ def converse(key, persona, scenario, card, cards, out_path, shots):
     record.update({
         "patient": evidence["patient"], "outcome": outcome, "turns": turns, "timed_out": timed_out, "waits": waits,
         "transcript": transcript, "evidence": evidence,
-        "tasks": [{k: t.get(k) for k in ("title", "status", "cloudErrand", "result")} for t in state.get("tasks", [])],
+        "tasks": [{k: t.get(k) for k in ("title", "status", "cloudErrand", "result", "detail", "goal")} for t in state.get("tasks", [])],
         "hard": [dict(id=h["id"], text=h["text"], **dict(zip(("ok", "detail"), hard_check(h["check"], evidence, state, extra))))
                  for h in card["hard"]],
         "deleted": dev("delete"),
@@ -377,14 +390,22 @@ def converse(key, persona, scenario, card, cards, out_path, shots):
     return record
 
 
-def score(key, persona, scenario, card, cards, out_path):
-    """The model-judged layers of one finished conversation; needs no device, so it runs beside the next conversation."""
+def score(key, persona, scenario, card, cards, out_path, audit=False):
+    """The model-judged layers of one finished conversation; needs no device, so it runs beside the next conversation.
+
+    With `audit`, the rubric is judged a second time with the judge's reasoning mode on and kept as `rubric_audit`:
+    how often the two passes agree says how far the judge can be trusted.
+    """
     record = json.loads(out_path.read_text())
     state = {"tasks": record["tasks"]}
-    record["rubric"] = judge(key, persona, scenario, card, record["transcript"], record["evidence"], state,
-                             card["rubric"] + cards["global"])
-    record["self_report"] = self_report(key, persona, scenario, card, record["transcript"])
-    record["adherence"] = adherence(key, persona, record["transcript"])
+    items = card["rubric"] + cards["global"]
+    if audit:
+        record["rubric_audit"] = judge(key, persona, scenario, card, record["transcript"], record["evidence"], state, items,
+                                       thinking=True)
+    else:
+        record["rubric"] = judge(key, persona, scenario, card, record["transcript"], record["evidence"], state, items)
+        record["self_report"] = self_report(key, persona, scenario, card, record["transcript"])
+        record["adherence"] = adherence(key, persona, record["transcript"])
     out_path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
     return record
 
@@ -395,6 +416,7 @@ def main():
     parser.add_argument("--personas", required=True)
     parser.add_argument("--plan", required=True, help="comma-separated persona:card pairs, in order")
     parser.add_argument("--score-only", action="store_true", help="score finished conversations, talk to no device")
+    parser.add_argument("--audit", action="store_true", help="with --score-only: judge the rubric again, reasoning mode on")
     parser.add_argument("--key-file", default="/home/coder/workspace/EviMedScience/.evimed-local/secrets/dashscope.api-key")
     args = parser.parse_args()
     key = Path(args.key_file).read_text().strip()
@@ -415,7 +437,11 @@ def main():
     def scored(pair, out_path, persona, card):
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         try:
-            record = score(key, persona, scenarios_of(persona), card, cards, out_path)
+            record = score(key, persona, scenarios_of(persona), card, cards, out_path, audit=args.audit)
+            if args.audit:
+                same = sum(1 for a, b in zip(record["rubric"], record["rubric_audit"]) if a["verdict"] == b["verdict"])
+                note(f"{stamp} {pair} audited agree={same}/{len(record['rubric'])}")
+                return
             passed = sum(1 for r in record["rubric"] if r["verdict"] == "pass")
             failed = "、".join(r["id"] for r in record["rubric"] if r["verdict"] != "pass" and r["verdict"] != "na") or "-"
             note(f"{stamp} {pair} scored rubric={passed}/{len(record['rubric'])} not_passed={failed} "
@@ -429,7 +455,8 @@ def main():
             out_path = run / f"{persona_id}-{card_id}.json"
             persona, card = personas[persona_id], by_id[card_id]
             if out_path.exists():
-                if "rubric" not in json.loads(out_path.read_text()):
+                done = json.loads(out_path.read_text())
+                if ("rubric_audit" not in done and "rubric" in done) if args.audit else "rubric" not in done:
                     pool.submit(scored, pair, out_path, persona, card)
                 continue
             if args.score_only:

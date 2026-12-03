@@ -98,7 +98,8 @@ def candidates(data_dir, shards, book):
 def scenario_for(person, role, scenarios, rng, used):
     """An illness that fits the patient (the person, or the parent a carer looks after); the least used one first."""
     if role == "carer":
-        gender, age = rng.choice(["Man", "Woman"]), rng.choice([68, 72, 76, 81])
+        mid = {"25-34": 30, "35-44": 40, "45-54": 50, "55-64": 60}[person["age_bracket"]]
+        gender, age = rng.choice(["Man", "Woman"]), max(66, mid + rng.choice([24, 26, 28, 31]))
     else:
         gender = person["gender_identity"]
         age = {"45-54": 50, "55-64": 60, "65-74": 70, "75-84": 79, "85+": 86}[person["age_bracket"]]

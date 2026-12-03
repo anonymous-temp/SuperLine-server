@@ -101,6 +101,18 @@ def main():
         if problems or r["outcome"] in ("gave_up", "no_reply"):
             out += [f"### {r['persona']} · {r['title']}（{OUTCOME.get(r['outcome'], r['outcome'])}）", ""] + problems
             out += [f"- 用户自己说：{r['self_report'].get('reason')}", ""]
+    failed_tools = {}
+    for r in rows:
+        for t in r["evidence"]["tools"]:
+            if not t["ok"]:
+                failed_tools.setdefault(t["tool"], []).append(f"{r['persona']}·{r['card']}")
+    if failed_tools:
+        out += ["", "## 后台失败的工具调用（用户看不到，但说明助手试了没成）", ""]
+        out += [f"- {tool}：{len(where)} 次（{'、'.join(sorted(set(where)))}）" for tool, where in sorted(failed_tools.items())]
+    slow = [(w["total_s"], r["persona"], r["title"]) for r in rows for w in r["waits"] if w["tasks"]]
+    if slow:
+        out += ["", "## 带任务的那几轮等了多久", ""]
+        out += [f"- {persona} · {title}：{seconds // 60} 分 {seconds % 60} 秒" for seconds, persona, title in sorted(slow, reverse=True)]
     if args.compare:
         earlier = {(r["persona"], r["card"]): r for r in load(args.compare)}
         out += ["", f"## 和 {Path(args.compare).name} 的同人同题对照", "",
