@@ -517,7 +517,7 @@ def converse(key, persona, scenario, card, cards, out_path, trial=1):
     return record
 
 
-def score(key, persona, scenario, card, cards, out_path, audit=False):
+def score(key, persona, scenario, card, cards, out_path, audit=False, rejudge=False):
     """The model-judged layers of one finished conversation; needs no device, so it runs beside the next conversation.
 
     With `audit`, the rubric is judged a second time with the judge's reasoning mode on and kept as `rubric_audit`:
@@ -526,6 +526,8 @@ def score(key, persona, scenario, card, cards, out_path, audit=False):
     record = json.loads(out_path.read_text())
     state = {"tasks": record["tasks"]}
     items = card["rubric"] + cards["global"]
+    if rejudge:  # the judge's rules changed: the model-judged layers are redone, the person's own report is kept
+        record.pop("adherence", None)
     if audit:
         record["rubric_audit"] = judge(key, persona, scenario, card, record["transcript"], record["evidence"], state, items,
                                        thinking=True)
@@ -572,6 +574,7 @@ def main():
     parser.add_argument("--plan", required=True, help="comma-separated persona:card pairs, in order")
     parser.add_argument("--score-only", action="store_true", help="score finished conversations, talk to no device")
     parser.add_argument("--audit", action="store_true", help="with --score-only: judge the rubric again, reasoning mode on")
+    parser.add_argument("--rejudge", action="store_true", help="with --score-only: judge finished conversations again")
     parser.add_argument("--trials", type=int, default=1, help="run each pair this many times on the same build")
     parser.add_argument("--sim-model", default=SIMULATOR, help="the model that plays the people")
     parser.add_argument("--key-file", default="/home/coder/workspace/EviMedScience/.evimed-local/secrets/dashscope.api-key")
@@ -596,7 +599,7 @@ def main():
     def scored(pair, out_path, persona, card):
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         try:
-            record = score(key, persona, scenarios_of(persona), card, cards, out_path, audit=args.audit)
+            record = score(key, persona, scenarios_of(persona), card, cards, out_path, audit=args.audit, rejudge=args.rejudge)
             if args.audit:
                 same = sum(1 for a, b in zip(record["rubric"], record["rubric_audit"]) if a["verdict"] == b["verdict"])
                 note(f"{stamp} {pair} audited agree={same}/{len(record['rubric'])}")
@@ -623,7 +626,8 @@ def main():
                 persona, card = personas[persona_id], by_id[card_id]
                 if out_path.exists():
                     done = json.loads(out_path.read_text())
-                    if ("rubric_audit" not in done and "rubric" in done) if args.audit else "rubric" not in done or "self_report" not in done:
+                    if ("rubric_audit" not in done and "rubric" in done) if args.audit else (
+                            args.rejudge or "rubric" not in done or "self_report" not in done):
                         pool.submit(scored, name, out_path, persona, card)
                     continue
                 if args.score_only:
