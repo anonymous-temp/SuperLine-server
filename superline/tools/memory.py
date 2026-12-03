@@ -396,10 +396,20 @@ def _lines_flat(groups: dict) -> list[dict]:
     return [ln for c in CATEGORIES for ln in groups.get(c, [])]
 
 
-def _out_line(ln: dict) -> dict:
+def _out_line(ln: dict, withheld=frozenset()) -> dict:
+    said = (ln.get("source") or {}).get("text")
     return {"line_id": ln["line_id"], "text": ln["text"], "category": ln["category"],
             "date": (ln.get("source") or {}).get("date") or (ln.get("created_at") or "")[:10] or None,
-            "original": (ln.get("source") or {}).get("text")}
+            "original": None if said and _squash(said) in withheld else said}
+
+
+def _withheld_sources(patient, snapshot) -> frozenset:
+    """Sentences that also yielded a line the person has since had forgotten. Such a sentence is no longer told with
+    the other lines it yielded: it would bring the forgotten thing back in the person's own words (seen 2026-12-04:
+    the name line still carried 「…我对头孢过敏」 after the allergy had been forgotten)."""
+    gone = snapshot.get("forgotten", []) + [line for line in memory_items.project(patient, snapshot, hidden=True)
+                                            if line.get("forgotten")]
+    return frozenset(_squash(text) for text in ((line.get("source") or {}).get("text") for line in gone) if text)
 
 
 # --------------------------------------------------------------------------- handlers
@@ -508,13 +518,14 @@ async def mem_recall(ctx: ToolContext, args: dict) -> dict:
         raise _unavailable()
     snapshot = row["snapshot"]
     active = memory_items.project(ctx.patient, snapshot)
-    pending = [_out_line(line) for line in active if line.get("pending")]
+    withheld = _withheld_sources(ctx.patient, snapshot)
+    pending = [_out_line(line, withheld) for line in active if line.get("pending")]
     if found is None:
-        items, cloud_checked = [_out_line(line) for line in active if not line.get("pending")], False
+        items, cloud_checked = [_out_line(line, withheld) for line in active if not line.get("pending")], False
     else:
         projected = {line["line_id"]: [] for line in mirror.active(snapshot) + snapshot.get("forgotten", [])}
         for line in active:
-            projected[line["line_id"].partition("~")[0]].append(_out_line(line))
+            projected[line["line_id"].partition("~")[0]].append(_out_line(line, withheld))
         items = []
         allow_unknown = not memory_items.has_suppressed(ctx.patient)
         for hit in found:
@@ -651,8 +662,10 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
             raise _unavailable() from None
     except MemoryRejected as e:
         raise _rejected(e) from None
-    projected = memory_items.groups(ctx.patient, mirror.state(ctx.patient)["snapshot"])
-    groups = {c: [_out_line(ln) for ln in projected[c]] for c in CATEGORIES}
+    snapshot = mirror.state(ctx.patient)["snapshot"]
+    projected = memory_items.groups(ctx.patient, snapshot)
+    withheld = _withheld_sources(ctx.patient, snapshot)
+    groups = {c: [_out_line(ln, withheld) for ln in projected[c]] for c in CATEGORIES}
     total = sum(len(v) for v in groups.values())
     res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total,
                     "source": "cloud_verified" if cloud else "local"}, "as_of": clock.real.iso()}

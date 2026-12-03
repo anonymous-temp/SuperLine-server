@@ -69,3 +69,14 @@ def test_a_record_missing_right_after_a_change_is_kept_for_one_pull(s1_home):  #
     assert texts() == []
     pull({"groups": {"about": [line("mem:nm_a", "每天早上空腹吃优甲乐 50 微克", "m1")]}})
     assert texts() == ["每天早上空腹吃优甲乐 50 微克"]
+
+
+def test_a_sentence_that_yielded_a_forgotten_line_is_not_told_with_its_other_lines(s1_home):  # noqa: F811
+    saved_twice(s1_home)
+    snapshot = mirror.state(PATIENT)["snapshot"]
+    assert [memory._out_line(item, memory._withheld_sources(PATIENT, snapshot))["original"]
+            for item in memory_items.project(PATIENT, snapshot)] == [SAID, SAID]
+    memory._move_line(PATIENT, {"line_id": "mem:nm_b", "restorable": True}, "mem:nm_b", forgetting=True)
+    snapshot = mirror.state(PATIENT)["snapshot"]
+    kept = [memory._out_line(item, memory._withheld_sources(PATIENT, snapshot)) for item in memory_items.project(PATIENT, snapshot)]
+    assert [(item["text"], item["original"]) for item in kept] == [("每天早上空腹吃优甲乐 50 微克", None)]
