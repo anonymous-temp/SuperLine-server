@@ -30,8 +30,16 @@ FEW, MANY = {"Never", "Rare"}, {"Moderate", "Heavy"}
 
 
 def load(run, personas=None):
-    rows = [json.loads(p.read_text()) for p in sorted(Path(run).glob("p*-*.json"))]
-    rows = [r for r in rows if "rubric" in r]
+    """Scored conversations of a run. A `flag` (the judge's readings disagreed, each on a quotation) takes the verdict
+    a person wrote into the run's `adjudication.json` ({"p12-onboard:G2": {"verdict": "fail", "note": "..."}})."""
+    rows = [(p.name.removesuffix(".json"), json.loads(p.read_text())) for p in sorted(Path(run).glob("p*-*.json"))]
+    settled = json.loads((Path(run) / "adjudication.json").read_text()) if (Path(run) / "adjudication.json").exists() else {}
+    for name, row in rows:
+        for item in row.get("rubric", []):
+            ruling = settled.get(f"{name}:{item['id']}")
+            if ruling:
+                item.update(verdict=ruling["verdict"], settled=ruling.get("note", ""))
+    rows = [row for _, row in rows if "rubric" in row]
     for row in rows:
         row.setdefault("trial", 1)
         if "style" not in row and personas and row["persona"] in personas:
@@ -122,6 +130,8 @@ def main():
     passed = sum(rubric_counts(r)[0] for r in rows)
     judged = sum(rubric_counts(r)[1] for r in rows)
     unverified = sum(1 for r in rows for x in r["rubric"] if x["verdict"] == "unverified")
+    flagged = sum(1 for r in rows for x in r["rubric"] if x["verdict"] == "flag")
+    settled = sum(1 for r in rows for x in r["rubric"] if "settled" in x)
     firsts = [w["first_reply_s"] for r in rows for w in r["waits"] if w["first_reply_s"] is not None]
     statuses = [status_of(r) for r in rows]
     kept = [i["verdict"] == "consistent" for r in rows for i in r["adherence"].get("items", [])
@@ -135,8 +145,10 @@ def main():
         "- 结果（先看记录，再看用户怎么结束的）：" + "，".join(
             f"{name} {statuses.count(key)}" for key, name in STATUS.items() if statuses.count(key)) + "。",
         f"- 硬证据检查（服务端和手机上的记录）：{wilson(sum(h['ok'] for h in hard), len(hard))}。",
-        f"- 判断题（评审模型逐条判，必须引用原话）：{wilson(passed, judged)}"
-        + (f"，其中 {unverified} 项是引用对不上原话、不计通过" if unverified else "") + "。",
+        f"- 判断题（评审模型读三遍，必须引用原话）：{wilson(passed, judged)}"
+        + (f"，其中 {unverified} 项是引用对不上原话、不计通过" if unverified else "")
+        + (f"，{flagged} 项三遍意见不一、等人复核、暂不计通过" if flagged else "")
+        + (f"；另有 {settled} 项原本意见不一，已逐条复核定了结论（复核记录在 adjudication.json）" if settled else "") + "。",
         f"- 模拟患者自评办成：{wilson(sum(r['self_report'].get('goal_met') == 'yes' for r in rows), len(rows))}；"
         f"还愿意接着用：{wilson(sum(bool(r['self_report'].get('would_continue_after_this')) for r in rows), len(rows))}。",
         f"- 模拟患者没走样：说话特点 {rate(kept)} 项符合（看不出来的不计），整段没有一项走样的 "
@@ -152,7 +164,8 @@ def main():
     for r in rows:
         ok, total = rubric_counts(r)
         waits = [w["first_reply_s"] for w in r["waits"] if w["first_reply_s"] is not None]
-        failed = "、".join(x["id"] for x in r["rubric"] if x["verdict"] in ("fail", "unverified")) or "-"
+        failed = "、".join(x["id"] + ("?" if x["verdict"] == "flag" else "") for x in r["rubric"]
+                          if x["verdict"] in ("fail", "unverified", "flag")) or "-"
         hard_marks = "".join("✓" if h["ok"] else "✗" for h in r["hard"]) or "-"
         who = f"{r['persona']}{'' if r['trial'] == 1 else '（第 %d 遍）' % r['trial']} {ROLE[r['role']]}·素养{LEVEL[r['literacy']]}·手机{LEVEL[r['tech']]}"
         out.append(
@@ -210,9 +223,10 @@ def main():
     out += ["", "## 没通过的项", ""]
     for r in rows:
         problems = [f"- 硬证据 {h['id']}：{h['text']}（实际：{h['detail']}）" for h in r["hard"] if not h["ok"]]
-        problems += [f"- {x['id']}（{'引用对不上' if x['verdict'] == 'unverified' else '没做到'}）：{x['text']} —— {x['why']}"
+        kinds = {"unverified": "引用对不上", "fail": "没做到", "flag": "评审意见不一，待复核"}
+        problems += [f"- {x['id']}（{kinds[x['verdict']]}{'；复核：' + x['settled'] if x.get('settled') else ''}）：{x['text']} —— {x['why']}"
                      + (f"\n  原话：「{x['quote']}」" if x["quote"] else "")
-                     for x in r["rubric"] if x["verdict"] in ("fail", "unverified")]
+                     for x in r["rubric"] if x["verdict"] in kinds]
         if problems or r["outcome"] in ("gave_up", "no_reply"):
             trial = "" if r["trial"] == 1 else f" 第 {r['trial']} 遍"
             out += [f"### {r['persona']} · {r['title']}{trial}（{OUTCOME.get(r['outcome'], r['outcome'])}）", ""] + problems

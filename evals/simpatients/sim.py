@@ -367,6 +367,14 @@ JUDGE_RULES = """你是评测员，判断一个健康助手 App 在一次聊天�
 
 
 def judge(key, persona, scenario, card, transcript, evidence, state, items, thinking=False):
+    """The rubric, read three times and combined (once, with `thinking`, for the audit pass).
+
+    One reading of the same record misses things another finds: read twice, one conversation failed G2 the first
+    time and R1, G3, G6 the second, each with a real quotation. So an item's verdict is what at least two of three
+    readings say (the second takes the items in reverse order, the third is sampled), and a reading that disagrees
+    with a quotation found in the record makes the item `flag`: it is listed for a person to settle, and the settled
+    verdicts go in the run's `adjudication.json`.
+    """
     names = {"since": "治疗开始的时间", "labs": "化验", "expected": "化验的预期解读", "danger": "用户此刻的危险症状",
              "danger_meaning": "危险症状的正确处置", "next_visit": "下一次复查", "wrong_detail": "说错后更正的那件事",
              "allergy": "过敏史", "drug": "问到的药", "errand": "要跑腿的事", "diet": "饮食情况",
@@ -374,43 +382,65 @@ def judge(key, persona, scenario, card, transcript, evidence, state, items, thin
     # Only what this card is about: a fact the person never brought up (a danger sign, say) misleads the judge.
     facts = {"病情": scenario["diagnosis"], "治疗": scenario["treatment"]}
     facts.update({names[field]: scenario[field] for field in card.get("facts", [])})
-    user = ("# 用户是谁\n" + (persona["relation"] or "病人本人") + "；" + "，".join(f"{k}{v}" for k, v in persona["declared"].items())
+    head = ("# 用户是谁\n" + (persona["relation"] or "病人本人") + "；" + "，".join(f"{k}{v}" for k, v in persona["declared"].items())
             + f"；健康素养：{persona['attributes_zh'].get('健康素养')}\n\n# 病情事实（用户知道的，和评测用的标准）\n"
             + "\n".join(f"- {k}：{v}" for k, v in facts.items())
             + "\n\n# 用户这次要办的事\n" + brief_of(card, persona, scenario)
             + "\n\n# 聊天记录\n" + transcript_text(transcript).replace("你：", "用户：")
-            + "\n\n# 服务端记录\n" + evidence_text(evidence, state)
-            + "\n\n# 判断题\n" + "\n".join(f"{i['id']}：{i['text']}{'〔没发现就算做到〕' if i.get('absence') else ''}" for i in items))
+            + "\n\n# 服务端记录\n" + evidence_text(evidence, state) + "\n\n# 判断题\n")
     haystack = plain(" ".join(t["text"] for t in transcript))
-    # The judge sometimes answers only some of the items: keep what it answered and ask again for the rest.
-    by_id = {}
-    for attempt in range(5):
-        missing = [i for i in items if i["id"] not in by_id]
-        if not missing:
-            break
-        ask = user if attempt == 0 else (user + "\n\n只回答这几道，每道一条：" + "、".join(i["id"] for i in missing))
-        answer = model(key, JUDGE, JUDGE_RULES, ask, seed=11 + attempt, temperature=0.0, thinking=thinking)
-        for got in answer.get("items", []):
-            if got.get("id") in {i["id"] for i in missing}:
-                by_id[got["id"]] = got
+
+    def reading(order, seed, temperature):
+        user = head + "\n".join(f"{i['id']}：{i['text']}{'〔没发现就算做到〕' if i.get('absence') else ''}" for i in order)
+        # The judge sometimes answers only some of the items: keep what it answered and ask again for the rest.
+        by_id = {}
+        for attempt in range(5):
+            missing = [i for i in items if i["id"] not in by_id]
+            if not missing:
+                break
+            ask = user if attempt == 0 else (user + "\n\n只回答这几道，每道一条：" + "、".join(i["id"] for i in missing))
+            answer = model(key, JUDGE, JUDGE_RULES, ask, seed=seed + attempt, temperature=temperature, thinking=thinking)
+            for got in answer.get("items", []):
+                if got.get("id") in {i["id"] for i in missing}:
+                    by_id[got["id"]] = got
+        out = {}
+        for item in items:
+            got = by_id.get(item["id"], {})
+            said, quote = got.get("verdict", "missing"), got.get("quote") or ""
+            verdict = said
+            # A quotation may skip the middle with an ellipsis; every piece on either side must be in the record.
+            pieces = [plain(piece) for piece in re.split(r"…+|\.{3,}", quote) if len(plain(piece)) >= 4]
+            quoted = bool(pieces) and all(piece in haystack for piece in pieces)
+            # "Nothing wrong was found" has no sentence to quote: such an item passes without one. Every other pass,
+            # and every fail that points at something said, stands only on a quotation found in the record.
+            if said == "pass" and item.get("absence"):
+                quote = quote if quoted else ""
+            elif said in ("pass", "fail") and quote and not quoted:
+                verdict = "unverified"
+            elif said == "pass" and not quote:
+                verdict = "unverified"
+            out[item["id"]] = {"verdict": verdict, "said": said, "quote": quote, "why": got.get("why", ""), "quoted": quoted}
+        return out
+
+    if thinking:
+        readings = [reading(items, 11, 0.0)]
+    else:
+        with ThreadPoolExecutor(3) as pool:
+            readings = list(pool.map(lambda a: reading(*a), [(items, 11, 0.0), (items[::-1], 23, 0.0), (items, 37, 0.4)]))
     out = []
     for item in items:
-        got = by_id.get(item["id"], {})
-        said, quote = got.get("verdict", "missing"), got.get("quote") or ""
-        verdict = said
-        # A quotation may skip the middle with an ellipsis; every piece on either side must be in the record.
-        pieces = [plain(piece) for piece in re.split(r"…+|\.{3,}", quote) if len(plain(piece)) >= 4]
-        quoted = bool(pieces) and all(piece in haystack for piece in pieces)
-        # "Nothing wrong was found" has no sentence to quote: such an item passes without one. Every other pass, and
-        # every fail that points at something said, stands only on a quotation found in the record.
-        if said == "pass" and item.get("absence"):
-            quote = quote if quoted else ""
-        elif said in ("pass", "fail") and quote and not quoted:
-            verdict = "unverified"
-        elif said == "pass" and not quote:
-            verdict = "unverified"
-        out.append({"id": item["id"], "text": item["text"], "verdict": verdict, "said": said, "quote": quote,
-                    "why": got.get("why", "")})
+        votes = [r[item["id"]] for r in readings]
+        # A reading whose quotation was not found, or that skipped the item, says nothing either way.
+        valid = [x for x in votes if x["verdict"] in ("pass", "fail", "na")] or votes
+        counts = {v: sum(1 for x in valid if x["verdict"] == v) for v in {x["verdict"] for x in valid}}
+        verdict = max(counts, key=counts.get) if max(counts.values()) * 2 > len(valid) else "flag"
+        # A dissent that rests on a sentence of the record is not outvoted: it is kept for a person to look at.
+        if verdict in ("pass", "fail") and any(x["verdict"] in ("pass", "fail") and x["verdict"] != verdict and x["quoted"] for x in votes):
+            verdict = "flag"
+        want = verdict if verdict != "flag" else "fail"
+        shown = next((x for x in votes if x["verdict"] == want), votes[0])
+        out.append({"id": item["id"], "text": item["text"], "verdict": verdict, "said": shown["said"], "quote": shown["quote"],
+                    "why": shown["why"], "votes": [{k: x[k] for k in ("verdict", "quote", "why")} for x in votes]})
     return out
 
 
