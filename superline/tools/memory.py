@@ -646,7 +646,8 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
     except Unavailable:
         cloud = False
         row = mirror.state(ctx.patient)
-        if mirror.blocked(row) or (row["synced_at"] is None and not mirror.active(row["snapshot"])):
+        # With nothing held locally there is nothing to tell: that stays "cannot be opened", not "nothing remembered".
+        if mirror.blocked(row) or not memory_items.project(ctx.patient, row["snapshot"]):
             raise _unavailable() from None
     except MemoryRejected as e:
         raise _rejected(e) from None
@@ -658,7 +659,7 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
     if not cloud:
         res["warnings"] = [MIRROR_ERROR]
     if not total:
-        res["say"] = "我还没记什么。" if cloud else "我这会儿没找到。"
+        res["say"] = "我还没记什么。"
     return res
 
 
