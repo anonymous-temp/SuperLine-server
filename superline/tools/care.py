@@ -33,6 +33,21 @@ def _condition_record(patient, args):
             except profile.ProfileError as exc:
                 raise ledger.RuleError("invalid_argument", "请填写实际治疗方案和有效的开始日期，日期不能晚于今天。") from exc
             effects.append(ledger.forecast_event(patient, "condition_recorded"))
+        relation = profile.get(patient, conn).get("kept_for")
+        if "kept_for" in args:
+            # A record that already holds the speaker's own illness is not turned into a family member's.
+            own = previous and not relation and (previous.get("spec_id"), previous.get("condition_name")) != (
+                record.get("spec_id"), record.get("condition_name"))
+            if own:
+                raise ledger.RuleError("invalid_argument", "这份健康记录已经记了说话的人自己的病情，不能改成替家人记；家人的情况可以记进记忆。")
+            try:
+                profile.put(patient, "kept_for", args["kept_for"], "patient_report", conn)
+            except profile.ProfileError as exc:
+                raise ledger.RuleError("invalid_argument", "kept_for 填家属对病人的称呼，比如“爸爸”，12 个字以内。") from exc
+            relation = profile.get(patient, conn)["kept_for"]
+        if relation:
+            return {"data": {**record, "kept_for": relation},
+                    "say": f"病情已记下。这份健康记录记的是你{relation}的情况，后面的化验、用药和提醒都记在这里。"}
         return {"data": record, "say": "病情已记下。"}
 
     return ledger.write(patient, args["request_id"], "condition_record", operation, arguments=args)

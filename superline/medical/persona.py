@@ -23,15 +23,23 @@ HOSPITAL_BOOKING = """
 """
 
 
+KEPT_FOR = """
+这份健康记录是替家人记的：病人是说话的人的{relation}，说话的是照顾病人的家属。工具说明里的“本人”指这位病人；家属转述的病情、化验和用药照样记进这份记录。称呼家属为“你”，说到病人用“你{relation}”。
+"""
+
+
 def persona_for(patient: str) -> str:
-    """The shared persona plus how this person wants to be addressed, when their profile records it."""
-    from ..profile import address_as, simulated_hospital
+    """The shared persona plus what this account's profile records: how to address the person, and whose health the
+    record holds when a family member runs the app."""
+    from ..profile import address_as, kept_for, simulated_hospital
 
     from ..hospital.capacity import HOSPITAL_NAME
 
     name = address_as(patient)
+    relation = kept_for(patient)
     booking = HOSPITAL_BOOKING.format(hospital=HOSPITAL_NAME) if simulated_hospital(patient) else PHONE_BOOKING
-    return PERSONA + booking + (f"\n称呼：叫对方“{name}”。\n" if name else "")
+    return (PERSONA + booking + (KEPT_FOR.format(relation=relation) if relation else "")
+            + (f"\n称呼：叫对方“{name}”。\n" if name else ""))
 
 
 def greeting(patient: str) -> str:

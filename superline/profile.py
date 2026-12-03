@@ -13,7 +13,8 @@ from datetime import date
 
 from . import clock, db, ids, points
 
-KEYS = {"condition", "forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login", "care_team", "simulated_hospital"}
+KEYS = {"condition", "forecast_spec", "address_as", "quick_actions", "injection", "scales", "hospital_login", "care_team", "simulated_hospital",
+        "kept_for"}
 SCALE_IDS = ("ICIQ", "EPIC26", "SSRS", "PFMT")
 ACTION_KINDS = {"camera", "fill", "send"}
 
@@ -52,6 +53,12 @@ def _check(key, value):
         if not isinstance(value, str) or not 0 < len(value.strip()) <= 20:
             raise ProfileError("address_as must be 1-20 characters")
         return value.strip()
+    if key == "kept_for":
+        # The family member this record is kept for, as the person speaking calls them ("爸爸"): a carer runs the app.
+        relation = value.strip().removeprefix("我") if isinstance(value, str) else ""
+        if not 0 < len(relation) <= 12:
+            raise ProfileError("kept_for must be 1-12 characters")
+        return relation
     if key == "quick_actions":
         if not isinstance(value, list) or len(value) > 12:
             raise ProfileError("quick_actions must be a list of at most 12 actions")
@@ -132,3 +139,8 @@ def hospital_patient(card: str, name: str) -> str | None:
 
 def address_as(patient: str) -> str | None:
     return value(patient, "address_as")
+
+
+def kept_for(patient: str) -> str | None:
+    """The family member whose health this account's record holds, when a carer runs the app; None for one's own."""
+    return value(patient, "kept_for")

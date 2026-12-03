@@ -151,9 +151,12 @@ def _summary(data):
     context = "\n".join([f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）。", "未来14天日期表",
                          *date_table(now.date()), ""])
     phrases = []
+    relation = data.get("kept_for")
+    if relation:
+        phrases.append(f"这份健康记录是替家人记的，病人是你{relation}，说话的是家属")
     if condition := data.get("condition"):
         if name := condition.get("condition_name"):
-            phrases.append(f"你说的病情：{name}")
+            phrases.append(f"你{relation}的病情：{name}" if relation else f"你说的病情：{name}")
         if regimen := condition.get("regimen"):
             started = f"（{condition['started_on']} 开始）" if condition.get("started_on") else ""
             phrases.append(f"当前治疗：{regimen}{started}")
@@ -193,6 +196,8 @@ def patient_snapshot(patient, *, now=None):
             "readings": [_reading(_rows(patient, (point,), now)[0]) for point in reading_points(patient, now)] or None}
     readings = data["readings"] or ()
     plan = wm.care_plan(patient)
+    if relation := profile.kept_for(patient):
+        data["kept_for"] = relation
     if condition := profile.value(patient, "condition"):
         spec_id = condition["spec_id"]
         if spec_id != "other" and "condition_name" not in condition:
