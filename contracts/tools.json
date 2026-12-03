@@ -875,7 +875,7 @@
    "name": "reminder_set",
    "title": "设提醒",
    "group": "schedule",
-   "description": "设置到点由 SuperLine 发送的提醒。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。回执含 id、at、text 和实际创建时间 created_at。",
+   "description": "设置到点由 SuperLine 发送的提醒。用户说“N 分钟后”或“N 小时后”时用 in_minutes（小时换算成分钟）；指定日期和时间时用 at，两者二选一。每天或每周都要提醒的事（按时吃药、每周一次的药）填 repeat，at 填第一次的时间，之后到点自动接着排。回执含 id、at、text 和实际创建时间 created_at。已有的提醒要换时间、换内容用 reminder_change，不要另设一条。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -892,6 +892,14 @@
      "text": {
       "type": "string",
       "maxLength": 80
+     },
+     "repeat": {
+      "type": "string",
+      "enum": [
+       "daily",
+       "weekly"
+      ],
+      "description": "每天（daily）或每周（weekly）到这个时间都提醒；只提醒一次就不填"
      },
      "request_id": {
       "type": "string",
@@ -919,6 +927,90 @@
    },
    "annotations": {
     "title": "设提醒",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true
+   }
+  },
+  {
+   "name": "reminder_change",
+   "title": "改提醒",
+   "group": "schedule",
+   "description": "改一条还没到点的提醒，只填要改的项：换时间（at 或 in_minutes）、换内容（text）、改成每天或每周重复或不再重复（repeat）。id 用设提醒回执里的，或 today 列出的。改完还是同一条，原来的时间不会再响。id 对不上时什么都不改，返回 status=choose 和还没到点的全部提醒 candidates，由你挑出 id 或问清是哪一条。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "description": "要改的那条提醒的编号"
+     },
+     "at": {
+      "type": "string",
+      "description": "新的提醒时间，ISO 8601，带 +08:00 时区；与 in_minutes 二选一，不改时间就都不填"
+     },
+     "in_minutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1440,
+      "description": "从服务端当前时间起的分钟数"
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "新的提醒内容；不改就不填"
+     },
+     "repeat": {
+      "type": "string",
+      "enum": [
+       "daily",
+       "weekly",
+       "none"
+      ],
+      "description": "改成每天、每周重复，或 none 不再重复；不改就不填"
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{8,80}$",
+      "description": "本次写入的唯一编号，同一件事重试时用同一个编号"
+     }
+    },
+    "required": [
+     "request_id"
+    ],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "改提醒",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true
+   }
+  },
+  {
+   "name": "reminder_cancel",
+   "title": "取消提醒",
+   "group": "schedule",
+   "description": "取消一条还没到点的提醒，之后不会再响；每天或每周重复的提醒取消后不再接着排。id 用设提醒回执里的，或 today 列出的。id 对不上时什么都不取消，返回 status=choose 和还没到点的全部提醒 candidates，由你挑出 id 或问清是哪一条。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "description": "要取消的那条提醒的编号"
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{8,80}$",
+      "description": "本次写入的唯一编号，同一件事重试时用同一个编号"
+     }
+    },
+    "required": [
+     "request_id"
+    ],
+    "additionalProperties": true
+   },
+   "annotations": {
+    "title": "取消提醒",
     "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": true
@@ -1533,7 +1625,7 @@
    "name": "today",
    "title": "今天",
    "group": "clock",
-   "description": "服务端的日期和时间，以及接下来的安排。本轮上下文已写明服务端日期时不必调用。",
+   "description": "服务端的日期和时间，接下来的安排，以及还没到点的提醒（带 id，改提醒、取消提醒时用）。只问日期而本轮上下文已写明时不必调用。",
    "inputSchema": {
     "type": "object",
     "properties": {

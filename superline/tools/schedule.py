@@ -77,43 +77,129 @@ def rollout(patient, args):
     return {"data": data, "say": say}
 
 
+REPEATS = {"daily": ("每天", 1), "weekly": ("每周", 7)}
+
+
+def _reminder_time(args, now):
+    """The moment a reminder is asked for: `in_minutes` from now, or `at` with a clock time."""
+    if ("at" in args) == ("in_minutes" in args):
+        raise ledger.RuleError("invalid_argument", "请提供具体提醒时间或几分钟后，两者任选一个")
+    if "in_minutes" in args:
+        minutes = args["in_minutes"]
+        if type(minutes) is not int or not 1 <= minutes <= 1440:
+            raise ledger.RuleError("invalid_argument", "提醒间隔应为 1 到 1440 分钟")
+        return clock.real.iso(now + timedelta(minutes=minutes))
+    parsed = ledger.observed(args["at"], allow_future=True)
+    if len(parsed) == 10:
+        raise ledger.RuleError("invalid_argument", "几点提醒你？")
+    return clock.real.iso(datetime.fromisoformat(parsed))
+
+
+def _reminder_row(row):
+    data = {"id": row["id"], "at": row["at"], "text": row["text"]}
+    if row["repeat_every"]:
+        data["repeat"] = row["repeat_every"]
+    return data
+
+
+def _pending_reminders(conn, patient):
+    return [_reminder_row(row) for row in conn.execute(
+        "SELECT id,at,text,repeat_every FROM reminders WHERE patient=? AND fired_at IS NULL ORDER BY at,id LIMIT 30",
+        (patient,))]
+
+
+def _pending_reminder(conn, patient, reminder_id):
+    if type(reminder_id) is not int:
+        return None
+    return conn.execute("SELECT id,at,text,repeat_every FROM reminders WHERE patient=? AND id=? AND fired_at IS NULL",
+                        (patient, reminder_id)).fetchone()
+
+
+def _which_reminder(patient):
+    """No pending reminder has that id: nothing is changed, and the pending ones are handed back to pick from."""
+    pending = _pending_reminders(db.connect(), patient)
+    return {"data": {"status": "choose", "candidates": pending},
+            "say": "没有找到这条提醒，什么都没有改。" if pending else "现在没有还没到点的提醒。"}
+
+
+class _NoSuchReminder(Exception):
+    pass
+
+
 def reminder(patient, args):
     def operation(conn, effects):
-        if ("at" in args) == ("in_minutes" in args):
-            raise ledger.RuleError("invalid_argument", "请提供具体提醒时间或几分钟后，两者任选一个")
         now = clock.real.now()
-        if "in_minutes" in args:
-            minutes = args["in_minutes"]
-            if type(minutes) is not int or not 1 <= minutes <= 1440:
-                raise ledger.RuleError("invalid_argument", "提醒间隔应为 1 到 1440 分钟")
-            target = now + timedelta(minutes=minutes)
-        else:
-            parsed = ledger.observed(args["at"], allow_future=True)
-            if len(parsed) == 10:
-                raise ledger.RuleError("invalid_argument", "几点提醒你？")
-            target = datetime.fromisoformat(parsed)
+        when = _reminder_time(args, now)
         if not args["text"].strip():
             raise ledger.RuleError("invalid_argument", "要提醒你什么事？")
-        when = clock.real.iso(target)
+        repeat = args.get("repeat")
         # Natural-key guard: the same reminder (same time, same text once whitespace is ignored) is set only once,
         # even when the model retries with a new request id.
         norm = "".join(args["text"].split())
         for row in conn.execute(
-            "SELECT id, at, text, created_at FROM reminders WHERE patient=? AND at=? AND fired_at IS NULL",
+            "SELECT id, at, text, created_at, repeat_every FROM reminders WHERE patient=? AND at=? AND fired_at IS NULL",
             (patient, when),
         ):
             if "".join(row["text"].split()) == norm:
-                return {"data": {**dict(row), "status": "already_set"},
+                if repeat and row["repeat_every"] != repeat:
+                    conn.execute("UPDATE reminders SET repeat_every=? WHERE id=?", (repeat, row["id"]))
+                    return {"data": {"id": row["id"], "at": row["at"], "text": row["text"], "repeat": repeat,
+                                     "created_at": row["created_at"], "status": "repeat_set"},
+                            "say": f"这个提醒已经有了，改成了{REPEATS[repeat][0]}重复。"}
+                return {"data": {**_reminder_row(row), "created_at": row["created_at"], "status": "already_set"},
                         "say": "这个提醒已经设过了，不用再设。"}
         created_at = clock.real.iso(now)
         reminder_id = conn.execute(
-            "INSERT INTO reminders(patient,at,text,created_at) VALUES (?,?,?,?)",
-            (patient, when, args["text"], created_at),
+            "INSERT INTO reminders(patient,at,text,created_at,repeat_every) VALUES (?,?,?,?,?)",
+            (patient, when, args["text"], created_at, repeat),
         ).lastrowid
-        return {"data": {"id": reminder_id, "at": when, "text": args["text"], "created_at": created_at},
-                "say": "提醒设好了。"}
+        data = {"id": reminder_id, "at": when, "text": args["text"], "created_at": created_at}
+        if repeat:
+            data["repeat"] = repeat
+        return {"data": data, "say": f"提醒设好了，{REPEATS[repeat][0]}这个时间提醒。" if repeat else "提醒设好了。"}
 
     return ledger.write(patient, args["request_id"], "reminder_set", operation, arguments=args)
+
+
+def reminder_change(patient, args):
+    """Move, reword or re-pattern one pending reminder in place: it keeps its id, so no second reminder is left."""
+    def operation(conn, effects):
+        row = _pending_reminder(conn, patient, args.get("id"))
+        if row is None:
+            raise _NoSuchReminder
+        timed = "at" in args or "in_minutes" in args
+        text = args.get("text", row["text"])
+        if not text.strip():
+            raise ledger.RuleError("invalid_argument", "要提醒你什么事？")
+        if not timed and "text" not in args and "repeat" not in args:
+            raise ledger.RuleError("invalid_argument", "要改这条提醒的什么：时间、内容，还是重复方式？")
+        when = _reminder_time(args, clock.real.now()) if timed else row["at"]
+        repeat = {"none": None}.get(args["repeat"], args["repeat"]) if "repeat" in args else row["repeat_every"]
+        conn.execute("UPDATE reminders SET at=?, text=?, repeat_every=? WHERE id=? AND patient=?",
+                     (when, text, repeat, row["id"], patient))
+        changed = conn.execute("SELECT id,at,text,repeat_every FROM reminders WHERE id=?", (row["id"],)).fetchone()
+        return {"data": {**_reminder_row(changed), "status": "changed", "before": _reminder_row(row)},
+                "say": "提醒改好了，原来那条不会再响。"}
+
+    try:
+        return ledger.write(patient, args["request_id"], "reminder_change", operation, arguments=args)
+    except _NoSuchReminder:
+        return _which_reminder(patient)
+
+
+def reminder_cancel(patient, args):
+    def operation(conn, effects):
+        row = _pending_reminder(conn, patient, args.get("id"))
+        if row is None:
+            raise _NoSuchReminder
+        conn.execute("UPDATE external_appointments SET reminder_id=NULL WHERE patient=? AND reminder_id=?", (patient, row["id"]))
+        conn.execute("DELETE FROM reminders WHERE id=? AND patient=?", (row["id"], patient))
+        return {"data": {**_reminder_row(row), "status": "cancelled"}, "say": "这条提醒取消了，不会再响。"}
+
+    try:
+        return ledger.write(patient, args["request_id"], "reminder_cancel", operation, arguments=args)
+    except _NoSuchReminder:
+        return _which_reminder(patient)
 
 
 REMINDER_PAGE = 10
@@ -127,7 +213,7 @@ def today(patient, args):
     except (TypeError, ValueError):
         offset = 0
     rows = db.connect().execute(
-        "SELECT id,at,text FROM reminders WHERE patient=? AND fired_at IS NULL ORDER BY at,id LIMIT ? OFFSET ?",
+        "SELECT id,at,text,repeat_every FROM reminders WHERE patient=? AND fired_at IS NULL ORDER BY at,id LIMIT ? OFFSET ?",
         (patient, REMINDER_PAGE + 1, offset)).fetchall()
     reminders, more = rows[:REMINDER_PAGE], len(rows) > REMINDER_PAGE
     now = clock.real.now()
@@ -137,10 +223,11 @@ def today(patient, args):
                      "appointments": appointments.upcoming(patient, now.date()),
                      **({"next_injection": injection["date"] if injection else None}
                         if wm.care_plan(patient).get("next_injection") else {}),
-                     "reminders": [dict(row) for row in reminders],
+                     "reminders": [_reminder_row(row) for row in reminders],
                      "next_reminder_cursor": offset + REMINDER_PAGE if more else None}}
 
 
 HANDLERS = {"sched_constraints": constraints, "sched_rollout": rollout,
             "booking_propose": bookings.propose, "booking_submit": bookings.submit,
-            "reminder_set": reminder, "appointment_record": appointments.record, "today": today}
+            "reminder_set": reminder, "reminder_change": reminder_change, "reminder_cancel": reminder_cancel,
+            "appointment_record": appointments.record, "today": today}

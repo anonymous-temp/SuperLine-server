@@ -32,6 +32,8 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
             conn.executescript(SCHEMA.read_text(encoding="utf-8"))
             if "reminder_id" not in {row[1] for row in conn.execute("PRAGMA table_info(inbox)")}:
                 conn.execute("ALTER TABLE inbox ADD COLUMN reminder_id INTEGER")  # Round 3: native reminders reconcile by id
+            if "repeat_every" not in {row[1] for row in conn.execute("PRAGMA table_info(reminders)")}:
+                conn.execute("ALTER TABLE reminders ADD COLUMN repeat_every TEXT")  # R29: daily and weekly reminders
             if "sim_time" not in {row[1] for row in conn.execute("PRAGMA table_info(model_calls)")}:
                 conn.execute("ALTER TABLE model_calls ADD COLUMN sim_time TEXT")
             if "lab_json" not in {row[1] for row in conn.execute("PRAGMA table_info(facts)")}:

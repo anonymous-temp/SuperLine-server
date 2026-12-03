@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS inbox (
   reminder_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, patient TEXT NOT NULL, type TEXT NOT NULL, title TEXT, data_json TEXT NOT NULL, created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY, patient TEXT NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, fired_at TEXT);
+CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY, patient TEXT NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, fired_at TEXT, repeat_every TEXT);
 CREATE INDEX IF NOT EXISTS reminders_patient_pending ON reminders(patient,at,id) WHERE fired_at IS NULL;
 CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, patient TEXT NOT NULL, path TEXT NOT NULL, mime TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS committed_uploads (doc_id TEXT PRIMARY KEY REFERENCES uploads(id) ON DELETE CASCADE);

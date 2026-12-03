@@ -1,5 +1,6 @@
 """Durable cards and inbox messages shared with adjacent work packages."""
 import json
+from datetime import datetime, timedelta
 
 from .. import clock, db, ids
 from ..medical.patient_copy import display_value, plain_text
@@ -78,6 +79,14 @@ def activate_due(conn, now):
             enqueue(row["patient"], "reminder", row["text"], "用“你”直接提醒这件已设置的事。", due_at=row["at"], conn=conn,
                     reminder_id=row["id"])
         conn.execute("UPDATE reminders SET fired_at=? WHERE id=?", (now, row["id"]))
+        days = {"daily": 1, "weekly": 7}.get(row["repeat_every"])
+        if days:
+            # The next occurrence is the first one still ahead, so a server that was down does not replay each missed day.
+            following, moment = datetime.fromisoformat(row["at"]), datetime.fromisoformat(now)
+            while following <= moment:
+                following += timedelta(days=days)
+            conn.execute("INSERT INTO reminders(patient,at,text,created_at,repeat_every) VALUES (?,?,?,?,?)",
+                         (row["patient"], clock.real.iso(following), row["text"], now, row["repeat_every"]))
     pending = conn.execute(
         "SELECT id,patient FROM inbox WHERE created_at IS NULL AND due_at<=? ORDER BY due_at,id", (now,),
     ).fetchall()

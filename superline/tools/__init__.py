@@ -27,7 +27,8 @@ CATALOGUE = json.loads((ROOT / "contracts/tools.json").read_text(encoding="utf-8
 SCHEMAS = {tool["name"]: tool for tool in CATALOGUE}
 HANDLERS = {}
 ATOMIC = {"ledger_add", "ledger_correct", "report_import", "checkin", "scale_submit",
-          "booking_propose", "booking_submit", "reminder_set", "appointment_record", "condition_record"}
+          "booking_propose", "booking_submit", "reminder_set", "reminder_change", "reminder_cancel",
+          "appointment_record", "condition_record"}
 HOSPITAL_FEATURE = "simulated_hospital"
 VERSIONS = ("2025-03-26", "2025-06-18")
 MAX_REQUEST = 2 * 1024 * 1024
