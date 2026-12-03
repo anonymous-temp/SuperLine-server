@@ -633,24 +633,32 @@ async def mem_update(ctx: ToolContext, args: dict) -> dict:
 
 
 async def mem_list(ctx: ToolContext, args: dict) -> dict:
+    """What is remembered, told from the same record as the opening and the per-turn summary: the platform's list
+    folded into the local mirror, which also holds what was saved a moment ago and is not yet written there. When
+    the platform does not answer, the mirror alone is told, and the receipt says so."""
+    cloud = True
     try:
         epoch = _read_epoch(ctx.patient)
         data = await _platform(_adapter().list(ctx.patient))
         if _read_epoch(ctx.patient) != epoch:
             raise Unavailable("memory reset during list")
+        mirror.finish_pull(ctx.patient, mirror.state(ctx.patient)["revision"], data)
     except Unavailable:
-        raise _unavailable() from None
+        cloud = False
+        row = mirror.state(ctx.patient)
+        if mirror.blocked(row) or (row["synced_at"] is None and not mirror.active(row["snapshot"])):
+            raise _unavailable() from None
     except MemoryRejected as e:
         raise _rejected(e) from None
-    # The list is told from the same record as the opening and the per-turn summary: the platform's answer folded
-    # into the local mirror, which also holds what was saved a moment ago and is not yet written there.
-    mirror.finish_pull(ctx.patient, mirror.state(ctx.patient)["revision"], data)
     projected = memory_items.groups(ctx.patient, mirror.state(ctx.patient)["snapshot"])
     groups = {c: [_out_line(ln) for ln in projected[c]] for c in CATEGORIES}
     total = sum(len(v) for v in groups.values())
-    res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total}, "as_of": clock.real.iso()}
+    res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total,
+                    "source": "cloud_verified" if cloud else "local"}, "as_of": clock.real.iso()}
+    if not cloud:
+        res["warnings"] = [MIRROR_ERROR]
     if not total:
-        res["say"] = "我还没记什么。"
+        res["say"] = "我还没记什么。" if cloud else "我这会儿没找到。"
     return res
 
 

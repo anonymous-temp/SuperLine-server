@@ -345,6 +345,11 @@ async def test_mem_tools_use_mirror_during_platform_timeout(setup, monkeypatch):
     assert failed.json()["error"]["code"] == "unavailable"
     retry = await memory.mem_open(ctx, {})
     assert retry["data"]["habits"] == ["喜欢喝热茶"] and not retry["data"]["syncing"]
+    # The list is told from the same mirror when the platform does not answer, and says where it came from.
+    monkeypatch.setattr(memory, "PLATFORM_TIMEOUT", .2)
+    listed = await asyncio.wait_for(memory.mem_list(ctx, {}), 2)
+    assert [line["text"] for line in listed["data"]["groups"]["habit"]] == ["喜欢喝热茶"]
+    assert listed["data"]["source"] == "local" and listed["warnings"]
 
 
 async def test_memory_page_reopening_checks_the_platform_again(setup):
