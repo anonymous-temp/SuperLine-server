@@ -57,6 +57,10 @@ def _same_line(left, right):
         and left.get("message_id") and left["message_id"] == right.get("message_id"))
 
 
+def _words(text):
+    return "".join((text or "").split())
+
+
 def _with_provenance(line, old):
     # /forgotten may omit the date, original wording and category chosen by the patient.
     if old and not (line.get("source") or {}).get("date"):
@@ -85,8 +89,22 @@ def finish_pull(patient, revision, result=None):
         forgotten = [_with_provenance(line, old.get(line["line_id"])) for line in result.get("forgotten", [])]
         materialized = {line["message_id"] for line in lines + forgotten if line.get("message_id")}
         known_ids = {line["line_id"] for line in lines + forgotten}
+        # Two saves made from one sentence can come back as records that both name the first message, so the second
+        # save's pending line matches no record by message (seen 2026-12-04: it stayed for good, and survived the
+        # forgetting of its record). A pending line whose words an active record already holds is that record.
+        held = {_words(line["text"]) for line in lines}
         lines += [line for line in old_active if line.get("pending")
-                  and line["line_id"] not in known_ids and line.get("message_id") not in materialized]
+                  and line["line_id"] not in known_ids and line.get("message_id") not in materialized
+                  and _words(line["text"]) not in held]
+        # Right after a local change the platform's list can come back without records it still holds (seen the same
+        # day: empty for some seconds after a forget). A record missing from the first pull after a change is kept
+        # once; missing from the next pull too, it is gone.
+        if row["checked_at"] is None:
+            answered = {line["line_id"] for line in lines + forgotten}
+            rewritten = {line["message_id"] for line in active(result) if line.get("message_id")}
+            lines += [{**line, "unconfirmed": True} for line in old_active if not line.get("pending")
+                      and not line.get("unconfirmed") and line["line_id"] not in answered
+                      and line.get("message_id") not in rewritten and _words(line["text"]) not in held]
         _write(conn, patient, snapshot=_snapshot(lines, forgotten), synced_at=clock.real.iso(),
                checked_at=time(), sync_error=0)
 

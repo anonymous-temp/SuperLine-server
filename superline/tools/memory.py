@@ -642,7 +642,10 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
         raise _unavailable() from None
     except MemoryRejected as e:
         raise _rejected(e) from None
-    projected = memory_items.groups(ctx.patient, data)
+    # The list is told from the same record as the opening and the per-turn summary: the platform's answer folded
+    # into the local mirror, which also holds what was saved a moment ago and is not yet written there.
+    mirror.finish_pull(ctx.patient, mirror.state(ctx.patient)["revision"], data)
+    projected = memory_items.groups(ctx.patient, mirror.state(ctx.patient)["snapshot"])
     groups = {c: [_out_line(ln) for ln in projected[c]] for c in CATEGORIES}
     total = sum(len(v) for v in groups.values())
     res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total}, "as_of": clock.real.iso()}
@@ -974,8 +977,18 @@ def _move_line(patient, result, old_id, *, forgetting=False, statement=None):
         else:
             line.pop("restorable", None)
             line.pop("forgotten_at", None)
+    prior = next((candidate for candidate in mirror.active(snapshot) if candidate["line_id"] == old_id), None)
     mirror.change(patient, line=line, old_id=old_id, forgotten=forgetting,
                   statement=statement if new_id is None else None)
+    if prior:
+        # The same words still waiting to be written (a second save of one sentence): forgetting or changing the
+        # line takes them too, or they come back as if nothing had been forgotten. Hidden for good, so the record
+        # that may yet appear for them stays hidden as well.
+        for twin in mirror.active(mirror.state(patient)["snapshot"]):
+            if twin.get("pending") and twin["line_id"] != new_id and _squash(twin["text"]) == _squash(prior["text"]):
+                if twin.get("message_id"):
+                    memory_items.suppress(patient, twin["message_id"])
+                mirror.change(patient, old_id=twin["line_id"])
 
 
 async def edit_line(patient, line_id, text, category, source_text):
