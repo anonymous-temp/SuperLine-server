@@ -677,6 +677,6 @@ def test_calls_left_open_by_a_previous_process_return_saved_turns(client, monkey
 
     monkeypatch.setattr(record, "PROCESS_ID", "restarted", raising=False)
     mine = client.get(url, headers=DEVICE).json()["call"]
-    assert mine["status"] == "interrupted" and mine["outcome"] == "interrupted"
+    assert mine["status"] == "ended" and mine["outcome"] == "interrupted"
     assert [turn["text"] for turn in mine["turns"]] == ["你好"]
-    assert client.get("/app/v1/realtime/calls", headers=DEVICE).json()["calls"][0]["status"] == "interrupted"
+    assert client.get("/app/v1/realtime/calls", headers=DEVICE).json()["calls"][0]["status"] == "ended"

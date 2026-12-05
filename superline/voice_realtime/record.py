@@ -1,7 +1,8 @@
 """What a realtime call said and did, kept for the app to write into the personal conversation when the call ends.
 
 The relay keeps the record current while the call runs (one row in `realtime_calls`). The app fetches
-`GET /app/v1/realtime/calls/{id}` after the call. An unfinished call from an earlier process is `interrupted`.
+`GET /app/v1/realtime/calls/{id}` after the call. An unfinished call from an earlier process is `ended` with outcome
+`interrupted`.
 A row older than seven days is deleted: by then the app has written the call into its conversation. Account deletion removes the rows
 with every other patient-owned row (the table has a `patient` column).
 
@@ -119,8 +120,10 @@ def save(record, *, outcome=None):
 
 
 def _view(row, *, turns=True):
+    # Installed apps write a call into the conversation only when `status` is "ended": an interrupted call says so
+    # in `outcome` and is "ended" for them.
     interrupted = row["ended_at"] is None and row["process_id"] != PROCESS_ID
-    status = "interrupted" if interrupted else "live" if row["ended_at"] is None else "ended"
+    status = "live" if row["ended_at"] is None and not interrupted else "ended"
     call = {"id": row["id"], "model": row["model"], "started_at": row["started_at"], "ended_at": row["ended_at"],
             "status": status, "outcome": "interrupted" if interrupted else row["outcome"]}
     if turns:
