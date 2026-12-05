@@ -40,3 +40,25 @@ def test_ones_own_record_is_untouched_and_is_not_turned_into_a_relatives(client)
     late = call(client, "condition_record", {"spec_id": "other", "condition_name": "2型糖尿病", "kept_for": "妈妈",
                                              "request_id": "r29-own-00003"}, OTHER)
     assert late["ok"] and late["data"]["kept_for"] == "妈妈"
+
+
+def test_changing_family_member_requires_an_explicit_rebind(client):
+    original = {**FATHER, "kept_for": "爸爸", "started_on": "2024-01-01"}
+    assert call(client, "condition_record", {**original, "request_id": "family-initial"})["ok"]
+    refused = call(client, "condition_record", {"spec_id": "other", "kept_for": "妈妈",
+                                               "condition_name": "高血压", "request_id": "family-refused"})
+    assert not refused["ok"] and refused["error"]["code"] == "invalid_argument"
+    assert profile.kept_for(PATIENT) == "爸爸"
+    assert profile.value(PATIENT, "condition")["regimen"] == original["regimen"]
+    same = call(client, "condition_record", {"spec_id": "other", "kept_for": "我爸爸", "request_id": "family-same"})
+    assert same["ok"] and same["data"]["kept_for"] == "爸爸"
+    rebound = call(client, "condition_record", {"spec_id": "other", "kept_for": "妈妈",
+                                               "rebind": True, "request_id": "family-rebound"})
+    assert rebound["ok"] and rebound["data"] == {**original, "kept_for": "妈妈"}
+
+
+def test_a_new_condition_name_starts_a_new_regimen(client):
+    assert call(client, "condition_record", {**FATHER, "started_on": "2024-01-01", "request_id": "condition-first"})["ok"]
+    changed = call(client, "condition_record", {"spec_id": "other", "condition_name": "高血压",
+                                               "request_id": "condition-changed"})
+    assert changed["ok"] and changed["data"] == {"spec_id": "other", "condition_name": "高血压", "kept_for": "爸"}

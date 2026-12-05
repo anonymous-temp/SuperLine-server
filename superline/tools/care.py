@@ -18,12 +18,14 @@ def _condition_record(patient, args):
     def operation(conn, effects):
         previous = profile.get(patient, conn).get("condition") or {}
         spec_id = args["spec_id"]
-        record = dict(previous) if previous.get("spec_id") == spec_id else {"spec_id": spec_id}
+        name = args.get("condition_name", "").strip()
+        same_condition = previous.get("spec_id") == spec_id and (not name or name == previous.get("condition_name"))
+        record = dict(previous) if same_condition else {"spec_id": spec_id}
         if regimen := args.get("regimen", "").strip():
             if regimen != record.get("regimen"):
                 record.pop("started_on", None)
             record["regimen"] = regimen
-        if name := args.get("condition_name", "").strip():
+        if name:
             record["condition_name"] = name
         if "started_on" in args:
             record["started_on"] = args["started_on"]
@@ -44,7 +46,11 @@ def _condition_record(patient, args):
                 profile.put(patient, "kept_for", args["kept_for"], "patient_report", conn)
             except profile.ProfileError as exc:
                 raise ledger.RuleError("invalid_argument", "kept_for 填家属对病人的称呼，比如“爸爸”，12 个字以内。") from exc
-            relation = profile.get(patient, conn)["kept_for"]
+            new_relation = profile.get(patient, conn)["kept_for"]
+            if previous and relation and relation != new_relation and args.get("rebind") is not True:
+                raise ledger.RuleError("invalid_argument", f"这份健康记录记的是你{relation}的情况，不能改成你{new_relation}的；"
+                                       f"{new_relation}的情况可以记进记忆。")
+            relation = new_relation
         if relation:
             return {"data": {**record, "kept_for": relation},
                     "say": f"病情已记下。这份健康记录记的是你{relation}的情况，后面的化验、用药和提醒都记在这里。"}

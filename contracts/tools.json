@@ -512,6 +512,10 @@
       "maxLength": 12,
       "description": "说话的人是家属时填：家属对病人的称呼，不带“我”字，如 爸爸、妈妈、爱人。病人自己在说就不填"
      },
+     "rebind": {
+      "type": "boolean",
+      "description": "用户明确说之前记错了人、要改成另一位家人时才填 true"
+     },
      "request_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{8,80}$",
