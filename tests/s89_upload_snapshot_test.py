@@ -162,7 +162,7 @@ def test_snapshot_and_overview_read_dated_local_sources(client, monkeypatch):
     assert empty["scales_due"] is None
 
 
-def test_lab_expiry_and_multi_day_natural_conflict_are_atomic(client, monkeypatch):
+def test_lab_expiry_and_multi_day_confirmation_skips_only_existing_items(client, monkeypatch):
     text = "采样日期 2026-11-16\n总PSA 0.033 ng/mL\n采样日期 2026-11-17\n总PSA 0.040 ng/mL"
     items = [item("总PSA", "0.033", "ng/mL") | {"date": "2026-11-16"}, item("总PSA", "0.040", "ng/mL")]
     requests = install_upstreams(monkeypatch, text=text, items=items)
@@ -176,9 +176,17 @@ def test_lab_expiry_and_multi_day_natural_conflict_are_atomic(client, monkeypatc
     assert len(requests) == 4
     ledger.add_fact(PATIENT, "x_tpsa", 0.11, DATE, "lab")
     reply = decide(client, proposal).json()
-    assert reply["status"] == "already_recorded"
-    assert reply["receipt"] == {"written": 0, "written_items": 0, "derived_facts": 0, "fact_ids": []}
-    assert not [row for row in ledger.facts(PATIENT, "x_tpsa") if row["source_ref"] == proposal["doc_id"]]
+    assert reply["status"] == "partial"
+    assert reply["receipt"]["written_items"] == 1 and reply["receipt"]["derived_facts"] == 0
+    assert "记下了 1 项" in reply["say"] and "1 项之前记过" in reply["say"]
+    assert [item["recorded"] for item in reply["items"]] == [True, False]
+    assert reply["items"][1]["reason"] == "already_recorded"
+    persisted = [row for row in ledger.facts(PATIENT, "x_tpsa") if row["source_ref"] == proposal["doc_id"]]
+    assert len(persisted) == 1 and persisted[0]["observed_at"].startswith("2026-11-16")
+    shown = client.get("/app/v1/cards/" + proposal["card_id"], headers=DEVICE).json()["data"]
+    assert shown["receipt"] == reply["receipt"] and shown["items"] == reply["items"]
+    assert shown["writable_count"] == 1
+    assert decide(client, proposal).json()["receipt"] == reply["receipt"]
 
 
 def test_labs_with_a_borrowed_value_or_incompatible_unit_are_display_only(client, monkeypatch):

@@ -173,46 +173,40 @@ def import_report(patient, args):
                 ledger.store_batch(conn, effects, patient, {"x_care_team": care}, day, "doc", source_ref=ref,
                                    source_text=f"{hospital} App · {title}")
         rows, entries = _report_rows(patient, args["items"], day)
-        status, written = "written", 0
-        marks = ",".join("?" for _ in entries)
-        earlier = entries and conn.execute(
-            f"""SELECT 1 FROM facts WHERE patient=? AND substr(observed_at,1,10)=? AND status='active'
-                AND source_kind IN ('sim_hospital','lab','doc') AND point IN ({marks}) LIMIT 1""",
-            (patient, day, *entries)).fetchone()
-        if earlier:
-            status = "already_recorded"
-            for row in rows:
-                row["recorded"] = False
-                row.setdefault("reason", "already_recorded")
-        elif entries:
+        status, written, duplicates = "nothing_recorded", 0, 0
+        if entries:
             metadata = {row["point"]: {**lab_items.measurement_metadata(row["point"], row["unit"], row["reference"]),
                                       "report_flag": row.get("report_flag")} for row in rows if row["recorded"]}
             result = ledger.store_batch(conn, effects, patient, entries, day, source_kind,
                                         source_ref="report:" + ledger.request_hash({"day": day, "title": title, "entries": entries})[:24],
                                         source_text=f"{hospital} App · {title}"[:200], request_id=args["request_id"],
-                                        panel=title, lab_metadata=metadata)
-            if result.get("status") == "already_recorded":
-                status = "already_recorded"
-                for row in rows:
-                    row["recorded"] = False
-                    row.setdefault("reason", "already_recorded")
-            else:
-                written = len(entries)
-        else:
-            status = "nothing_recorded"
+                                        panel=title, lab_metadata=metadata, skip_existing=True)
+            existing = entries.keys() & set(result["skipped"])
+            for row in rows:
+                if row["recorded"] and row["point"] in existing:
+                    row.update(recorded=False, reason="already_recorded")
+            duplicates = len(existing)
+            written = len(entries) - duplicates
+            status = "written" if written else "already_recorded"
         abnormal = [row["name"] for row in rows if row["flag"] and row["flag_source"] == "reference_range"]
         card = store.create_card(patient, "lab.diff", title, {
             "panel": title, "date": day, "items": rows, "source_kind": source_kind, "source_label": hospital,
             "recorded": written, "abnormal": abnormal}, conn=conn)
         skipped = [{"name": row["name"], "reason": row["reason"]} for row in rows if row.get("reason")]
         data = {"status": status, "report_date": day, "hospital": hospital, "recorded": written, "skipped": skipped,
-                "items": [{key: row.get(key) for key in ("name", "value", "unit", "reference", "flag", "flag_source", "flag_label", "last", "last_date")}
+                "items": [{key: row.get(key) for key in ("name", "value", "unit", "reference", "flag", "flag_source", "flag_label", "last", "last_date", "recorded")}
+                          | ({"reason": row["reason"]} if "reason" in row else {})
                           for row in rows]}
         when = f"{parsed.month} 月 {parsed.day} 日"
         if status == "already_recorded":
-            say = f"{hospital} {when}的这份报告之前记过了。"
+            say = f"{hospital} {when}的这份报告之前记过了（{duplicates} 项）。"
         elif written:
-            say = f"{hospital} {when}的报告记下了 {written} 项" + (f"，{len(skipped)} 项没记" if skipped else "") + "。"
+            say = f"{hospital} {when}的报告记下了 {written} 项"
+            if duplicates:
+                say += f"，{duplicates} 项之前记过"
+            if other := len(skipped) - duplicates:
+                say += f"，{other} 项没记"
+            say += "。"
         else:
             say = "这份报告里没有能记下的项目。"
         return {"data": data, "card": card, "say": say}

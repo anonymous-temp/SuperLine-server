@@ -54,3 +54,18 @@ def test_report_is_recorded_once_with_history_and_reasons(client):
 def test_future_report_is_refused(client):
     body = call(client, "report_import", {**REPORT, "report_date": "2026-12-30", "request_id": "report-import-0003"})
     assert not body["ok"] and body["error"]["code"] == "invalid_argument"
+
+
+def test_report_with_a_same_day_overlap_records_the_new_items(client):
+    first = call(client, "report_import", {**REPORT, "items": REPORT["items"][:1]})
+    assert first["data"]["recorded"] == 1
+    args = {**REPORT, "items": REPORT["items"][:3], "request_id": "report-partial-0001"}
+    second = call(client, "report_import", args)
+    assert second["data"]["recorded"] == 2
+    assert second["data"]["skipped"] == [{"name": REPORT["items"][0]["name"], "reason": "already_recorded"}]
+    assert [row["recorded"] for row in second["data"]["items"]] == [False, True, True]
+    assert "记下了 2 项，1 项之前记过" in second["say"]
+    shown = card(client, second["card"])["data"]
+    assert shown["recorded"] == 2 and shown["items"][0]["reason"] == "already_recorded"
+    repeat = call(client, "report_import", args)
+    assert repeat["data"] == second["data"] and repeat["card"] == second["card"]

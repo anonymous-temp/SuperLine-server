@@ -282,9 +282,11 @@ def forecast_event(patient, reason):
             "target": {"type": "patient", "id": patient}, "data": {"reason": reason}, "text": "病程推演的数据已更新。"}
 
 
-def _natural(conn, patient, point, day, source_kind, exclude=None):
+def _natural(conn, patient, point, day, source_kind, exclude=None, *, report_sources=False):
     sources = (source_kind,)
-    if point in CHECKIN_POINTS and source_kind in {"checkin", "seed"}:
+    if report_sources:
+        sources = ("lab", "doc", "sim_hospital")
+    elif point in CHECKIN_POINTS and source_kind in {"checkin", "seed"}:
         sources = ("checkin", "seed")
     elif point in LAB_POINTS and source_kind in {"lab", "doc"}:
         sources = ("lab", "doc")
@@ -383,8 +385,8 @@ def _lab_points(entries):
 
 def store_batch(conn, effects, patient, entries, when, source_kind, *, source_ref=None,
                 source_text=None, request_id=None, old=None, scale=None, panel="随访检验",
-                event_data=None, event_extra=None, lab_metadata=None):
-    """Store one dated observation or an all-or-nothing group of observations."""
+                event_data=None, event_extra=None, lab_metadata=None, skip_existing=False):
+    """Store a dated batch, optionally omitting observations already on the ledger."""
     if not isinstance(patient, str) or not ids.PATIENT_RE.fullmatch(patient):
         raise RuleError("invalid_argument", "就诊人编号有误")
     when = observed(when)
@@ -398,12 +400,31 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
     original = _original_source(conn, old) if source_kind == "correction" else source_kind
     for point, value in entries.items():
         validate(point, value)
-    if old is None and source_kind in SOURCE_LABELS:
+    add_lab_points = old is None and source_kind in SOURCE_LABELS
+    if add_lab_points and not skip_existing:
         entries = _lab_points(entries)
+    skipped = {}
+
+    def existing_fact(point):
+        return _natural(conn, patient, point, when[:10], original, old["id"] if old else None,
+                        report_sources=skip_existing and original in {"lab", "sim_hospital"})
+
     for point in entries:
-        existing = _natural(conn, patient, point, when[:10], original, old["id"] if old else None)
-        if existing:
-            return {"status": "already_recorded", "existing": fact_from_row(existing), "observed_at": when}
+        if existing := existing_fact(point):
+            if not skip_existing:
+                return {"status": "already_recorded", "existing": fact_from_row(existing), "observed_at": when}
+            skipped[point] = existing
+    if skip_existing:
+        entries = {point: value for point, value in entries.items() if point not in skipped}
+        if not entries:
+            return {"status": "already_recorded", "existing": fact_from_row(next(iter(skipped.values()))),
+                    "observed_at": when, "skipped": list(skipped)}
+        if add_lab_points:
+            expanded = _lab_points(entries)
+            for point in expanded.keys() - entries.keys():
+                if existing := existing_fact(point):
+                    skipped[point] = existing
+            entries = {point: value for point, value in expanded.items() if point not in skipped}
     level_before = _level(conn, patient) if entries.keys() & LEVEL_POINTS else None
     records, deltas = [], []
     lab_metadata = lab_metadata or {}
@@ -429,7 +450,8 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
                            **{key: fact[key] for key in ("flag_source", "flag_label") if key in fact}}
                           for fact in records]
         _queue_events(conn, effects, patient, entries, original, deltas, scale, panel, level_before, when, event_data, event_extra)
-    return {"recorded": [fact["id"] for fact in records], "facts": records, "observed_at": when}
+    return {"recorded": [fact["id"] for fact in records], "facts": records, "observed_at": when,
+            **({"skipped": list(skipped)} if skip_existing else {})}
 
 
 def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel, level_before, when, event_data, event_extra):

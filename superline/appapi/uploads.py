@@ -283,24 +283,33 @@ def _count_entries(entries):
 def _receipt(row):
     if not row["result_json"]:
         return None
-    receipt = json.loads(row["result_json"])["receipt"]
+    result = json.loads(row["result_json"])
+    receipt = result["receipt"]
     if "written_items" not in receipt:
         count = min(_count_entries(json.loads(row["entries_json"])), receipt["written"])
         receipt.update(written_items=count, derived_facts=receipt["written"] - count)
     if receipt["written_items"]:
-        receipt["message"] = _written_message(receipt["written_items"])
+        receipt["message"] = _written_message(receipt["written_items"], len(result.get("skipped_points", [])))
     return receipt
 
 
-def _written_message(count):
-    return f"记下了 {count} 项化验结果"
+def _written_message(count, duplicates=0):
+    return f"记下了 {count} 项化验结果" + (f"，{duplicates} 项之前记过" if duplicates else "")
 
 
 def _payload(row):
     status = _status(row)
     items = json.loads(row["items_json"])
     writable = _count_entries(json.loads(row["entries_json"]))
+    result = json.loads(row["result_json"] or "{}")
+    skipped = {(item["date"], item["point"]) for item in result.get("skipped_points", [])}
+    if "skipped_points" in result:
+        writable = result["receipt"]["written_items"]
     for item in items:
+        if "skipped_points" in result:
+            item["recorded"] = item["writable"] and (item.get("date"), item.get("point")) not in skipped
+            if item["writable"] and not item["recorded"]:
+                item.update(writable=False, reason="already_recorded")
         if "flag" not in item:
             item.update(lab_flags.flag(item.get("value"), item.get("ref_range")))
         if status == "expired":
@@ -398,27 +407,23 @@ def preview(patient, doc_id):
 
 
 def _write_entries(conn, effects, patient, doc_id, entries, request_id):
-    # Roll back earlier sampling days if a later batch hits the ledger's natural-key guard.
-    conn.execute("SAVEPOINT lab_entries")
-    pending, fact_ids = [], []
+    fact_ids, skipped_points = [], []
+    written_items = 0
     for day, group in sorted(entries.items()):
         values = {point: item["value"] for point, item in group.items()}
         source = "\n".join(dict.fromkeys(item["source"] for item in group.values()))[:200]
         metadata = {point: {**{key: item[key] for key in ("unit", "qualifier", "report_flag") if key in item},
                             "reference_range": item.get("ref_range")} for point, item in group.items()}
-        result = ledger.store_batch(conn, pending, patient, values, day, "lab", source_ref=doc_id,
+        result = ledger.store_batch(conn, effects, patient, values, day, "lab", source_ref=doc_id,
                                     source_text=source, request_id=request_id if not fact_ids else None,
-                                    lab_metadata=metadata)
-        if result.get("status") == "already_recorded":
-            conn.execute("ROLLBACK TO lab_entries")
-            conn.execute("RELEASE lab_entries")
-            return [], {"status": "already_recorded", "observed_at": day}
-        fact_ids.extend(result["recorded"])
-    conn.execute("RELEASE lab_entries")
-    effects.extend(pending)
+                                    lab_metadata=metadata, skip_existing=True)
+        skipped = values.keys() & set(result["skipped"])
+        skipped_points.extend({"date": day, "point": point} for point in values if point in skipped)
+        written_items += len(values) - len(skipped)
+        fact_ids.extend(result.get("recorded", []))
     if fact_ids:
         conn.execute("INSERT INTO committed_uploads(doc_id) VALUES (?)", (doc_id,))
-    return fact_ids, {}
+    return fact_ids, written_items, skipped_points
 
 
 def decide(patient, ref, decision, request_id):
@@ -437,9 +442,10 @@ def decide(patient, ref, decision, request_id):
             entries = json.loads(row["entries_json"])
             if not _count_entries(entries):
                 raise ledger.RuleError("invalid_argument", "这张单子上没认出能记的项目。")
-            fact_ids, details = _write_entries(conn, effects, patient, row["doc_id"], entries, request_id)
-            if fact_ids:
-                written_items = _count_entries(entries)
+            fact_ids, written_items, skipped = _write_entries(conn, effects, patient, row["doc_id"], entries, request_id)
+            details["skipped_points"] = skipped
+            if not written_items:
+                details["status"] = "already_recorded"
         receipt = {"written": len(fact_ids), "written_items": written_items,
                    "derived_facts": len(fact_ids) - written_items, "fact_ids": fact_ids}
         result = {"decision": decision, "receipt": receipt, **details}
@@ -454,16 +460,23 @@ def decide(patient, ref, decision, request_id):
         if row:
             result["receipt"] = _receipt(row)
     count = result["receipt"]["written_items"]
+    duplicates = len(result.get("skipped_points", []))
+    if decision == "confirm" and "skipped_points" in result:
+        row = _find(db.connect(), patient, "proposal_id", ref)
+        result["items"] = _payload(row)["items"]
     if decision == "decline":
         result.update(status="declined", say="好，这张单子先不记。")
     elif result.get("status") == "already_recorded":
-        result["say"] = "这几天的化验之前记过了，这次没重复记。"
+        result["say"] = (f"这张单子有 {duplicates} 项之前记过，这次没重复记。" if duplicates else
+                         "这几天的化验之前记过了，这次没重复记。")
     elif count:
-        message = _written_message(count)
+        message = _written_message(count, duplicates)
         result["receipt"]["message"] = message
         row = _find(db.connect(), patient, "proposal_id", ref)
         partial = row and any(not item.get("writable") for item in json.loads(row["items_json"]))
-        if result.get("duplicate") or result.get("already"):
+        if duplicates:
+            result.update(status="partial", say=f"{message}。")
+        elif result.get("duplicate") or result.get("already"):
             result.update(status="already_recorded", say=f"这张单子之前处理过，当时{message}。")
         elif partial:
             result.update(status="partial", say=f"{message}，其余的没记。")
