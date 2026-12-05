@@ -1,0 +1,1511 @@
+{
+ "version": 1,
+ "scenes": [
+  "看病挂号",
+  "化验检查",
+  "吃药拿药",
+  "复查提醒",
+  "医保报销",
+  "照顾家人",
+  "出门办事",
+  "日常生活"
+ ],
+ "items": [
+  {
+   "id": "141",
+   "scene": "看病挂号",
+   "title": "找门诊楼层",
+   "text": "护士发的这张截图上写的是几楼？",
+   "audience": "both",
+   "priority": 1
+  },
+  {
+   "id": "180",
+   "scene": "看病挂号",
+   "title": "问诊前捋清症状",
+   "text": "我爸从周一开始不舒服，帮我理成几句，问医生好说。",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "181",
+   "scene": "看病挂号",
+   "title": "挂号前问清科室",
+   "text": "第一次带爸去这家医院，怎么知道挂哪个科？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "215",
+   "scene": "看病挂号",
+   "title": "记下通知里的日子",
+   "text": "把医院这张通知上让我去的日子记下来。",
+   "audience": "both",
+   "priority": 1
+  },
+  {
+   "id": "260",
+   "scene": "看病挂号",
+   "title": "看诊前翻出要问的话",
+   "text": "下次见医生前，把我陆续记的问题找出来。",
+   "audience": "both",
+   "priority": 1
+  },
+  {
+   "id": "289",
+   "scene": "看病挂号",
+   "title": "没网也能看地址",
+   "text": "明早去医院怕路上没网，给我一页地址和时间。",
+   "audience": "both",
+   "priority": 1
+  },
+  {
+   "id": "N05",
+   "scene": "看病挂号",
+   "title": "给爸找上午的号",
+   "text": "帮我看看医院下周还有上午的号吗？爸想上午去。",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "N17",
+   "scene": "看病挂号",
+   "title": "院外预约记进来",
+   "text": "我在医院小程序已经挂上了，你帮我把这个号记下来。",
+   "audience": "patient",
+   "priority": 1
+  },
+  {
+   "id": "003",
+   "scene": "看病挂号",
+   "title": "看看今天的安排",
+   "text": "我今天是不是还得去趟医院？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "026",
+   "scene": "看病挂号",
+   "title": "看诊前翻上次记录",
+   "text": "明天陪妈看病，帮我找找上回说了啥。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "031",
+   "scene": "看病挂号",
+   "title": "翻翻这周病情",
+   "text": "周五帮我捋一遍，这礼拜哪天不舒服。",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "133",
+   "scene": "看病挂号",
+   "title": "把运动时的疼说清",
+   "text": "妈跟着视频练时膝盖疼，问医生时该说些啥？",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "156",
+   "scene": "看病挂号",
+   "title": "核实群里传的消息",
+   "text": "群里说医院搬了，上面这个日期是真的吗？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "251",
+   "scene": "看病挂号",
+   "title": "把看诊通知放一块",
+   "text": "医院前后给我发了两条通知，明天到底按哪条去？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "256",
+   "scene": "看病挂号",
+   "title": "通知里的事别漏",
+   "text": "这两条医院短信，哪条让我提前填表？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "294",
+   "scene": "看病挂号",
+   "title": "帮我找到登录入口",
+   "text": "医院网页停在这一屏，接下来要我点什么？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "N15",
+   "scene": "看病挂号",
+   "title": "今天的问卷还差啥",
+   "text": "医院让我这几天做个问卷，我现在该答哪份？",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "N18",
+   "scene": "看病挂号",
+   "title": "找能问医生的试验",
+   "text": "照爸这份资料，有哪个临床试验值得问问医生？",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "005",
+   "scene": "看病挂号",
+   "title": "门诊医生的电话",
+   "text": "通讯录里有两个同名的医生，哪个是门诊的？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "212",
+   "scene": "看病挂号",
+   "title": "把想到的事说下来",
+   "text": "我突然想起下回要问大夫一件事，帮我先记住。",
+   "audience": "patient",
+   "priority": 3
+  },
+  {
+   "id": "213",
+   "scene": "看病挂号",
+   "title": "进诊室前调静音",
+   "text": "我两点看医生，提前叫我把手机调安静，家人电话留着。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "124",
+   "scene": "化验检查",
+   "title": "帮我看化验单",
+   "text": "这张单上有两个箭头，帮我读读是哪两项。",
+   "audience": "patient",
+   "priority": 1
+  },
+  {
+   "id": "125",
+   "scene": "化验检查",
+   "title": "翻上次的化验单",
+   "text": "上次化验单上，肌酐那项是多少？",
+   "audience": "patient",
+   "priority": 1
+  },
+  {
+   "id": "277",
+   "scene": "化验检查",
+   "title": "两次化验比一比",
+   "text": "我爸这次和上次的单子放一起，哪几个数变了？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "N04",
+   "scene": "化验检查",
+   "title": "检查能排在同一天吗",
+   "text": "我妈跑医院费劲，这两项检查能不能少跑一趟？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "N13",
+   "scene": "化验检查",
+   "title": "核对抽血前的要求",
+   "text": "我明早抽血，这张通知说几点以后不能吃东西？",
+   "audience": "patient",
+   "priority": 1
+  },
+  {
+   "id": "002",
+   "scene": "化验检查",
+   "title": "翻出医院来信",
+   "text": "帮我从手机邮箱里找找医院寄来的检查通知。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "025",
+   "scene": "化验检查",
+   "title": "留意医院通知",
+   "text": "你每天看看手机上医院的消息，出报告了叫我。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "183",
+   "scene": "化验检查",
+   "title": "看体检套餐多了啥",
+   "text": "给妈看的两档体检差三百，贵在哪些项目？",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "293",
+   "scene": "化验检查",
+   "title": "看看照片还缺哪一角",
+   "text": "单子这一角没拍进去，你看看我该重拍哪儿？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "N10",
+   "scene": "化验检查",
+   "title": "改正抄错的化验值",
+   "text": "昨天那条我把小数点说错了，原单在这儿，帮我改对。",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "126",
+   "scene": "吃药拿药",
+   "title": "吃药到点叫我",
+   "text": "医生让我每晚八点吃这药，到点叫我一声。",
+   "audience": "patient",
+   "priority": 1
+  },
+  {
+   "id": "N01",
+   "scene": "吃药拿药",
+   "title": "药快吃完时叫我",
+   "text": "照处方和剩下的药算，帮我提前两天提醒爸续方。",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "N02",
+   "scene": "吃药拿药",
+   "title": "核对出院后的药袋",
+   "text": "妈出院带了新药，和家里原来的摆一起，有没有名字重的？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "N03",
+   "scene": "吃药拿药",
+   "title": "取药跑一趟够不够",
+   "text": "我去替爸取长处方药，要带他的什么证件？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "N11",
+   "scene": "吃药拿药",
+   "title": "改吃药提醒",
+   "text": "医生把晚上的药改到七点了，帮我把提醒改过来。",
+   "audience": "patient",
+   "priority": 1
+  },
+  {
+   "id": "152",
+   "scene": "吃药拿药",
+   "title": "查停药说法的出处",
+   "text": "群里说吃这个就能停药，这话是哪儿来的？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "182",
+   "scene": "吃药拿药",
+   "title": "找夜里开门的药店",
+   "text": "处方上这个药，附近哪家药店今晚还能买到？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "N12",
+   "scene": "吃药拿药",
+   "title": "停掉旧处方的提醒",
+   "text": "医生停了那种药，手机怎么还老是叫我吃？",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "N14",
+   "scene": "吃药拿药",
+   "title": "记下吃药后的反应",
+   "text": "妈上回吃这盒药起过疹子，帮我记下给医生看。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "N16",
+   "scene": "吃药拿药",
+   "title": "看药盒上怎么写",
+   "text": "这支药还没开封，盒上说要怎么放？",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "N19",
+   "scene": "吃药拿药",
+   "title": "研究和我有没有关系",
+   "text": "群里说这篇研究有新结果，跟我现在吃的药有关吗？",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "129",
+   "scene": "复查提醒",
+   "title": "记住复查日期",
+   "text": "医生让我十五号复查，前一天晚上提醒我带单子。",
+   "audience": "patient",
+   "priority": 1
+  },
+  {
+   "id": "232",
+   "scene": "复查提醒",
+   "title": "记爸下一针的日子",
+   "text": "爸的接种本上写着下月六号，提前三天喊我带他去。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "163",
+   "scene": "医保报销",
+   "title": "查外地医保定点",
+   "text": "爸到我这儿住，附近哪家医院能刷他的医保？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "194",
+   "scene": "医保报销",
+   "title": "去外地前办医保备案",
+   "text": "我妈要来我这儿看病，备案去哪儿办？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "N06",
+   "scene": "医保报销",
+   "title": "核对报销缺哪张票",
+   "text": "窗口退回我的材料了，这张补件通知说我少交了啥？",
+   "audience": "both",
+   "priority": 1
+  },
+  {
+   "id": "N07",
+   "scene": "医保报销",
+   "title": "查这个药咋报销",
+   "text": "按医保的规定，我这个药什么情况下能报销？",
+   "audience": "both",
+   "priority": 1
+  },
+  {
+   "id": "N08",
+   "scene": "医保报销",
+   "title": "问问长护险",
+   "text": "爸平时得有人照顾，我们这儿能申请长护险评估吗？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "N20",
+   "scene": "医保报销",
+   "title": "查结算单自付项",
+   "text": "爸这张出院结算单上，哪笔是自己掏的钱？",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "143",
+   "scene": "医保报销",
+   "title": "分清看病花了多少",
+   "text": "支付宝这几页是上月的，医院和药店花的分开算吧。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "266",
+   "scene": "医保报销",
+   "title": "报销票据算总数",
+   "text": "这几张发票帮我加一下，哪张看不清我重拍。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "297",
+   "scene": "医保报销",
+   "title": "找清楚点的原照片",
+   "text": "这张票据放大也糊了，帮我看看手机里有没原图。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "279",
+   "scene": "照顾家人",
+   "title": "排家里陪护轮班",
+   "text": "下个月兄妹轮着陪爸，哪天没人、哪天撞了帮我看下。",
+   "audience": "carer",
+   "priority": 1
+  },
+  {
+   "id": "011",
+   "scene": "照顾家人",
+   "title": "提醒轮到谁陪诊",
+   "text": "周五轮到我陪爸去检查，提前一小时喊我。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "027",
+   "scene": "照顾家人",
+   "title": "照护交班别漏事",
+   "text": "提醒我周三问妹妹，爸的单子拿了没。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "039",
+   "scene": "照顾家人",
+   "title": "查上门公司的来历",
+   "text": "给爸找的这家护工公司，登记的全名是什么？",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "072",
+   "scene": "照顾家人",
+   "title": "找上次出院的文件",
+   "text": "爸上次出院那份文件我放哪儿了？",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "073",
+   "scene": "照顾家人",
+   "title": "改家里的照护清单",
+   "text": "帮我把周五送饭改成周六，我拿给弟弟看。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "074",
+   "scene": "照顾家人",
+   "title": "把费用加一遍",
+   "text": "这张表里上个月买护理用品总共花了多少？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "111",
+   "scene": "照顾家人",
+   "title": "找陪诊都有空的时间",
+   "text": "我跟妹妹哪天能一起陪爸去？她的空当我发你。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "142",
+   "scene": "照顾家人",
+   "title": "对一对垫付的钱",
+   "text": "我和姐姐轮流买东西，这几笔谁先垫的？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "201",
+   "scene": "照顾家人",
+   "title": "记住周报的写法",
+   "text": "以后写爸的周报，先写复查，再写哪天不舒服。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "218",
+   "scene": "照顾家人",
+   "title": "从交班文字挑待办",
+   "text": "姐姐把陪诊经过写了一大段，我接下来要办什么？",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "220",
+   "scene": "照顾家人",
+   "title": "接到老人报平安",
+   "text": "我已经接到妈了，帮我写一句发给我姐。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "227",
+   "scene": "照顾家人",
+   "title": "问爸到家没有",
+   "text": "帮我问爸到了没，他回一句就行。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "229",
+   "scene": "照顾家人",
+   "title": "早上看看照护安排",
+   "text": "早上告诉我爸今天要做哪几件事，最早的放前面。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "230",
+   "scene": "照顾家人",
+   "title": "给接班家人留周记",
+   "text": "这周我陪妈跑了两趟医院，帮我写一段留给哥哥。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "250",
+   "scene": "照顾家人",
+   "title": "给家人写陪诊通知",
+   "text": "周五陪爸去医院，帮我写给兄妹看，几点集合、谁带啥。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "263",
+   "scene": "照顾家人",
+   "title": "核对护理收费",
+   "text": "护理合同写的每天价钱，跟这张收费单对得上吗？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "274",
+   "scene": "照顾家人",
+   "title": "翻这一年的就诊记录",
+   "text": "这一年爸住过几次院？帮我照记下来的列一列。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "285",
+   "scene": "照顾家人",
+   "title": "把两个选择摆清楚",
+   "text": "这两家护理站哪个近、几点开门？我跟爸商量。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "298",
+   "scene": "照顾家人",
+   "title": "把难开口的话写好",
+   "text": "我想跟弟弟说换个陪护班，别写得像埋怨人。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "020",
+   "scene": "照顾家人",
+   "title": "看出院后要做啥",
+   "text": "出院时交代了这么多，回家有哪几件事要做？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "093",
+   "scene": "照顾家人",
+   "title": "找些散步听的歌",
+   "text": "我爸散步想听老歌，帮我在他手机里建个歌单。",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "253",
+   "scene": "照顾家人",
+   "title": "给老照片记人名",
+   "text": "这是我爸年轻时的照片，帮我把他说的人名记在旁边。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "273",
+   "scene": "照顾家人",
+   "title": "帮老人搬家列清单",
+   "text": "爸要搬来跟我住，哪些随身带、哪些托运，给我分一下。",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "008",
+   "scene": "出门办事",
+   "title": "证件到期叫我",
+   "text": "身份证明年三月到期，提前一个月叫我去换。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "010",
+   "scene": "出门办事",
+   "title": "变天出门叫我",
+   "text": "明早要去医院，下雨就叫我带伞。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "016",
+   "scene": "出门办事",
+   "title": "看懂暴雨预警",
+   "text": "这张预警说的地方包括咱家吗？我下午要出门。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "104",
+   "scene": "出门办事",
+   "title": "找医院附近的住处",
+   "text": "下周陪妈去外地复查，找个到门诊少走路的住处。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "109",
+   "scene": "出门办事",
+   "title": "理顺出门的行程",
+   "text": "我妈头回转机，帮我看看在哪换、要隔多久。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "110",
+   "scene": "出门办事",
+   "title": "附近找家能坐的店",
+   "text": "医院附近哪家饭店有电梯，中午开门？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "112",
+   "scene": "出门办事",
+   "title": "找打车记录",
+   "text": "帮我找出上个月打车去医院的那几趟。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "131",
+   "scene": "出门办事",
+   "title": "出门前查空气",
+   "text": "明早出门前看看空气，预警了就告诉我。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "137",
+   "scene": "出门办事",
+   "title": "看陪诊短租退房费",
+   "text": "我在医院旁短租，这份合同提前走要扣多少钱？",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "144",
+   "scene": "出门办事",
+   "title": "盯回家车票",
+   "text": "周五带爸回家，白天有两张座的车告诉我。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "150",
+   "scene": "出门办事",
+   "title": "看看攻略哪句靠谱",
+   "text": "这篇说去医院停车方便，评论里有没有说入口换了？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "159",
+   "scene": "出门办事",
+   "title": "改票前算手续费",
+   "text": "复诊改期了，这张票现在退和改各花多少？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "162",
+   "scene": "出门办事",
+   "title": "备好赡养老人材料",
+   "text": "填个税前，赡养老人这项要备哪些材料？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "165",
+   "scene": "出门办事",
+   "title": "看社保有没有断月",
+   "text": "我换工作那个月交上了没？你帮我看这屏。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "221",
+   "scene": "出门办事",
+   "title": "把发票按月收好",
+   "text": "这几张陪诊车票帮我按月放好，报销时别找不到。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "255",
+   "scene": "出门办事",
+   "title": "排好外地就医路线",
+   "text": "火车站、旅馆、医院怎么走顺？爸不能走太远。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "053",
+   "scene": "出门办事",
+   "title": "等便宜机票",
+   "text": "下月陪爸去外地看病，机票便宜了告诉我。",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "056",
+   "scene": "出门办事",
+   "title": "看看座位靠不靠边",
+   "text": "陪老伴看电影，哪个座位挨着过道？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "105",
+   "scene": "出门办事",
+   "title": "航班有变告诉我",
+   "text": "我接老人这班飞机，晚点了跟我说。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "106",
+   "scene": "出门办事",
+   "title": "查便宜的返程票",
+   "text": "周三周四都能回来，这两天的票哪个便宜？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "107",
+   "scene": "出门办事",
+   "title": "问餐馆还有没有位",
+   "text": "周六带爸妈吃饭，附近哪家能坐四个人？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "114",
+   "scene": "出门办事",
+   "title": "周末能用积分住吗",
+   "text": "这周末陪爸住一晚，我的积分能换哪天？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "115",
+   "scene": "出门办事",
+   "title": "算清异地还车费",
+   "text": "开车接爸回来，异地还车一共收多少？",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "119",
+   "scene": "出门办事",
+   "title": "找顺路充电的地方",
+   "text": "我开电车去接人，沿途哪儿能充电？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "158",
+   "scene": "出门办事",
+   "title": "看餐馆最近的评价",
+   "text": "这家店带老人去行不行？看看大家说楼梯多不多。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "161",
+   "scene": "出门办事",
+   "title": "看清交通通知",
+   "text": "这条违章说的是哪天哪条路？字太小了。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "164",
+   "scene": "出门办事",
+   "title": "跑窗口前对材料",
+   "text": "我想租房提公积金，本地窗口要带什么？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "189",
+   "scene": "出门办事",
+   "title": "特价票有没有搭售",
+   "text": "这张特价票怎么点进去就贵了？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "193",
+   "scene": "出门办事",
+   "title": "护照换发提前办",
+   "text": "护照快到期了，帮我查本地换发要带啥。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "259",
+   "scene": "出门办事",
+   "title": "问菜里有没有辣椒",
+   "text": "我看不懂菜单，帮我写句话问店员这菜放不放辣椒。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "265",
+   "scene": "出门办事",
+   "title": "明早要不要带外套",
+   "text": "明早出门早，中午才回来，要不要多带件衣服？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "278",
+   "scene": "出门办事",
+   "title": "给老人排个轻松行程",
+   "text": "带妈出去两天，中午要回房歇一会儿，帮我排松一点。",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "283",
+   "scene": "出门办事",
+   "title": "假期避开太挤的路",
+   "text": "带爸游园不想挤，入口和备选路线帮我看看。",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "295",
+   "scene": "出门办事",
+   "title": "出门前看哪阵雨大",
+   "text": "明天下午哪段时间可能有雨？我自己定几点走。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "N09",
+   "scene": "日常生活",
+   "title": "记下早上的血压",
+   "text": "这是刚量的血压，帮我记在今天早上。",
+   "audience": "patient",
+   "priority": 1
+  },
+  {
+   "id": "006",
+   "scene": "日常生活",
+   "title": "列这周要办的事",
+   "text": "取单子、买菜、修眼镜，给我列在一块吧。",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "009",
+   "scene": "日常生活",
+   "title": "看包裹到哪了",
+   "text": "寄给爸的包裹两天没动了，帮我看看到了哪儿。",
+   "audience": "carer",
+   "priority": 2
+  },
+  {
+   "id": "015",
+   "scene": "日常生活",
+   "title": "留意停水通知",
+   "text": "小区明天停不停水？有我们这栋再告诉我。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "024",
+   "scene": "日常生活",
+   "title": "到点提醒我回电话",
+   "text": "下周一提醒我问社区护士，材料到了没有。",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "041",
+   "scene": "日常生活",
+   "title": "比比血压计的价",
+   "text": "同一款血压计，这两家店差多少钱？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "052",
+   "scene": "日常生活",
+   "title": "流量快用完叫我",
+   "text": "还剩不到一个G的时候提醒我，别让我用超了。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "080",
+   "scene": "日常生活",
+   "title": "找手机里的旧笔记",
+   "text": "帮我查查备忘录里写的社区食堂电话。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "101",
+   "scene": "日常生活",
+   "title": "收好看病资料链接",
+   "text": "我发你的几篇医院文章帮我收好，下次好找。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "120",
+   "scene": "日常生活",
+   "title": "看看这周睡了多久",
+   "text": "我把手表这周的睡眠截图发你，哪晚睡得短？",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "121",
+   "scene": "日常生活",
+   "title": "把几天步数放一起",
+   "text": "我手机里有两份步数，你看看这周到底记了几天。",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "128",
+   "scene": "日常生活",
+   "title": "提醒我起来活动",
+   "text": "下午坐久了容易忘，三点提醒我起来走走。",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "130",
+   "scene": "日常生活",
+   "title": "看看体重怎么变了",
+   "text": "最近称的体重都在这儿，哪几天和以前差得多？",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "132",
+   "scene": "日常生活",
+   "title": "看哪天忘了记",
+   "text": "这周喝水和散步的记录，哪天漏了？",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "140",
+   "scene": "日常生活",
+   "title": "收好接种凭证",
+   "text": "我这张打针凭证老找不到，帮我按日期收好。",
+   "audience": "patient",
+   "priority": 2
+  },
+  {
+   "id": "184",
+   "scene": "日常生活",
+   "title": "看清健康告知",
+   "text": "买保险时这几句问的是哪段时间的病？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "210",
+   "scene": "日常生活",
+   "title": "忘掉旧的时间偏好",
+   "text": "我以前说喜欢上午去看病，这条帮我忘了吧。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "214",
+   "scene": "日常生活",
+   "title": "睡前看看明天的事",
+   "text": "睡前帮我瞅一眼，明早第一件事是啥？",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "291",
+   "scene": "日常生活",
+   "title": "改掉记错的习惯",
+   "text": "以前说过喜欢早班车，现在想坐午后的，替我改一下。",
+   "audience": "both",
+   "priority": 2
+  },
+  {
+   "id": "001",
+   "scene": "日常生活",
+   "title": "查京东价保",
+   "text": "上周买的血压计便宜了，能退差价吗？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "012",
+   "scene": "日常生活",
+   "title": "记宠物打针日子",
+   "text": "猫下月要补针，提前一周跟我说。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "013",
+   "scene": "日常生活",
+   "title": "提前记个生日",
+   "text": "老伴下月过生日，早三天叫我订个蛋糕。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "014",
+   "scene": "日常生活",
+   "title": "提醒先吃哪盒",
+   "text": "这两盒酸奶日期不一样，先到期的提前叫我。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "017",
+   "scene": "日常生活",
+   "title": "看看这是什么花",
+   "text": "楼下开的花叫啥？我再给你拍张叶子。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "018",
+   "scene": "日常生活",
+   "title": "查东西扔哪个桶",
+   "text": "用完的电池在咱们这儿往哪儿送？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "042",
+   "scene": "日常生活",
+   "title": "看看这月大笔开销",
+   "text": "我遮了卡号，你帮我找找账单里最大的三笔。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "047",
+   "scene": "日常生活",
+   "title": "降到这个价叫我",
+   "text": "这个拐杖降到八十块以下再叫我。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "048",
+   "scene": "日常生活",
+   "title": "会员扣钱前叫我",
+   "text": "视频会员月底续，提前三天喊我关。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "049",
+   "scene": "日常生活",
+   "title": "看看续费涨没涨",
+   "text": "上次是二十，这回续一年要多少钱？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "050",
+   "scene": "日常生活",
+   "title": "券过期前叫我",
+   "text": "这张超市券哪天没用就作废？早一天说一声。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "051",
+   "scene": "日常生活",
+   "title": "还款前叫我",
+   "text": "这张卡十六号要还，十三号跟我说一声。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "054",
+   "scene": "日常生活",
+   "title": "水电费到期叫我",
+   "text": "煤气费周五到期，提前两天喊我。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "061",
+   "scene": "日常生活",
+   "title": "几张卡按日子排",
+   "text": "这几张卡哪个先还？我把日期抄给你。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "063",
+   "scene": "日常生活",
+   "title": "旧手机估个价",
+   "text": "这部旧手机现在回收大概多少钱？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "071",
+   "scene": "日常生活",
+   "title": "闲置挂贵了没有",
+   "text": "家里那把闲置椅子挂了一个月，你看看别人标多少。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "077",
+   "scene": "日常生活",
+   "title": "找租床合同",
+   "text": "上回存的租床合同在哪儿？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "081",
+   "scene": "日常生活",
+   "title": "给网盘做个目录",
+   "text": "这几个文件名和链接帮我排一下，下次好找。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "082",
+   "scene": "日常生活",
+   "title": "看看照片是否重复",
+   "text": "这些照片哪几张像是重复的？我自己来删。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "084",
+   "scene": "日常生活",
+   "title": "话费多扣在哪儿",
+   "text": "这个月多扣十块，帮我看看账单哪项变了。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "085",
+   "scene": "日常生活",
+   "title": "看流量能不能留",
+   "text": "我这月没用完的流量能留到下月吗？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "086",
+   "scene": "日常生活",
+   "title": "续宽带前算算账",
+   "text": "这条短信让我续两年，摊每月多少钱？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "113",
+   "scene": "日常生活",
+   "title": "单车月卡合不合算",
+   "text": "我每周骑两趟，这张月卡值不值？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "117",
+   "scene": "日常生活",
+   "title": "看看是不是真降价",
+   "text": "这台电饭锅帖子说便宜一半，真降这么多吗？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "118",
+   "scene": "日常生活",
+   "title": "退换要出邮费吗",
+   "text": "这双鞋想给妈买，穿不下能不能退？",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "127",
+   "scene": "日常生活",
+   "title": "睡少了早上提个醒",
+   "text": "我把昨晚睡的时间告诉你，比我定的数少就提醒我。",
+   "audience": "patient",
+   "priority": 3
+  },
+  {
+   "id": "134",
+   "scene": "日常生活",
+   "title": "记清一顿吃了啥",
+   "text": "午饭这碗面拍给你了，分量我也称了，帮我记下。",
+   "audience": "patient",
+   "priority": 3
+  },
+  {
+   "id": "146",
+   "scene": "日常生活",
+   "title": "找上次点的那家饭",
+   "text": "陪床那天点的粥不错，帮我从订单里找找。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "147",
+   "scene": "日常生活",
+   "title": "从订单找老物件",
+   "text": "我三个月前买的那个扶手是多长的？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "149",
+   "scene": "日常生活",
+   "title": "把想买的先放一天",
+   "text": "视频里这个按摩垫先帮我记着，明天再想。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "151",
+   "scene": "日常生活",
+   "title": "从长视频找步骤",
+   "text": "这个手机教程太长，教调大字是从哪分钟开始？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "157",
+   "scene": "日常生活",
+   "title": "看看二手卖家的条件",
+   "text": "这把二手轮椅说只用过一次，页面上能看出啥？",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "166",
+   "scene": "日常生活",
+   "title": "收好家里的缴费户号",
+   "text": "老房子的燃气户号帮我记一下，下次不用找单子。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "167",
+   "scene": "日常生活",
+   "title": "取件码排在一页",
+   "text": "三个包裹都到哪儿了？把驿站和码放一块。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "168",
+   "scene": "日常生活",
+   "title": "问寄件保价费",
+   "text": "我要给爸寄个仪器，保价要加多少钱？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "169",
+   "scene": "日常生活",
+   "title": "柜里包裹何时收费",
+   "text": "丰巢这件最晚几点拿？快收费时叫我。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "170",
+   "scene": "日常生活",
+   "title": "算一算凑单省不省",
+   "text": "再添一碗汤能减五块，最后是多花还是少花？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "171",
+   "scene": "日常生活",
+   "title": "按家里存菜列清单",
+   "text": "冰箱里有豆腐和青菜，买三天的菜还缺啥？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "172",
+   "scene": "日常生活",
+   "title": "会员日买多少合适",
+   "text": "这箱牛奶便宜，可就剩十天，我家喝得完吗？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "173",
+   "scene": "日常生活",
+   "title": "快送到底多花多少",
+   "text": "急送比普通送贵几块？明早用也来得及。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "174",
+   "scene": "日常生活",
+   "title": "核对自动续费",
+   "text": "我是不是还在付几个视频会员？帮我一个个找出来。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "176",
+   "scene": "日常生活",
+   "title": "找一段试听",
+   "text": "这门课有试听吗？我想先听一段。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "185",
+   "scene": "日常生活",
+   "title": "上门保洁有哪些加费",
+   "text": "给爸约保洁，擦玻璃是不是另算？",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "186",
+   "scene": "日常生活",
+   "title": "看懂上门维修报价",
+   "text": "这个报价里上门费和配件各多少？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "191",
+   "scene": "日常生活",
+   "title": "附件过期前叫我",
+   "text": "这个邮箱附件我周末再下，过期前喊我。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "211",
+   "scene": "日常生活",
+   "title": "早上告诉我今天的事",
+   "text": "早上八点提醒我，今天有哪几件事要出门。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "223",
+   "scene": "日常生活",
+   "title": "记下走了多少分钟",
+   "text": "我刚绕楼走了两圈，用了十五分钟，替我记下。",
+   "audience": "patient",
+   "priority": 3
+  },
+  {
+   "id": "254",
+   "scene": "日常生活",
+   "title": "买完盯着价保期",
+   "text": "昨天买的椅子能保价七天，降了告诉我。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "257",
+   "scene": "日常生活",
+   "title": "睡差了看看哪些能挪",
+   "text": "昨晚没睡好，今天除了门诊还有啥能改天？",
+   "audience": "patient",
+   "priority": 3
+  },
+  {
+   "id": "261",
+   "scene": "日常生活",
+   "title": "收件别撞上看病",
+   "text": "周二我去医院，那个大件要是同一天送来就叫我。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "267",
+   "scene": "日常生活",
+   "title": "查付尾款的日子",
+   "text": "给妈订的鞋，最晚哪天付尾款？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "268",
+   "scene": "日常生活",
+   "title": "活动价比平时低吗",
+   "text": "想等活动买血压计，先帮我把今天价格记下来。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "270",
+   "scene": "日常生活",
+   "title": "把过年红包记清",
+   "text": "我报几个数，你帮我记谁给谁的，别弄反了。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "280",
+   "scene": "日常生活",
+   "title": "退货期别错过",
+   "text": "给爸买的鞋还没试，最晚哪天能退？",
+   "audience": "carer",
+   "priority": 3
+  },
+  {
+   "id": "282",
+   "scene": "日常生活",
+   "title": "节前理份送礼名单",
+   "text": "中秋想看看几位长辈，谁不爱吃甜的帮我标上。",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "290",
+   "scene": "日常生活",
+   "title": "算清折后多少钱",
+   "text": "这两家买同一盒护理垫，用券后每片差几毛？",
+   "audience": "both",
+   "priority": 3
+  },
+  {
+   "id": "292",
+   "scene": "日常生活",
+   "title": "把纠纷材料理顺",
+   "text": "押金没退，合同和聊天在这儿，帮我按日子排好。",
+   "audience": "both",
+   "priority": 3
+  }
+ ]
+}
