@@ -63,7 +63,7 @@ def _report(conn, effects, booking, due):
             continue
         # The simulated hospital re-measures the patient's own latest value; it never invents a new trend.
         items.append({"point": point, "name": points.ALL[point].name, "value": values[0], "unit": points.ALL[point].unit,
-                      "reference": REFERENCE, "last": values[0], "last_date": comparison[0]["observed_at"],
+                      "reference": REFERENCE, "last": values[0], "last_date": ledger.display_observed(comparison[0]),
                       "last_source": comparison[0]["source_kind"],
                       "last_source_label": comparison[0].get("source_label"),
                       "baseline": statistics.median(values), "flag": ""})

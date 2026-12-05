@@ -33,7 +33,7 @@ def _rows(patient, keys, now, *, limit=1, since=None):
 
 def _reading(fact, *, unit=True):
     item = {"point": fact["point"], "label": points.ALL[fact["point"]].name, "value": fact["value"],
-            "date": fact["observed_at"][:10], "source": fact["source_kind"]}
+            "date": ledger.display_observed(fact)[:10], "source": fact["source_kind"]}
     if "source_label" in fact:
         item["source_label"] = fact["source_label"]
     if unit and (symbol := points.ALL[fact["point"]].unit):
@@ -98,7 +98,7 @@ def _scales_due(patient, now):
         due = last_day + timedelta(days=care.INTERVALS[scale]) if last_day else None
         if due is None or due <= now.date() + timedelta(days=DUE_WINDOW_DAYS):
             result.append({"name": SCALE_NAMES[scale], "due": due.isoformat() if due else None,
-                           "last_done": last_day.isoformat() if last_day else None,
+                           "last_done": ledger.display_observed(last)[:10] if last else None,
                            "source": last["source_kind"] if last else None})
     return result
 

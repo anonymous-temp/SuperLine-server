@@ -32,7 +32,8 @@ def add(patient, args):
         else:
             entries = {point: value}
 
-        when = ledger.observation_date(args.get("observed_at"), args.get("source_text"))
+        when = args.get("observed_at")
+        day = ledger.observed(when, allow_month=True)[:10]
         vital = bool(pair) or lab_items.MEASUREMENTS.get(point, {}).get("kind") == "vital"
         source = "patient_report" if point in ledger.LAB_POINTS else "checkin" if vital or point in ledger.CHECKIN_POINTS else "doc"
         ref = "tool:" + ledger.request_hash({"operation_id": args["request_id"]}) if source == "patient_report" else None
@@ -51,7 +52,7 @@ def add(patient, args):
                 raise ledger.RuleError("unit_mismatch", "参考范围的单位与结果不一致，请核对后再记。",
                                        point=key, expected_unit=unit or canonical)
             if key in lab_items.MEASUREMENTS and (divisor != 1 or isinstance(raw, str)):
-                converted, reason = lab_items._ledger_value(key, str(raw), unit or canonical or None, when[:10])
+                converted, reason = lab_items._ledger_value(key, str(raw), unit or canonical or None, day)
                 if reason:
                     raise ledger.RuleError("invalid_value", f"{points.ALL[key].name}的值无法记录，请核对后再记。",
                                            point=key, reason=reason)
@@ -75,8 +76,9 @@ def query(patient, args):
     point = args.get("point")
     if point is not None and point not in points.ALL and point != "x_age":
         raise ledger.RuleError("invalid_point", "这一项记不了", point=point)
-    return {"data": {"facts": ledger.patient_facts(patient, point, since=args.get("since"), group=args.get("group"),
-                                           limit=args.get("limit", 20))}}
+    facts = ledger.patient_facts(patient, point, since=args.get("since"), group=args.get("group"),
+                                 limit=args.get("limit", 20))
+    return {"data": {"facts": [ledger.display_fact(fact) for fact in facts]}}
 
 
 def correct(patient, args):
@@ -90,8 +92,13 @@ def correct(patient, args):
 
 
 def timeline(patient, args):
-    return {"data": {"items": ledger.timeline(patient, args.get("since"), args.get("until"),
-                                              limit=args.get("limit", 30), as_of=clock.real.now().isoformat())}}
+    items = ledger.timeline(patient, args.get("since"), args.get("until"),
+                            limit=args.get("limit", 30), as_of=clock.real.now().isoformat())
+    for item in items:
+        if item["kind"] == "fact" and item["data"].get("observed_precision") == "month":
+            item["data"] = ledger.display_fact(item["data"])
+            item["at"] = item["data"]["observed_at"]
+    return {"data": {"items": items}}
 
 
 def recognize(patient, args):
@@ -106,7 +113,7 @@ def _history(patient, point, before):
         for fact in ledger.facts(patient, key, until=before, limit=HISTORY * 2):
             day = fact["observed_at"][:10]
             if day < before and isinstance(fact["value"], (int, float)):
-                by_day.setdefault(day, fact)
+                by_day.setdefault(ledger.display_observed(fact)[:10], fact)
     days = sorted(by_day)[-HISTORY:]
     return [{"date": day, "value": by_day[day]["value"], "source_label": by_day[day].get("source_label")}
             for day in days]

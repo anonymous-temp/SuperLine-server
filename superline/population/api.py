@@ -202,8 +202,8 @@ def latest_facts(current, patient, index, spec):
         key = row["point"]
         if own_points is not None and row["source_kind"] == "sim" and key not in own_points:
             continue
-        found[key] = {key: row[key] for key in ("id", "patient", "point", "observed_at", "recorded_at",
-                                                "source_kind", "source_text", "status", "supersedes")}
+        found[key] = {key: row[key] for key in ("id", "patient", "point", "observed_at", "observed_precision",
+                                                "recorded_at", "source_kind", "source_text", "status", "supersedes")}
         found[key].update(name=points.ALL[key].name if key in points.ALL else key,
                           value=json.loads(row["value_json"]))
         if label := ledger.SOURCE_LABELS.get(row["source_kind"]):
@@ -239,7 +239,7 @@ def patient_drugs(patient, person, spec):
             continue
         values = fact["value"]
         for name in values if isinstance(values, list) else [values]:
-            names.setdefault(name, fact["observed_at"])
+            names.setdefault(name, ledger.display_observed(fact))
     if not synthetic:
         # The regimen the person stated with condition_record names any drug, not only the cohort's vocabulary.
         condition = profile.get(patient).get("condition") or {}
