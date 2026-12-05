@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS realtime_calls (
   patient TEXT NOT NULL,
   model TEXT NOT NULL,
   started_at TEXT NOT NULL,
+  process_id TEXT,
   ended_at TEXT,
   outcome TEXT,
   turns TEXT NOT NULL DEFAULT '[]'

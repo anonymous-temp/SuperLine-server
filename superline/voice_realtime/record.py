@@ -1,8 +1,8 @@
 """What a realtime call said and did, kept for the app to write into the personal conversation when the call ends.
 
 The relay keeps the record current while the call runs (one row in `realtime_calls`). The app fetches
-`GET /app/v1/realtime/calls/{id}` after the call; `status` is `live` until the relay has closed it. A row older than
-seven days is deleted: by then the app has written the call into its conversation. Account deletion removes the rows
+`GET /app/v1/realtime/calls/{id}` after the call. An unfinished call from an earlier process is `interrupted`.
+A row older than seven days is deleted: by then the app has written the call into its conversation. Account deletion removes the rows
 with every other patient-owned row (the table has a `patient` column).
 
 Turns, in the order they happened:
@@ -30,6 +30,9 @@ def new_id():
     import secrets
 
     return "rtc_" + secrets.token_hex(12)
+
+
+PROCESS_ID = new_id()
 
 
 class CallRecord:
@@ -100,8 +103,8 @@ def start(record, alive):
         conn.execute("DELETE FROM realtime_calls WHERE started_at<?", (clock.real.iso(stamp - timedelta(days=RETENTION_DAYS)),))
         if not alive():
             return False
-        conn.execute("INSERT INTO realtime_calls(id,patient,model,started_at,turns) VALUES (?,?,?,?,'[]')",
-                     (record.id, record.patient, record.model, clock.real.iso(stamp)))
+        conn.execute("INSERT INTO realtime_calls(id,patient,model,started_at,process_id) VALUES (?,?,?,?,?)",
+                     (record.id, record.patient, record.model, clock.real.iso(stamp), PROCESS_ID))
     return True
 
 
@@ -116,8 +119,10 @@ def save(record, *, outcome=None):
 
 
 def _view(row, *, turns=True):
+    interrupted = row["ended_at"] is None and row["process_id"] != PROCESS_ID
+    status = "interrupted" if interrupted else "live" if row["ended_at"] is None else "ended"
     call = {"id": row["id"], "model": row["model"], "started_at": row["started_at"], "ended_at": row["ended_at"],
-            "status": "live" if row["ended_at"] is None else "ended", "outcome": row["outcome"]}
+            "status": status, "outcome": "interrupted" if interrupted else row["outcome"]}
     if turns:
         call["turns"] = json.loads(row["turns"])
     return call

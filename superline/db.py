@@ -38,6 +38,8 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
                 conn.execute("ALTER TABLE model_calls ADD COLUMN sim_time TEXT")
             if "lab_json" not in {row[1] for row in conn.execute("PRAGMA table_info(facts)")}:
                 conn.execute("ALTER TABLE facts ADD COLUMN lab_json TEXT")
+            if "process_id" not in {row[1] for row in conn.execute("PRAGMA table_info(realtime_calls)")}:
+                conn.execute("ALTER TABLE realtime_calls ADD COLUMN process_id TEXT")
             recovery = {row[1] for row in conn.execute("PRAGMA table_info(account_recovery)")}
             if "code_ciphertext" not in recovery:
                 conn.execute("ALTER TABLE account_recovery ADD COLUMN code_ciphertext BLOB")

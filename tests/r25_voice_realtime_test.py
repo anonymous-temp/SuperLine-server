@@ -664,3 +664,19 @@ def test_wire_helpers():
     assert wire.slim_response({"id": "r", "status": "failed"}, set())["status"] == "cancelled"
     assert wire.phone_input_rate({}) == 24000 and wire.phone_input_rate(SESSION) == 16000
     assert wire.turn_detection("server_vad", 700) == {"type": "server_vad", "silence_duration_ms": 700}
+
+
+def test_calls_left_open_by_a_previous_process_return_saved_turns(client, monkeypatch):
+    call = record.CallRecord(record.new_id(), PATIENT, "m")
+    assert record.start(call, lambda: True)
+    call.open_turn("first", "user")
+    call.close_turn("first", "你好")
+    record.save(call)
+    url = f"/app/v1/realtime/calls/{call.id}"
+    assert client.get(url, headers=DEVICE).json()["call"]["status"] == "live"
+
+    monkeypatch.setattr(record, "PROCESS_ID", "restarted", raising=False)
+    mine = client.get(url, headers=DEVICE).json()["call"]
+    assert mine["status"] == "interrupted" and mine["outcome"] == "interrupted"
+    assert [turn["text"] for turn in mine["turns"]] == ["你好"]
+    assert client.get("/app/v1/realtime/calls", headers=DEVICE).json()["calls"][0]["status"] == "interrupted"
