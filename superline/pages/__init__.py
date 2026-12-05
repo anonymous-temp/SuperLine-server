@@ -95,7 +95,7 @@ def lab_trends(patient, now):
     for row in ledger.patient_facts(patient, now=now):
         key = row["point"]
         if key in measurements and row["source_kind"] != "sim" and type(row["value"]) in (int, float):
-            by_point[key].setdefault(row["observed_at"][:10], row)
+            by_point[key].setdefault(ledger.display_observed(row)[:10], ledger.display_fact(row))
     return [{"point": key, "label": points.ALL[key].name, "unit": points.ALL[key].unit,
              "history": list(reversed(rows.values()))}
             for key, rows in by_point.items() if len(rows) >= 2]
@@ -126,7 +126,8 @@ async def trajectory_data(request):
         tasks, problems["tasks"] = [], unavailable("要办的事暂时打不开。")
     labs = [task for task in tasks if task["id"].startswith("lab:")]
     labs.sort(key=lambda row: row["date"] or "", reverse=True)
-    data = {"patient": patient, "history": history, "disease": spec.public if spec else None, "tasks": tasks,
+    data = {"patient": patient, "history": [ledger.display_fact(row) for row in history],
+            "disease": spec.public if spec else None, "tasks": tasks,
             "labs": labs[:12], "lab_trends": trends, "errors": problems}
     if request.query_params.get("include_peers") != "0":
         data["peers"] = await peer_comparison(patient, problems)
@@ -220,7 +221,7 @@ def task_list(timeline):
                 "done": status in {"attended", "completed", "done", "finished"}, "status": status,
             })
         elif item.get("kind") == "fact":
-            when = (data.get("observed_at") or item.get("at") or "")[:10]
+            when = (ledger.display_observed(data) if data.get("observed_at") else item.get("at") or "")[:10]
             if data.get("source_kind") == "scale" and when not in seen_scales:
                 seen_scales.add(when)
                 tasks.append({"id": f"scale:{when}", "kind": "scale", "label": "问卷", "date": when,

@@ -274,7 +274,8 @@ function hover(hit, x, y) {
     if (node) {
       title = node.label;
       const segment = served.segments.find((item) => item.id === node.group);
-      facts = [segment?.label, node.at ? node.at.slice(0, 10) : '', node.state === 'replaced' ? '已改写' : node.state === 'check' ? '待确认' : '', node.description].filter(Boolean).join(' · ');
+      const observed = node.at?.slice(0, node.observedPrecision === 'month' ? 7 : 10);
+      facts = [segment?.label, observed, node.state === 'replaced' ? '已改写' : node.state === 'check' ? '待确认' : '', node.description].filter(Boolean).join(' · ');
     }
   } else if (hit?.kind === 'segment') {
     title = served.segments.find((item) => item.id === hit.id)?.label ?? '';

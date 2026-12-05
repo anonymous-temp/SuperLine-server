@@ -174,11 +174,11 @@ def _add_ledger(doc: _Map, patient: str, now: datetime) -> None:
     rows = ledger.facts(patient, status=None)
     bookings = {row[0] for row in db.connect().execute("SELECT id FROM bookings WHERE patient=?", (patient,))}
     hospitals = _report_hospitals(patient)
-    same_day = {(row["point"], row["observed_at"][:10]) for row in rows}
+    dated_points = {(row["point"], ledger.display_observed(row)[:10]) for row in rows}
     kept = []
     for row in rows:
         primary = SPEC["mirrorPoints"].get(row["point"])
-        if primary and (primary, row["observed_at"][:10]) in same_day:
+        if primary and (primary, ledger.display_observed(row)[:10]) in dated_points:
             continue
         if row["point"] == "x_booking" and row["source_ref"] in bookings:
             continue
@@ -196,7 +196,8 @@ def _add_ledger(doc: _Map, patient: str, now: datetime) -> None:
         doc.node(node_id, "reference", group, _fact_label(row), at=_iso(row["observed_at"]),
                  weight=0.95 if newest else 0.4, state="current" if current else "replaced",
                  subtype=row["point"], freshness=_fresh(row["observed_at"], now), recordedAt=recorded,
-                 description=row.get("source_label"))
+                 description=row.get("source_label"),
+                 **({"observedPrecision": "month"} if row.get("observed_precision") == "month" else {}))
         doc.event("recorded", node_id, recorded, _fact_label(row))
         old = by_id.get(row["supersedes"]) if row["supersedes"] else None
         if old is not None:
@@ -226,15 +227,20 @@ def _add_report(doc: _Map, row: dict, fact_node: str, hospitals: dict[str, str],
         return
     node_id = f"report:{_digest(key)}"
     recorded = _iso(row["recorded_at"])
+    observed = _iso(row["observed_at"])
     known = node_id in doc.nodes
     node = doc.node(node_id, "document", "reports", _short(title or SPEC["words"]["reportFallback"]),
-                    at=_iso(row["observed_at"]), weight=0.9, subtype="report", recordedAt=recorded,
+                    at=observed, weight=0.9, subtype="report", recordedAt=recorded,
                     freshness=_fresh(row["observed_at"], now))
     if not known:
         doc.event("imported", node_id, recorded, node["label"])
-    else:
-        # A report that spans several dates stands at its first one.
-        node["at"] = min(filter(None, (node["at"], _iso(row["observed_at"]))), default=None)
+    # A report that spans several dates stands at its first one.
+    if observed and (not node["at"] or observed <= node["at"]):
+        node["at"] = observed
+        if row.get("observed_precision") == "month":
+            node["observedPrecision"] = "month"
+        else:
+            node.pop("observedPrecision", None)
     doc.edge(fact_node, node_id, "rests-on")
     hospital = hospitals.get(title or "")
     if hospital is None and row["source_kind"] == "sim_hospital":

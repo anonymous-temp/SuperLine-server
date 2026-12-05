@@ -51,6 +51,8 @@ class MapError(ledger.RuleError):
 # --- pure helpers ------------------------------------------------------------------------------------------------
 
 def day_text(value) -> str:
+    if isinstance(value, str) and len(value) == 7:
+        return f"{int(value[5:7])} 月"
     when = value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
     return f"{when.month} 月 {when.day} 日"
 
@@ -221,15 +223,17 @@ def behind(patient, now) -> tuple[list[dict], int]:
     groups = {}
     facts = [fact for fact in ledger.patient_facts(patient, now=now) if fact["source_kind"] != "sim"]
     # A mirrored copy of one observation under a second point (same source, time and value) is shown once.
-    observed = {(fact["point"], fact["source_ref"], fact["observed_at"], json.dumps(fact["value"])) for fact in facts}
+    observed = {(fact["point"], fact["source_ref"], ledger.display_observed(fact), json.dumps(fact["value"]))
+                for fact in facts}
     for fact in facts:
         original = ledger.LAB_MIRRORS.get(fact["point"])
-        if original and (original, fact["source_ref"], fact["observed_at"], json.dumps(fact["value"])) in observed:
+        when = ledger.display_observed(fact)
+        if original and (original, fact["source_ref"], when, json.dumps(fact["value"])) in observed:
             continue
         kind = _behind_kind(fact["point"], fact["value"])
         if kind is None:
             continue
-        day = fact["observed_at"][:10]
+        day = when[:10]
         group = groups.setdefault((day, kind), {"values": [], "texts": []})
         group["values"].append(_value_row(fact))
         if fact.get("source_text") and fact["source_text"] not in group["texts"]:
@@ -284,7 +288,7 @@ def _recorded(patient, keys, now):
     for key in keys:
         for fact in ledger.patient_facts(patient, point=key, now=now):
             if type(fact["value"]) in (int, float):
-                rows.append({"date": fact["observed_at"][:10], "value": fact["value"], "id": fact["id"]})
+                rows.append({"date": ledger.display_observed(fact)[:10], "value": fact["value"], "id": fact["id"]})
     rows.sort(key=lambda row: (row["date"], row["id"]))
     return [{"date": row["date"], "value": row["value"]} for row in rows]
 
@@ -348,23 +352,20 @@ def _upcoming_bookings(patient, today):
     return [row for row in bookings.list_bookings(patient, status="booked") if row["date"] >= today.isoformat()]
 
 
-def _latest_day(patient, keys, now):
-    days = [fact["observed_at"][:10] for key in keys
-            for fact in ledger.patient_facts(patient, point=key, now=now, limit=1) if fact["source_kind"] != "sim"]
-    return max(days) if days else None
-
-
 def follow_ups(patient, spec, now, booked_rows) -> tuple[list[dict], list[str], set]:
     today = now.date()
     stations, missing, used = [], [], set()
     for item in spec.raw["course"].get("follow_up", ()):
         weeks = follow_up_weeks(spec, item)
         title = item["zh"] + (f" · {item['detail_zh']}" if item.get("detail_zh") else "")
-        last = _latest_day(patient, item.get("anchor_points", ()), now)
-        if last is None:
+        facts = (fact for key in item.get("anchor_points", ())
+                 for fact in ledger.patient_facts(patient, point=key, now=now, limit=1) if fact["source_kind"] != "sim")
+        latest = max(facts, key=lambda fact: (fact["observed_at"], fact["id"]), default=None)
+        if latest is None:
             missing.append(f"没有{item.get('detail_zh') or item['zh']}的记录，下次{item['zh']}的日子算不出来。")
             continue
-        due = date.fromisoformat(last) + timedelta(weeks=weeks)
+        due = date.fromisoformat(latest["observed_at"][:10]) + timedelta(weeks=weeks)
+        last = ledger.display_observed(latest)[:10]
         booking = next((row for row in booked_rows if row["service"] in item.get("booking_services", ())), None)
         if booking:
             used.add(booking["id"])
@@ -426,10 +427,11 @@ def plan_stations(patient, now, booked_rows, used) -> list[dict]:
                                                             f"间隔 {injection['every_days']} 天）"}}]})
     for scale in care.planned_scales(patient, now):
         keys = care.SCALES[scale]
-        days = [fact["observed_at"][:10] for key in keys for fact in ledger.patient_facts(patient, point=key, now=now,
-                                                                                            limit=1)]
-        last = max(days) if days else None
-        due = date.fromisoformat(last) + timedelta(days=care.INTERVALS[scale]) if last else today
+        facts = (fact for key in keys for fact in ledger.patient_facts(patient, point=key, now=now, limit=1))
+        latest = max(facts, key=lambda fact: (fact["observed_at"], fact["id"]), default=None)
+        due = (date.fromisoformat(latest["observed_at"][:10]) + timedelta(days=care.INTERVALS[scale])
+               if latest else today)
+        last = ledger.display_observed(latest)[:10] if latest else None
         name = f"{SCALE_NAMES[scale]} 问卷"
         rows.append({"id": f"scale:{scale}", "kind": "questionnaire", "title": name, "date": due.isoformat(),
                      "days_left": (due - today).days, "detail": f"上次 {day_text(last)}" if last else None,
@@ -462,15 +464,17 @@ def early_signals(patient, spec, now) -> tuple[list[dict], list[str]]:
         if not series:
             missing.append(f"没有带日期的 {name} 记录，提前复查的提醒线算不出来。")
             continue
-        nadir_at, nadir = min(series, key=lambda row: (row[1], -row[0].timestamp()))
-        latest_at, latest = series[-1]
+        nadir_fact, nadir = min(series, key=lambda row: (row[1], -row[0].observed.timestamp()))
+        latest_fact, latest = series[-1]
+        nadir_date = nadir_fact.public["observed_at"][:10]
+        latest_date = latest_fact.public["observed_at"][:10]
         rule = spec.model["current_state"]
         upper = spec.outcome["upper_normal"]
         floor = rule["progression_ratio_upper_normal"] * upper / 2
         threshold = marker_threshold(spec, nadir)
         rise = round(100 * rule["rise_from_nadir"])
         shown = number_text(threshold, decimals)
-        nadir_text = f"最低点 {number_text(nadir)} {unit}（{day_text(nadir_at.date())}）"
+        nadir_text = f"最低点 {number_text(nadir)} {unit}（{day_text(nadir_date)}）"
         floor_name = "正常上限" if floor == upper else "起算线"
         if nadir * (1 + rule["rise_from_nadir"]) >= floor:
             basis = f"按{nadir_text}高 {rise}% 算"
@@ -478,12 +482,12 @@ def early_signals(patient, spec, now) -> tuple[list[dict], list[str]]:
             basis = f"{nadir_text}高 {rise}% 还不到{floor_name} {number_text(floor)} {unit}，按{floor_name}算"
         text = item["zh"].format(threshold=shown, unit=unit)
         above = latest > threshold
-        latest_text = f"最近一次 {number_text(latest)} {unit}（{day_text(latest_at.date())}）"
+        latest_text = f"最近一次 {number_text(latest)} {unit}（{day_text(latest_date)}）"
         rows.append({
             "id": item["id"], "kind": "marker_threshold", "point": point, "name": name, "unit": unit,
             "threshold": round(threshold, 3), "threshold_text": f"{shown} {unit}", "text": text, "basis_text": basis,
-            "nadir": {"value": nadir, "date": nadir_at.date().isoformat()},
-            "latest": {"value": latest, "date": latest_at.date().isoformat(), "text": latest_text}, "above": above,
+            "nadir": {"value": nadir, "date": nadir_date},
+            "latest": {"value": latest, "date": latest_date, "text": latest_text}, "above": above,
             "rule": {"rise_from_nadir": rule["rise_from_nadir"], "upper_normal": upper,
                      "progression_ratio_upper_normal": rule["progression_ratio_upper_normal"]},
             "source": source_entry(spec, item["source"]),

@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS facts (
   request_id   TEXT,
   supersedes   INTEGER REFERENCES facts(id),
   status       TEXT NOT NULL DEFAULT 'active',
-  lab_json     TEXT
+  lab_json     TEXT,
+  observed_precision TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS facts_request ON facts(patient, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS facts_patient_point ON facts(patient, point, observed_at);

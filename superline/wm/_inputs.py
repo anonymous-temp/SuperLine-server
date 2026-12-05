@@ -68,6 +68,7 @@ class Fact:
     recorded: datetime
     supersedes: int | None = None
     source_kind: str | None = None
+    observed_precision: str | None = None
 
     @property
     def order(self) -> tuple[datetime, datetime, int]:
@@ -76,6 +77,9 @@ class Fact:
     @property
     def public(self) -> dict:
         result = {"point": self.point, "value": self.value, "observed_at": self.observed_at}
+        if self.observed_precision:
+            result["observed_precision"] = self.observed_precision
+            result = ledger.display_fact(result)
         if label := ledger.SOURCE_LABELS.get(self.source_kind):
             result.update(source_kind=self.source_kind, source_label=label)
         return result
@@ -97,7 +101,7 @@ def read_facts(
         Fact(
             row["id"], row["point"], row["value"], row["observed_at"],
             timestamp(row["observed_at"]), timestamp(row.get("recorded_at") or row["observed_at"]),
-            row.get("supersedes"), row.get("source_kind"),
+            row.get("supersedes"), row.get("source_kind"), row.get("observed_precision"),
         )
         for row in unique_rows.values()
     ]

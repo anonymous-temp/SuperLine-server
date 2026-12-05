@@ -82,10 +82,11 @@ def due_scales(patient, *, questions=False):
     for scale in planned_scales(patient, clock.real.now()):
         keys = SCALES[scale]
         rows = [row for key in keys if (row := ledger.latest(patient, key))]
-        last_done = max((row["observed_at"][:10] for row in rows), default=None)
-        days = (clock.real.today() - date.fromisoformat(last_done)).days if last_done else None
+        last = max(rows, key=lambda row: (row["observed_at"], row["id"]), default=None)
+        days = (clock.real.today() - date.fromisoformat(last["observed_at"][:10])).days if last else None
         if days is None or days >= INTERVALS[scale]:
-            scale_info = {"scale": scale, "last_done": last_done, "days_since": days}
+            scale_info = {"scale": scale, "last_done": ledger.display_observed(last)[:10] if last else None,
+                          "days_since": days}
             if questions:
                 scale_info["questions"] = [_question(key) for key in keys]
             result.append(scale_info)

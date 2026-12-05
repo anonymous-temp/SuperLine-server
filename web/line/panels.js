@@ -396,7 +396,7 @@ export class Panels {
       <div class="person-header"><button type="button" id="back-overview">返回现状</button><strong>${escapeHtml(card.patient)}</strong></div>
       <section class="panel-section"><div class="section-heading"><h2>当前状态</h2><span class="live-mark">个人</span></div><div class="person-status">${statusRows.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><p class="section-note">${doctor ? escapeHtml(doctor) + '<br>' : ''}${escapeHtml(status.regimen)}</p></section>
       ${forecast}
-      <section class="panel-section"><div class="section-heading"><h2>病程</h2><span class="section-note">最近事实</span></div><ul class="card-list">${facts.map((fact) => `<li><strong>${escapeHtml(fact.name || fact.point)}：${escapeHtml(fact.value)}${escapeHtml(fact.unit || '')}</strong><small>${escapeHtml(fact.observed_at?.replace('T', ' ').slice(0, 16))}${fact.source_label ? ` · ${escapeHtml(fact.source_label)}` : ''}</small></li>`).join('') || '<li>暂无病程事实</li>'}</ul></section>
+      <section class="panel-section"><div class="section-heading"><h2>病程</h2><span class="section-note">最近事实</span></div><ul class="card-list">${facts.map((fact) => `<li><strong>${escapeHtml(fact.name || fact.point)}：${escapeHtml(fact.value)}${escapeHtml(fact.unit || '')}</strong><small>${escapeHtml(fact.observed_at?.replace('T', ' ').slice(0, fact.observed_precision === 'month' ? 7 : 16))}${fact.source_label ? ` · ${escapeHtml(fact.source_label)}` : ''}</small></li>`).join('') || '<li>暂无病程事实</li>'}</ul></section>
       <section class="panel-section"><div class="section-heading"><h2>记忆</h2></div><ul class="card-list">${memory.map((line) => `<li>${escapeHtml(line.status === 'forgotten' ? '已撤回' : line.text || line.text_preview)}<br><small>${escapeHtml(line.date || line.created_at || '')}</small></li>`).join('') || empty('memory', '暂无记忆')}</ul></section>
       <section class="panel-section"><div class="section-heading"><h2>推送</h2></div><ul class="card-list">${pushes.map((item) => `<li><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.source?.name || (typeof item.source === 'string' ? item.source : ''))}</small></li>`).join('') || empty('pushes', '暂无推送')}</ul></section>
       <section class="panel-section"><div class="section-heading"><h2>试验</h2></div>${prescreen}<ul class="card-list">${trials.map((item) => `<li><strong>${escapeHtml(item.title || item.trial_id)}</strong><small>${escapeHtml(item.historical ? `${item.finished_at?.slice(0, 10) || ''} 历史核对 · ${VERDICTS[item.verdict] || '已完成'}` : VERDICTS[item.verdict] || '等待逐条核对')}</small></li>`).join('') || empty('trials', '暂无逐项核对记录')}</ul></section>`;
@@ -422,7 +422,7 @@ export class Panels {
           summary.textContent = line.goal?.headline?.text || '资料不足，无法判断能否达到目标';
           const input = chart.meta?.start?.lab_input;
           if (input?.source_label) {
-            summary.textContent += ` 依据：${input.observed_at.slice(0, 10)} · ${input.source_label}。`;
+            summary.textContent += ` 依据：${input.observed_at.slice(0, input.observed_precision === 'month' ? 7 : 10)} · ${input.source_label}。`;
           }
         }
         if (line.type === 'end') {

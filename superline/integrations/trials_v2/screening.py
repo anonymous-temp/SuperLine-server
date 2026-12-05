@@ -94,7 +94,7 @@ def facts_for(patient, *, include_condition=True):
         # every other point its last 3.
         limit = 12 if point.group == "labs" and point.kind == "number" else 3
         fact = {"field": point.name, "value": value, "unit": point.unit or None,
-                "date": row["observed_at"][:10]}
+                "date": ledger.display_observed(row)[:10]}
         if label := row.get("source_label"):
             fact["source"] = label
         if len(history) < limit and fact not in history:

@@ -38,13 +38,16 @@ class RuleError(Exception):
         self.error = {"code": code, "message": message, "retry": retry, **details}
 
 
-def observed(value=None, *, allow_future=False):
+def observed(value=None, *, allow_future=False, allow_month=False):
     if value is None:
         return clock.real.today().isoformat()
     try:
+        if allow_month and len(value) == 7:
+            value += "-01"
         if len(value) == 10:
-            normalized = date.fromisoformat(value).isoformat()
-            future = date.fromisoformat(normalized) > clock.real.today()
+            parsed_day = date.fromisoformat(value)
+            normalized = parsed_day.isoformat()
+            future = parsed_day > clock.real.today()
         else:
             parsed = datetime.fromisoformat(value)
             if parsed.tzinfo is None:
@@ -64,11 +67,30 @@ def observation_date(value, source_text=None):
     return observed(value)
 
 
+def display_observed(fact):
+    when = fact["observed_at"]
+    return when[:7] if fact.get("observed_precision") == "month" else when
+
+
+def display_fact(fact):
+    return {**fact, "observed_at": display_observed(fact)} if fact.get("observed_precision") == "month" else fact
+
+
 def dated_result(data):
-    observed_day = date.fromisoformat(data["observed_at"][:10])
-    day = f"{observed_day.month} 月 {observed_day.day} 日"
-    say = f"{day} 已经记过了，要改跟我说。" if data.get("status") == "already_recorded" else f"记下了，算 {day} 的。"
     fact = data.get("fact") or data.get("existing") or {}
+    when = data["observed_at"]
+    if fact.get("observed_precision") == "month":
+        day = f"{int(when[5:7])} 月"
+        data = {**data, "observed_at": when[:7], "observed_precision": "month"}
+        for key in ("fact", "existing"):
+            if key in data:
+                data[key] = display_fact(data[key])
+        if "facts" in data:
+            data["facts"] = [display_fact(row) for row in data["facts"]]
+    else:
+        observed_day = date.fromisoformat(when[:10])
+        day = f"{observed_day.month} 月 {observed_day.day} 日"
+    say = f"{day} 已经记过了，要改跟我说。" if data.get("status") == "already_recorded" else f"记下了，算 {day} 的。"
     if fact.get("source_kind") == "patient_report":
         say = f"{day} 你说过的已经记了，要改跟我说。" if data.get("status") == "already_recorded" else f"记下了，算 {day}，是你自己说的。"
     return {"data": data, "say": say}
@@ -282,7 +304,13 @@ def forecast_event(patient, reason):
             "target": {"type": "patient", "id": patient}, "data": {"reason": reason}, "text": "病程推演的数据已更新。"}
 
 
-def _natural(conn, patient, point, day, source_kind, exclude=None, *, report_sources=False):
+def _natural(conn, patient, point, day, source_kind, exclude=None, *, report_sources=False, precision=None):
+    if precision == "month":
+        return conn.execute(
+            """SELECT * FROM facts WHERE patient=? AND point=? AND observed_at=? AND observed_precision='month'
+               AND status='active' AND id IS NOT ? ORDER BY id DESC LIMIT 1""",
+            (patient, point, day, exclude),
+        ).fetchone()
     sources = (source_kind,)
     if report_sources:
         sources = ("lab", "doc", "sim_hospital")
@@ -295,7 +323,8 @@ def _natural(conn, patient, point, day, source_kind, exclude=None, *, report_sou
     return conn.execute(
         f"""WITH RECURSIVE related(id, parent, source, root) AS (
              SELECT id, supersedes, source_kind, id FROM facts
-              WHERE patient=? AND point=? AND substr(observed_at,1,10)=? AND status='active'
+              WHERE patient=? AND point=? AND substr(observed_at,1,10)=?
+                AND observed_precision IS NULL AND status='active'
              UNION ALL
              SELECT f.id, f.supersedes, f.source_kind, r.root FROM facts f JOIN related r ON f.id=r.parent
            ) SELECT facts.* FROM related JOIN facts ON facts.id=related.root
@@ -389,7 +418,8 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
     """Store a dated batch, optionally omitting observations already on the ledger."""
     if not isinstance(patient, str) or not ids.PATIENT_RE.fullmatch(patient):
         raise RuleError("invalid_argument", "就诊人编号有误")
-    when = observed(when)
+    precision = "month" if isinstance(when, str) and len(when) == 7 else None
+    when = observed(when, allow_month=True)
     if (source_kind not in SOURCES or (source_kind == "correction" and old is None)
             or (old is not None and source_kind not in {"correction", "patient_report"})):
         raise RuleError("invalid_argument", "事实来源或更正对象有误")
@@ -407,7 +437,7 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
 
     def existing_fact(point):
         return _natural(conn, patient, point, when[:10], original, old["id"] if old else None,
-                        report_sources=skip_existing and original in {"lab", "sim_hospital"})
+                        report_sources=skip_existing and original in {"lab", "sim_hospital"}, precision=precision)
 
     for point in entries:
         if existing := existing_fact(point):
@@ -436,9 +466,10 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
             conn.execute("UPDATE facts SET status='superseded' WHERE id=?", (old["id"],))
         row_id = conn.execute(
             """INSERT INTO facts(patient,point,value_json,observed_at,recorded_at,source_kind,source_ref,source_text,
-                                 request_id,supersedes,lab_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                                 request_id,supersedes,lab_json,observed_precision) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (patient, point, json.dumps(value, ensure_ascii=False, allow_nan=False), when, clock.real.iso(),
-             source_kind, source_ref, source_text, request_id if not records else None, old["id"] if old else None, encoded_lab),
+             source_kind, source_ref, source_text, request_id if not records else None, old["id"] if old else None,
+             encoded_lab, precision),
         ).lastrowid
         records.append(fact_from_row(conn.execute("SELECT * FROM facts WHERE id=?", (row_id,)).fetchone()))
         deltas.append(get_delta())
@@ -449,15 +480,18 @@ def store_batch(conn, effects, patient, entries, when, source_kind, *, source_re
                            "unit": fact.get("unit", points.ALL[fact["point"]].unit), "flag": fact.get("flag", ""),
                            **{key: fact[key] for key in ("flag_source", "flag_label") if key in fact}}
                           for fact in records]
-        _queue_events(conn, effects, patient, entries, original, deltas, scale, panel, level_before, when, event_data, event_extra)
+        _queue_events(conn, effects, patient, entries, original, deltas, scale, panel, level_before, when,
+                      event_data, event_extra, precision)
     return {"recorded": [fact["id"] for fact in records], "facts": records, "observed_at": when,
             **({"skipped": list(skipped)} if skip_existing else {})}
 
 
-def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel, level_before, when, event_data, event_extra):
+def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel, level_before, when, event_data,
+                  event_extra, precision):
     first = len(effects)
     if source in SOURCE_LABELS:
         items = event_data
+        date_label = when[:7] if precision == "month" else when[:10]
         deltas_flat = [delta for group in deltas for delta in group]
         for start in range(0, len(items), 6):
             group = items[start:start + 6]
@@ -465,7 +499,7 @@ def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel,
             label = SOURCE_LABELS[source]
             effects.append(patient_event(patient, "lab", {"panel": panel, "items": group,
                                                           "source_kind": source, "source_label": label},
-                                         f"{when[:10]} {label}的检验结果已入账。",
+                                         f"{date_label} {label}的检验结果已入账。",
                                          counts=[delta for delta in deltas_flat if delta["point"] in keys]))
     elif source == "scale":
         if scale is None:
@@ -493,6 +527,8 @@ def _queue_events(conn, effects, patient, entries, source, deltas, scale, panel,
                                          f"{points.ALL[point].name}已入账。", counts=counts))
     for event in effects[first:]:
         event["data"]["observed_at"] = when
+        if precision:
+            event["data"]["observed_precision"] = precision
     if entries.keys() & LEVEL_POINTS:
         level_after = _level(conn, patient)
         if level_after != level_before:
@@ -544,12 +580,12 @@ def correct(conn, effects, patient, args):
         if old["point"] != "x_note":
             raise RuleError("invalid_argument", "只有本人说的备注可以撤掉；化验和测量记错了请改成正确的值。")
         conn.execute("UPDATE facts SET status='withdrawn' WHERE id=? AND patient=?", (old["id"], patient))
-        return {"status": "withdrawn", "observed_at": old["observed_at"],
+        return {"status": "withdrawn", "observed_at": display_observed(dict(old)),
                 "withdrawn": {"id": old["id"], "point": old["point"], "value": json.loads(old["value_json"])}}
     if "value" not in args and "observed_at" not in args:
         raise RuleError("invalid_argument", "请提供更正后的取值或日期")
     value = args.get("value", json.loads(old["value_json"]))
-    when = args.get("observed_at", old["observed_at"])
+    when = args.get("observed_at", display_observed(dict(old)))
     why = args.get("reason", old["source_text"])
     original = _original_source(conn, old)
     lab = old["point"] in LAB_POINTS or original in SOURCE_LABELS
@@ -573,8 +609,8 @@ def correct(conn, effects, patient, args):
         for point, adjusted in mirrors.items():
             previous = conn.execute(
                 """SELECT * FROM facts WHERE patient=? AND point=? AND source_ref=? AND status='active'
-                   AND observed_at=? ORDER BY id DESC LIMIT 1""",
-                (patient, point, old["source_ref"], old["observed_at"]),
+                   AND observed_at=? AND observed_precision IS ? ORDER BY id DESC LIMIT 1""",
+                (patient, point, old["source_ref"], old["observed_at"], old["observed_precision"]),
             ).fetchone()
             if previous is not None:
                 mirrored = store_batch(conn, effects, patient, {point: adjusted}, when, source,

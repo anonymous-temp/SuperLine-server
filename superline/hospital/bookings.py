@@ -299,7 +299,8 @@ def next_injection(patient, *, now=None):
         return None
     day = date.fromisoformat(last["observed_at"][:10])
     return {"drug": schedule.get("drug"), "date": (day + timedelta(days=schedule["every_days"])).isoformat(),
-            "source": "injection_schedule", "last_date": day.isoformat(), "every_days": schedule["every_days"]}
+            "source": "injection_schedule", "last_date": ledger.display_observed(last)[:10],
+            "every_days": schedule["every_days"]}
 
 
 def injection_cycle_days(patient):

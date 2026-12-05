@@ -41,8 +41,8 @@ def disease_of(patient, now=None):
 
 
 def series(patient, point, now):
-    """[(observed datetime, value)] of one point's positive numbers as the engine reads them (corrections applied)."""
-    return [(fact.observed, value) for fact in snapshot(read_facts(patient, point=point), now)
+    """Positive observations of one point as the engine reads them, with corrections applied."""
+    return [(fact, value) for fact in snapshot(read_facts(patient, point=point), now)
             if (value := number(fact.value)) is not None and value > 0]
 
 
