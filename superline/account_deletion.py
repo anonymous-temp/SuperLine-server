@@ -63,6 +63,7 @@ def request_deletion(token):
 
 
 async def _delete(key, patient):
+    from .appapi import audit
     from .tools import memory, trials
 
     if _active[patient]:
@@ -76,6 +77,7 @@ async def _delete(key, patient):
     if memory.reset_status(patient)[0] != "cleared":
         return False
     await memory.drain_patient_tasks(patient)
+    await asyncio.to_thread(audit.remove_patient, patient)
     with db.tx() as conn:
         purge.purge(conn, patient, uploads_dir=CONFIG.home / "uploads", rotate_page_key=False)
         conn.execute("DELETE FROM page_key_rotations WHERE owner=?", (patient,))

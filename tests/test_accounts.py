@@ -229,3 +229,31 @@ def test_bootstrap_sends_voice_only_to_builds_that_handle_it(client):
     assert client.get(BOOTSTRAP, headers={**headers, "X-SuperLine-Build": "104"}).json()["voice"]["realtime_url"].endswith(
         "/inputbase/voice-input/realtime")
 
+
+
+def test_deletion_removes_only_this_patients_audit_rows(client):
+    from superline.appapi import audit
+    from tests.s1_support import call
+
+    headers, other_headers = device(), device()
+    patient = client.post(ENROLL, headers=headers).json()["patient_id"]
+    other = client.post(ENROLL, headers=other_headers).json()["patient_id"]
+    assert call(client, "patient_snapshot", headers=headers)["ok"]
+    audit.record("realtime_call", patient=patient, call_id="rtc_test", outcome="hangup")
+    audit.record("tool_call", patient=other, tool="patient_snapshot")
+    log = CONFIG.home / "logs" / "superline.log"
+    before = log.read_bytes().splitlines(keepends=True)
+    retained = [line for line in before if other.encode() in line]
+    assert retained and sum(patient.encode() in line for line in before) == 2
+    rotated = log.with_suffix(".log.1")
+    compressed = log.with_suffix(".log.2.gz")
+    rotated.write_bytes(b"".join(before))
+    compressed.write_bytes(gzip.compress(b"".join(before)))
+
+    response = client.post(DELETE, headers=headers, json={"confirm": True})
+    assert response.json()["status"] == "deleted"
+    after = log.read_bytes()
+    assert patient.encode() not in after
+    assert all(line in after for line in retained)
+    expected = b"".join(line for line in before if patient.encode() not in line)
+    assert rotated.read_bytes() == gzip.decompress(compressed.read_bytes()) == expected
