@@ -223,7 +223,7 @@ def _pull_task(patient, row, *, force=False, poll=None):
         except Exception:
             log.exception("memory mirror could not read the platform list")
             result = None
-        mirror.finish_pull(patient, row["revision"], result)
+        mirror.finish_pull(patient, row["revision"], result, reset_epoch=row["reset_epoch"])
 
     return _task(_pulling, key, pull)
 
@@ -647,30 +647,34 @@ async def mem_list(ctx: ToolContext, args: dict) -> dict:
     """What is remembered, told from the same record as the opening and the per-turn summary: the platform's list
     folded into the local mirror, which also holds what was saved a moment ago and is not yet written there. When
     the platform does not answer, the mirror alone is told, and the receipt says so."""
-    cloud = True
+    warning = None
     try:
-        epoch = _read_epoch(ctx.patient)
+        before = mirror.state(ctx.patient)
+        if mirror.blocked(before):
+            raise Unavailable("memory reset in progress or failed")
         data = await _platform(_adapter().list(ctx.patient))
-        if _read_epoch(ctx.patient) != epoch:
-            raise Unavailable("memory reset during list")
-        mirror.finish_pull(ctx.patient, mirror.state(ctx.patient)["revision"], data)
+        cloud = mirror.finish_pull(ctx.patient, before["revision"], data, reset_epoch=before["reset_epoch"])
+        row = mirror.state(ctx.patient)
+        if mirror.blocked(row):
+            raise Unavailable("memory reset in progress or failed")
     except Unavailable:
         cloud = False
+        warning = MIRROR_ERROR
         row = mirror.state(ctx.patient)
         # With nothing held locally there is nothing to tell: that stays "cannot be opened", not "nothing remembered".
         if mirror.blocked(row) or not memory_items.project(ctx.patient, row["snapshot"]):
             raise _unavailable() from None
     except MemoryRejected as e:
         raise _rejected(e) from None
-    snapshot = mirror.state(ctx.patient)["snapshot"]
+    snapshot = row["snapshot"]
     projected = memory_items.groups(ctx.patient, snapshot)
     withheld = _withheld_sources(ctx.patient, snapshot)
     groups = {c: [_out_line(ln, withheld) for ln in projected[c]] for c in CATEGORIES}
     total = sum(len(v) for v in groups.values())
     res = {"data": {"groups": groups, "labels": dict(CATEGORY_LABELS), "total": total,
                     "source": "cloud_verified" if cloud else "local"}, "as_of": clock.real.iso()}
-    if not cloud:
-        res["warnings"] = [MIRROR_ERROR]
+    if warning:
+        res["warnings"] = [warning]
     if not total:
         res["say"] = "我还没记什么。"
     return res

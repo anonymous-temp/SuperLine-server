@@ -69,14 +69,15 @@ def _with_provenance(line, old):
     return line
 
 
-def finish_pull(patient, revision, result=None):
+def finish_pull(patient, revision, result=None, *, reset_epoch=None):
     with db.tx() as conn:
         row = state(patient, conn)
-        if blocked(row) or row["revision"] != revision:
-            return
+        if (blocked(row) or row["revision"] != revision
+                or (reset_epoch is not None and row["reset_epoch"] != reset_epoch)):
+            return False
         if result is None:
             _write(conn, patient, checked_at=time(), sync_error=1)
-            return
+            return False
         previous = row["snapshot"]
         old_active = active(previous)
         old = {line["line_id"]: line for line in old_active + previous.get("forgotten", [])}
@@ -107,6 +108,7 @@ def finish_pull(patient, revision, result=None):
                       and line.get("message_id") not in rewritten and _words(line["text"]) not in held]
         _write(conn, patient, snapshot=_snapshot(lines, forgotten), synced_at=clock.real.iso(),
                checked_at=time(), sync_error=0)
+        return True
 
 
 def change(patient, *, line=None, old_id=None, forgotten=False, statement=None):

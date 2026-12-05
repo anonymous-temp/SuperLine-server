@@ -80,3 +80,27 @@ def test_a_sentence_that_yielded_a_forgotten_line_is_not_told_with_its_other_lin
     snapshot = mirror.state(PATIENT)["snapshot"]
     kept = [memory._out_line(item, memory._withheld_sources(PATIENT, snapshot)) for item in memory_items.project(PATIENT, snapshot)]
     assert [(item["text"], item["original"]) for item in kept] == [("每天早上空腹吃优甲乐 50 微克", None)]
+
+
+async def test_a_slow_list_does_not_put_back_a_forgotten_line(s1_home, monkeypatch):
+    import asyncio
+    from superline.tools.registry import ToolContext
+
+    removed, kept = saved_twice(s1_home)
+    started, released = asyncio.Event(), asyncio.Event()
+
+    class Adapter:
+        async def list(self, patient):
+            started.set()
+            await released.wait()
+            return {"groups": {"about": [removed, kept]}}
+
+    monkeypatch.setattr(memory, "_adapter", Adapter)
+    pending = asyncio.create_task(memory.mem_list(ToolContext(PATIENT), {}))
+    await started.wait()
+    memory._move_line(PATIENT, {"line_id": removed["line_id"], "restorable": True}, removed["line_id"], forgetting=True)
+    released.set()
+    response = await pending
+
+    assert response["data"]["total"] == 1
+    assert texts() == [kept["text"]]
