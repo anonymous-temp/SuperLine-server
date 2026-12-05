@@ -449,7 +449,7 @@ async def today(request):
 
 def routes():
     from .. import errands
-    from . import account, admin, feedback, snapshot
+    from . import account, admin, feedback, ideas, snapshot
 
     return [
         Route("/app/v1/bootstrap", bootstrap), Route("/app/v1/page-link", page_link),
@@ -458,6 +458,6 @@ def routes():
         Route("/app/v1/cards/{card_id}", card), Route("/app/v1/proposals/{proposal_id}", proposal),
         Route("/app/v1/consents/{trial_id}", consent), Route("/app/v1/confirm", confirm, methods=["POST"]),
         Route("/app/v1/turns", turns, methods=["POST"]), Route("/app/v1/uploads", upload, methods=["POST"]),
-        Route("/app/v1/today", today), Route("/app/v1/snapshot", snapshot.get), *account.routes(), *admin.routes(), *feedback.routes(),
+        Route("/app/v1/today", today), Route("/app/v1/snapshot", snapshot.get), Route("/app/v1/ideas", ideas.get), *account.routes(), *admin.routes(), *feedback.routes(),
         *errands.routes(),
     ]
