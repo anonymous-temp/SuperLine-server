@@ -24,7 +24,7 @@ log = logging.getLogger("superline.pages")
 ASSETS = ROOT / "web" / "m"
 # Keep the version in the page links and ES module imports in sync.
 ASSET_VERSION = "7"
-ASSET_VERSIONS = {"trajectory.js": "9", "foryou.js": "9", "course.js": "2", "course.css": "1"}
+ASSET_VERSIONS = {"trajectory.js": "9", "foryou.js": "10", "course.js": "2", "course.css": "1"}
 CATEGORIES = {"about", "habit", "doing"}
 SERVICE_LABELS = {"inject": "打针", "clinic": "复诊", "lab": "抽血"}
 
@@ -431,9 +431,9 @@ async def foryou_data(request):
             return error_response(request, "not_found", "这项试验找不到了。", 404)
         return data_response(request, {"ok": True, "patient": patient, "trial": trial, "notice": result["notice"]})
     problems = {}
-    news_empty = None
+    news_empty, news_timed_out = None, False
     try:
-        news, news_empty = await frontier.personal_news(patient)
+        news, news_empty, news_timed_out = await frontier.personal_news(patient)
     except Exception:
         log.exception("patient frontier news unavailable")
         news, problems["news"] = [], unavailable("新进展暂时打不开。")
@@ -457,7 +457,8 @@ async def foryou_data(request):
                                    "news": news if show_all == "news" else news[:3],
                                    "trials": trial_items if show_all == "trials" else trial_items[:3],
                                    "news_more": max(0, len(news) - 3), "trials_more": max(0, len(trial_items) - 3),
-                                   "notice": notice, "news_empty": news_empty, "errors": problems})
+                                   "notice": notice, "news_empty": news_empty, "news_timed_out": news_timed_out,
+                                   "errors": problems})
 
 
 async def foryou_feedback(request):

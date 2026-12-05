@@ -493,7 +493,7 @@ function backButton(label) {
   return back;
 }
 
-function renderSection(key, items, makeCard, empty, more, errors) {
+function renderSection(key, items, makeCard, empty, more, errors, note) {
   const target = document.querySelector(`#${key}`);
   target.replaceChildren();
   if (section) target.append(backButton("返回"));
@@ -505,6 +505,7 @@ function renderSection(key, items, makeCard, empty, more, errors) {
   }
   if (!items.length) target.append(text("p", empty, "empty"));
   for (const item of items) target.append(makeCard(item));
+  if (items.length && note) target.append(text("p", note, "empty"));
   if (!section && more > 0) {
     const card = element("div", "", "card feed-more");
     const button = element("button", "", "row row-button");
@@ -526,7 +527,10 @@ export function render(data) {
   trialsSection.hidden = Boolean(trial) || section === "news";
   detailSection.replaceChildren();
   if (trial) detailSection.append(backButton("返回"), trialDetail(trial));
-  renderSection("news", data.news || [], newsCard, data.news_empty || "最近一个月没有跟你相关的新进展。", data.news_more, data.errors);
+  // superline: Distinguish a search timeout from a completed search with no results.
+  const newsEmpty = data.news_timed_out ? "这次没查完，过一会儿再来看看。" : data.news_empty || "最近一个月没有跟你相关的新进展。";
+  const newsNote = data.news_timed_out ? "还没查完，过一会儿会多一些。" : null;
+  renderSection("news", data.news || [], newsCard, newsEmpty, data.news_more, data.errors, newsNote);
   renderSection("trials", data.trials || [], trialCard, "现在没有合适的试验可看。", data.trials_more, data.errors);
 }
 

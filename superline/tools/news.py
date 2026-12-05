@@ -47,11 +47,15 @@ async def news_for_me(ctx, args: dict) -> dict:
             res["card"] = items[-1]["card"]
     else:
         try:
-            related, empty = await frontier.personal_news(ctx.patient)
+            related, empty, timed_out = await frontier.personal_news(ctx.patient)
         except Unavailable:
             raise _unavailable()
         res["data"]["items"] = frontier.news_tool_items(related[:3])
-        res["say"] = "这几条与你相关，附有日期和出处。" if related else empty or "暂时没有与你相关的新进展。"
+        if timed_out:
+            res["data"]["timed_out"] = True
+            res["say"] = "还没查完，过一会儿会多一些。" if related else "这次没查完，过一会儿再来看看。"
+        else:
+            res["say"] = "这几条与你相关，附有日期和出处。" if related else empty or "暂时没有与你相关的新进展。"
     return res
 
 

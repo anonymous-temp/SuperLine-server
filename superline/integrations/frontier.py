@@ -1177,16 +1177,17 @@ async def personal_news(patient):
     prof = profile_for(patient)
     interests = await interests_of(patient)
     if not has_context(prof, interests):
-        return [], NEED_CONTEXT
+        return [], NEED_CONTEXT, False
     news = foryou_view(patient, prof=prof, interests=interests)
+    timed_out = False
     if len(news) < 3:
         try:
-            await search_for(patient, None)
+            _, timed_out = await search_for(patient, None)
         except Unavailable:
             if not news:
                 raise
         news = foryou_view(patient, prof=prof, interests=interests)
-    return news, None
+    return news, None, timed_out
 
 
 def foryou_view(patient: str, *, prof=None, interests=None) -> list[dict]:

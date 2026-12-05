@@ -44,7 +44,7 @@ test("trial cards show v2 matching results, progress or failure instead of old p
   };
 
   try {
-    await import("../web/m/foryou.js");
+    const {render} = await import("../web/m/foryou.js");
     await setImmediate();
     const [done, running, failed, suggested] = nodes["#trials"].children.map(card => card.text);
     assert.match(done, /试验 0[\s\S]*详情[\s\S]*整理给医生/);
@@ -54,6 +54,12 @@ test("trial cards show v2 matching results, progress or failure instead of old p
       assert.doesNotMatch(text, /为什么可能适合|还不知道什么|下一步|最终能否参加由研究医生判断/);
     }
     assert.match(suggested, /试验 3[\s\S]*进行中/);
+
+    render({news: [], news_timed_out: true});
+    assert.match(nodes["#news"].text, /这次没查完，过一会儿再来看看。/);
+    assert.doesNotMatch(nodes["#news"].text, /最近一个月没有跟你相关的新进展/);
+    render({news: [{title: "新的研究"}], news_timed_out: true});
+    assert.match(nodes["#news"].text, /新的研究[\s\S]*还没查完，过一会儿会多一些。/);
   } finally {
     Object.assign(globalThis, original);
   }

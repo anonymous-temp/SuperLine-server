@@ -196,3 +196,19 @@ def test_non_spec_trajectory_plots_dated_hba1c_and_vitals(client, wall_clock):
     assert data["ok"] and data["disease"] is None
     trends = {entry["point"]: [fact["value"] for fact in entry["history"]] for entry in data["lab_trends"]}
     assert trends == {"x_hba1c": [7.9, 7.4], "point_47": [62.5, 62.1]}
+
+
+def test_foryou_reports_a_search_timeout_with_or_without_partial_results(client, monkeypatch):
+    headers, patient = _enroll(client)
+    _page(client, headers, "foryou")
+    assert _condition(client, headers, "nsclc_egfr_tki", request_id="timeout-condition")["ok"]
+
+    async def timed_out(subject, query):
+        assert subject == patient and query is None
+        return [], True
+
+    monkeypatch.setattr(frontier, "search_for", timed_out)
+    for news in ([], [{"item_id": "fr:partial"}]):
+        monkeypatch.setattr(frontier, "foryou_view", lambda *args, **kwargs: news)
+        response = client.get("/m/api/foryou").json()
+        assert response["news"] == news and response["news_timed_out"] is True

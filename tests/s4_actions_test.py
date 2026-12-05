@@ -29,7 +29,7 @@ def app(tmp_path, monkeypatch):
     with db.tx() as conn:
         ledger.store_batch(conn, [], PATIENT, {"point_182": SURGERY_NAME}, "2026-08-23", "doc")
     async def relevant_news(patient):
-        return NEWS, None
+        return NEWS, None, False
 
     monkeypatch.setattr(frontier, "personal_news", relevant_news)
     monkeypatch.setattr(trials, "trials_view", lambda patient, **kw: {"trials": TRIALS, "notice": "能不能参加，最后由研究医生定"})
@@ -116,7 +116,7 @@ def test_write_apis_require_valid_token(app, path, payload):
 def test_foryou_data_has_sources_disclaimers_and_trial_notice(app):
     with TestClient(app) as client:
         data = client.get("/m/api/foryou", params={"t": token()}).json()
-    assert data["news"] == NEWS
+    assert data["news"] == NEWS and data["news_timed_out"] is False
     assert data["trials"] == TRIALS
     assert "disclaimer" not in data
     assert "能不能参加，最后由研究医生定" in data["notice"]
