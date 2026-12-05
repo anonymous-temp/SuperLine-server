@@ -148,8 +148,11 @@ def _memory(patient):
 def _summary(data):
     now = datetime.fromisoformat(data["as_of"]).astimezone(clock.WALL_TZ)
     weekday = WEEKDAYS[now.weekday()]
-    context = "\n".join([f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）。", "未来14天日期表",
-                         *date_table(now.date()), ""])
+    context = [f"现在是 {now:%Y-%m-%d %H:%M}（星期{weekday}）。"]
+    if now.hour < 5:
+        context.append(f"现在是凌晨。用户说的「明天」可能是指天亮后的今天（{now:%m-%d}）；"
+                       "要定具体哪天的事，拿不准就先问一句是几号。")
+    context.extend(["未来14天日期表", *date_table(now.date()), ""])
     phrases = []
     relation = data.get("kept_for")
     if relation:
@@ -187,7 +190,7 @@ def _summary(data):
             phrases.append(f"在办 {line['text']}{when}")
     if not phrases:
         phrases.append("暂时没有可用的近况记录")
-    return context + "。".join(phrases) + "。"
+    return "\n".join(context) + "。".join(phrases) + "。"
 
 
 def patient_snapshot(patient, *, now=None):

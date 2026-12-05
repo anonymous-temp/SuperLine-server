@@ -102,3 +102,15 @@ def test_alternatives_are_a_subset_after_hold_and_submission(client, wall_clock,
         for alternate_day in {slot["date"] for slot in error["available_times"]} - {day}:
             slots = call(client, "sched_constraints", {**params, "date": alternate_day})["data"]["available_times"][service]
             assert {slot["time"] for slot in error["available_times"] if slot["date"] == alternate_day} <= set(slots)
+
+
+def test_snapshot_explains_ambiguous_tomorrow_only_before_five(client, wall_clock):
+    for time in ("00:00", "04:59", "05:00"):
+        wall_clock.set(f"2026-11-18T{time}:00+08:00")
+        lines = client.get("/app/v1/snapshot", headers=DEVICE).json()["text"].splitlines()
+        assert lines[0].startswith(f"现在是 2026-11-18 {time}")
+        if time < "05:00":
+            assert lines[1] == "现在是凌晨。用户说的「明天」可能是指天亮后的今天（11-18）；要定具体哪天的事，拿不准就先问一句是几号。"
+            assert lines[2] == "未来14天日期表"
+        else:
+            assert lines[1] == "未来14天日期表"
