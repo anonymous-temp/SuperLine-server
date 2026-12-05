@@ -381,9 +381,11 @@ def _column_pattern(fields):
     # OCR collapses empty flag columns in whitespace-delimited tables.
     format_field = lambda field: rf"(?P<{field}>{COLUMN_PATTERNS[field]})"
     pattern = format_field(first) if first != "flag" else rf"(?:{format_field(first)}\s+)?"
-    for field in rest:
+    for index, field in enumerate(rest, 1):
         cell = r"\s+" + format_field(field)
-        pattern += rf"(?:{cell})?" if field == "flag" else cell
+        # A trailing reference range wraps onto the next line in narrow photographed tables.
+        optional = field == "flag" or (field == "ref_range" and index == len(rest))
+        pattern += rf"(?:{cell})?" if optional else cell
     return re.compile(pattern, re.I)
 
 
@@ -398,6 +400,12 @@ def _table_rows(text):
             order = [COLUMN_BY_LABEL.get(_normalized(label)) for label in labels]
             if {"name", "value"} <= set(order) and None not in order and len(set(order)) == len(order):
                 fields, pattern = order, _column_pattern(order)
+                continue
+            # The header's last labels wrapped onto a line of their own: they belong to the header.
+            if fields and not rows and None not in order and order and not set(order) & set(fields) \
+                    and len(set(order)) == len(order):
+                fields = fields + order
+                pattern = _column_pattern(fields)
                 continue
             if not fields or not line.strip():
                 continue
@@ -491,7 +499,10 @@ def verified_items(text, output):
                     continue
                 label, actual_unit, actual_ref, source_flag = found
                 unit_ok = not unit or unit_key(unit) == unit_key(actual_unit)
-                reference_ok = not reference or _normalized(reference) == _normalized(actual_ref or "")
+                # A row without its reference range (wrapped away, or no such column) keeps none: the model's
+                # range is not on the row, so it is neither checked against it nor taken.
+                reference_ok = not reference or not actual_ref or _normalized(reference) == _normalized(actual_ref)
+                row_reference = actual_ref or None
             else:
                 label = _row_label(prefix)
                 _, actual_ref = _row_fields(suffix)
@@ -503,10 +514,11 @@ def verified_items(text, output):
                 source_flag = next(iter(flags)) if len(flags) == 1 else None
                 unit_ok = _row_unit_ok(suffix, unit)
                 reference_ok = not reference or _normalized(reference) in _normalized(suffix)
+                row_reference = actual_ref or reference
             row_point = point_for(label, actual_unit)
             requested_point = point_for(name, unit or actual_unit)
             if row_point == requested_point and (row_point is not None or _normalized(label) == _normalized(name)):
-                rows[row] = (actual_unit, actual_ref, source_flag, row_point, unit_ok and reference_ok)
+                rows[row] = (actual_unit, row_reference, source_flag, row_point, unit_ok and reference_ok)
         matched = [row for row, fields in rows.items() if fields[-1]]
         day = None
         if len(matched) == 1:
@@ -521,7 +533,7 @@ def verified_items(text, output):
                     if suggested_day and suggested_day in known_days:
                         day = suggested_day
                         break
-            item.update(unit=actual_unit or unit, date=day, ref_range=actual_ref or reference)
+            item.update(unit=actual_unit or unit, date=day, ref_range=actual_ref)
             if source_flag:
                 item["report_flag"] = source_flag
             item.update(lab_flags.flag(value, item["ref_range"], report_flag=source_flag))
