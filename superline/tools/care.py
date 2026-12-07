@@ -255,10 +255,12 @@ FEVER_C = 38.5
 # Without a warning sign the tool only says how urgent it is, and the reply answers the question itself. It used to
 # hand back 「给门诊打个电话」 as the line to say, and a person asking why they cough got that and nothing else
 # (owner's phone test, 2026-12-07).
-ANSWER_FIRST = "没有危险信号。先用大白话回答对方问的：常见的原因、在家怎么缓解、出现哪些变化要去看医生；不下诊断。"
+# The line is guidance for the reply, not words to repeat: a reply that opened with 「没有危险信号，还是该找医生看看」
+# still made the person wait for the answer (lab check, 2026-12-07).
+ANSWER_FIRST = "第一句就回答对方问的：常见的原因、在家怎么缓解；再说出现哪些变化要去看医生。用大白话，不下诊断，不复述这条说明。"
 COURSE = {
-    "mild_or_resolved": ("self_care", ANSWER_FIRST, "说的情况比较轻，或者已经好了。"),
-    "persistent_or_worse": ("see_doctor", ANSWER_FIRST + "说完再建议找医生看看。", "一直不好或在加重，要找医生看看。"),
+    "mild_or_resolved": ("self_care", ANSWER_FIRST, "说的情况比较轻，或者已经好了，没有危险信号。"),
+    "persistent_or_worse": ("see_doctor", ANSWER_FIRST + "最后一句建议找医生看看。", "一直不好或在加重，没有危险信号，要找医生看看。"),
     "unclear": ("self_care", ANSWER_FIRST, "没说到危险信号。"),
 }
 
