@@ -163,6 +163,20 @@ def test_one_step_per_executor_and_a_queue_position_when_busy(client):
     assert [row["card"] for row in steps_in_inbox(client, cloud)] == [one["id"], two["id"]]
 
 
+def test_a_step_that_fell_short_but_found_something_is_partial(client):
+    person, _ = enroll(client)
+    cloud, _ = executor(client)
+    online(client, cloud)
+    errand = start(client, person).json()["errand"]
+    client.post(f"/app/v1/executor/steps/{errand['id']}/start", headers=cloud)
+    client.post(f"/app/v1/executor/steps/{errand['id']}/finish", headers=cloud, json={
+        "status": "failed", "result": "价格要登录才显示。",
+        "handover": {"summary": "价格要登录", "found": [{"title": "信必可都保 160μg", "link": "https://item.m.jd.com/product/1.html"}]}})
+    done = client.get(f"/app/v1/errands/{errand['id']}", headers=person).json()["errand"]
+    assert done["status"] == "partial" and "reason" not in done
+    assert done["handover"]["found"] == [{"title": "信必可都保 160μg", "link": "https://item.m.jd.com/product/1.html"}]
+
+
 def test_the_step_limit_ends_a_step_and_releases_the_executor_later(client, wall):
     person, _ = enroll(client)
     cloud, account = executor(client)

@@ -62,6 +62,8 @@ BRIEF = (
     "只办用户要的这件事，页面上已经能回答就结束，不顺带收集没问的信息。办到要用用户自己账号的那一步（下单、付款、预约、提交、"
     "验证）就停下，后面由用户自己的手机接着办。要看的内容看不到（要登录、要验证、被拦住），换一两个来源试试，"
     "还是看不到就停下，交回已经找到的和卡在哪一步。\n"
+    "我每一步前写的那句话和最后的回复，用户都会原样看到：用平常话对用户说（称「你」），不提这台手机、网页元素或字段；"
+    "接下来怎么办不用写，用户的手机会接着办。\n"
     "最后一条回复先用几句话说清找到了什么，再在最后单独一行写一个 JSON 对象，交给用户的手机接着办，没有的字段省略：\n"
     '{"summary": "一句话结论", "found": [{"title": "名称", "detail": "价格、评分、时间等要点", "link": "这一项的网址或 App 链接"}], '
     '"continue": {"app": "接着办要用的 App", "link": "能直接打开那一页的 App 链接或网址", "path": "链接打不开时，在 App 里一步步找到那一页的路径"}}'
@@ -518,8 +520,13 @@ def _routes():
             if row is None:
                 return not_found()
             if row["status"] in ("assigned", "running"):
+                handover = clean_handover(data.get("handover"))
+                # A step that fell short but handed over what it found is partly done: the person sees what was found
+                # and the chat carries on, not a failure (2026-12-07: 京东 product pages found, prices behind a login).
+                if status == "failed" and handover and handover.get("found"):
+                    status = "partial"
                 _finish(conn, row, status, None if status in ("completed", "partial") else f"executor_{status}",
-                        result=(result or "").strip()[:RESULT_MAX] or None, handover=clean_handover(data.get("handover")))
+                        result=(result or "").strip()[:RESULT_MAX] or None, handover=handover)
             conn.execute("UPDATE executors SET errand=NULL WHERE patient=? AND errand=?", (request.state.patient, row["id"]))
             _frames.pop(row["id"], None)
             _assign(conn)
