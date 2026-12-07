@@ -322,7 +322,8 @@ def test_questionnaires_scheduling_and_world_model_adapters(client, monkeypatch)
     (["blood_in_urine", "unconscious_or_seizure"], None, "unclear", "call_emergency"),
     (["severe_allergy"], None, "unclear", "call_emergency"),
     (["self_harm_thoughts"], None, "unclear", "call_emergency"),
-    ([], 38.4, "persistent_or_worse", "call_clinic"),
+    ([], 38.4, "persistent_or_worse", "see_doctor"),
+    ([], None, "unclear", "self_care"),
     ([], None, "mild_or_resolved", "self_care"),
 ])
 def test_triage_returns_a_rule_basis_from_model_fields(client, flags, temp, course, action):

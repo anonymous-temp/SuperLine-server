@@ -252,11 +252,14 @@ RED_FLAGS = {
 EMERGENCY_FLAGS = {"breathing_chest_or_consciousness", "chest_pain", "stroke_signs", "unconscious_or_seizure",
                    "severe_allergy", "sudden_severe_headache", "self_harm_thoughts"}
 FEVER_C = 38.5
+# Without a warning sign the tool only says how urgent it is, and the reply answers the question itself. It used to
+# hand back 「给门诊打个电话」 as the line to say, and a person asking why they cough got that and nothing else
+# (owner's phone test, 2026-12-07).
+ANSWER_FIRST = "没有危险信号。先用大白话回答对方问的：常见的原因、在家怎么缓解、出现哪些变化要去看医生；不下诊断。"
 COURSE = {
-    "mild_or_resolved": ("self_care", "可以先看看。要是一直不好、又犯了或更重了，就给门诊打电话。",
-                         "你说的情况比较轻，或者已经好了，留意着就行。"),
-    "persistent_or_worse": ("call_clinic", "给门诊打个电话，让医生护士看看。", "一直不好或更重了，找医生护士看看病情和用药。"),
-    "unclear": ("call_clinic", "给门诊打个电话，让医生护士看看。", "光听这些判断不了，门诊可以细问。"),
+    "mild_or_resolved": ("self_care", ANSWER_FIRST, "说的情况比较轻，或者已经好了。"),
+    "persistent_or_worse": ("see_doctor", ANSWER_FIRST + "说完再建议找医生看看。", "一直不好或在加重，要找医生看看。"),
+    "unclear": ("self_care", ANSWER_FIRST, "没说到危险信号。"),
 }
 
 

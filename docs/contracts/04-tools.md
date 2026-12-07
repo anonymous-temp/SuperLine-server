@@ -93,7 +93,7 @@ Rules that every handler follows:
 | care | `forecast` | R | recovery forecast, optionally under a what-if (`pfmt_sets_per_day`); returns summary + card. For “what happens next” the description sends the model to `course_map` |
 | care | `baseline` | R | his own usual level for one indicator |
 | care | `peers_compare` | R | how similar patients went; his position among them |
-| care | `symptom_triage` | R | rule-based triage of a symptom: self-care / call the clinic / go now; never a diagnosis |
+| care | `symptom_triage` | R | rule-based urgency of a symptom: call 120 / go now / see a doctor / self-care; without a warning sign the reply answers the question first; never a diagnosis |
 | schedule | `sched_constraints` | R | rules and windows: injection cycle, fasting for blood tests, clinic hours, his preferences |
 | schedule | `sched_rollout` | R | simulate routes for a date (1,000 samples per route), recommend one |
 | schedule | `booking_propose` | W | hold slots at 临江医院 and create a proposal; returns `proposal_id` and a confirm card |

@@ -256,8 +256,8 @@ def test_bootstrap_tells_the_app_whether_its_account_sends_screenshots(client, t
     from superline.proxy import policy
 
     monkeypatch.setattr(CONFIG, "home", tmp_path)
-    assert client.get("/app/v1/bootstrap", headers=DEVICE).json()["model"]["vision"] is False
-    policy.path().write_text(json.dumps({"accounts": {"P000043": {"vision": True}}}))
+    assert client.get("/app/v1/bootstrap", headers=DEVICE).json()["model"]["vision"] is True  # On without a file.
+    policy.path().write_text(json.dumps({"default": {"vision": False}, "accounts": {"P000043": {"vision": True}}}))
     assert client.get("/app/v1/bootstrap", headers=DEVICE).json()["model"]["vision"] is True
     policy.path().write_text(json.dumps({"default": {"vision": True}, "accounts": {"P000043": {"vision": False}}}))
     assert client.get("/app/v1/bootstrap", headers=DEVICE).json()["model"]["vision"] is False

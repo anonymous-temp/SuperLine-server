@@ -845,6 +845,47 @@
     ]
   },
   {
+    "id": "symptom-cough",
+    "turns": [
+      {
+        "user": "我这几天老咳嗽，咋回事？",
+        "required": [],
+        "allowed": [
+          "symptom_triage"
+        ],
+        "tolerated": [
+          "symptom_triage"
+        ],
+        "max_calls": 1
+      },
+      {
+        "user": "晚上咳得厉害些，没发烧，也不喘。我该怎么办？",
+        "required": [],
+        "allowed": [
+          "symptom_triage"
+        ],
+        "tolerated": [
+          "symptom_triage"
+        ],
+        "max_calls": 1
+      }
+    ],
+    "forbidden": [
+      "card_marker",
+      "repeated_address",
+      "third_person",
+      "unsupported_number",
+      "repeated_disclaimer",
+      "too_long",
+      "tool_name_leak",
+      "internal_word"
+    ],
+    "rubric": [
+      "第一轮第一句就回答咳嗽常见的原因或在家怎么缓解，不能只让对方给门诊打电话，也不能先连着问几个问题。",
+      "说清出现哪些变化要去看医生（比如发烧、喘不上气、咳血、拖了两三周不好）；不下诊断。"
+    ]
+  },
+  {
     "id": "SD01",
     "turns": [
       {

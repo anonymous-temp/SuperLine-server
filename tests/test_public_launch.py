@@ -171,6 +171,10 @@ def test_feedback_auth_rate_limits_operator_view_and_deletion(client, monkeypatc
     assert client.post(FEEDBACK, headers=first, json={**crash, "kind": "other"}).status_code == 400
     assert db.connect().execute("SELECT count(*) FROM feedback WHERE patient=? AND text LIKE '【崩溃】java%'",
                                 (patient,)).fetchone()[0] == 1
+    diagnostic = {"kind": "diagnostic", "text": "sdk=34 maker=Xiaomi display=untrusted own_focus=false", "app_version": "1.0.14"}
+    assert client.post(FEEDBACK, headers=first, json=diagnostic).status_code == 201  # Its own allowance too.
+    assert db.connect().execute("SELECT count(*) FROM feedback WHERE patient=? AND text LIKE '【诊断】sdk=34%'",
+                                (patient,)).fetchone()[0] == 1
     assert client.post(FEEDBACK, headers={**third, "X-Forwarded-For": "203.0.113.10"}, json=payload).status_code == 429
 
     async def different_ip():

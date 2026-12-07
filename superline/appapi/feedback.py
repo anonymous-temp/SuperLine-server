@@ -16,6 +16,9 @@ FIELDS = {"text": 2000, "contact": 250, "app_version": 64, "android_version": 64
 CRASH_TEXT = 12000
 CRASH_PREFIX = "【崩溃】"
 CRASH_PER_ACCOUNT_HOUR = 5
+# Notes the app sends by itself, by kind. A diagnostic note (from 1.0.14) says how the phone runs tasks: Android
+# version, maker, whether its virtual display is trusted and keeps its own focus. Each kind has its own allowance.
+AUTO_PREFIX = {"crash": CRASH_PREFIX, "diagnostic": "【诊断】"}
 
 
 async def _fields(request):
@@ -31,7 +34,7 @@ async def _fields(request):
     if not isinstance(data, dict):
         return None, 400
     kind = data.get("kind")
-    if kind not in (None, "crash"):
+    if kind is not None and kind not in AUTO_PREFIX:
         return None, 400
     values = []
     for key, limit in FIELDS.items():
@@ -49,8 +52,8 @@ async def _fields(request):
         except UnicodeError:
             return None, 400
         values.append(value or None)
-    if kind == "crash":
-        values[0] = CRASH_PREFIX + values[0]
+    if kind is not None:
+        values[0] = AUTO_PREFIX[kind] + values[0]
     return values, 201
 
 
@@ -65,11 +68,17 @@ async def submit(request):
     patient = request.state.patient
     source = installations.digest(request.client.host if request.client else "")
     window_start = now - now % WINDOW_SECONDS
-    crash = values[0].startswith(CRASH_PREFIX)
+    auto = next((prefix for prefix in AUTO_PREFIX.values() if values[0].startswith(prefix)), None)
+    crash = auto is not None
     with db.tx() as conn:
-        # Crash notes the app sends by itself have their own hourly allowance, so they never use up the person's.
-        count = conn.execute("SELECT count(*) FROM feedback WHERE patient=? AND created_at>=? AND (substr(text,1,4)=?)=?",
-                             (patient, window_start, CRASH_PREFIX, int(crash))).fetchone()[0]
+        # Notes the app sends by itself have their own hourly allowance per kind, so they never use up the person's.
+        if auto:
+            count = conn.execute("SELECT count(*) FROM feedback WHERE patient=? AND created_at>=? AND substr(text,1,4)=?",
+                                 (patient, window_start, auto)).fetchone()[0]
+        else:
+            marks = list(AUTO_PREFIX.values())
+            count = conn.execute("SELECT count(*) FROM feedback WHERE patient=? AND created_at>=? AND substr(text,1,4) NOT IN "
+                                 f"({','.join('?' * len(marks))})", (patient, window_start, *marks)).fetchone()[0]
         limit = CRASH_PER_ACCOUNT_HOUR if crash else CONFIG.feedback_per_account_hour
         ip_count = 0 if crash else installations.rate_count(conn, "feedback_ip", source, now, WINDOW_SECONDS)
         if count >= limit or ip_count >= CONFIG.feedback_per_ip_hour:
